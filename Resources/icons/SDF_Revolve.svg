@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="revGrad" x1="10" y1="14" x2="32" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="0.5" style="stop-color:#edd400"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+  </defs>
+  <!-- Vertical Dashed Revolution Axis -->
+  <line x1="36" y1="6" x2="36" y2="58" style="stroke:#555753;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round"/>
+  <!-- Yellow Revolved Goblet Profile -->
+  <path d="M 32,14 L 10,14 C 10,26 16,32 24,34 L 24,44 L 12,46 L 12,52 L 32,52 Z" style="fill:url(#revGrad);stroke:none"/>
+  <!-- 2px Inner Highlight -->
+  <path d="M 30,16 L 12,16 C 12,25 18,30 26,32 L 26,46 L 14,48 L 14,50 L 30,50 Z" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Dark Yellow Outline -->
+  <path d="M 32,14 L 10,14 C 10,26 16,32 24,34 L 24,44 L 12,46 L 12,52 L 32,52 Z" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Orange Orbital Sweep Arc & Arrowhead -->
+  <path d="M 36,16 C 48,16 56,19 56,24 C 56,28 50,30 44,31" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <polygon points="39,31 47,26 47,36" style="fill:#fcaf3e;stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 36,16 C 48,16 56,19 56,24 C 56,28 50,30 44,31" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+</svg>

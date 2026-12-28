@@ -1,0 +1,729 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:radial/rosette",
+  "name": "Rosette",
+  "category": "Radial",
+  "private": false,
+  "presets": {
+   "Classic 8-Fold": {
+    "folds": 8,
+    "hub_ratio": 0.24,
+    "arm_width": 0.035,
+    "branch_levels": 1,
+    "branch_angle_deg": 45.0,
+    "branch_length_ratio": 0.48,
+    "tip_style": "rounded",
+    "inner_cutout": true,
+    "seed": 0
+   },
+   "Petal (Seed 1)": {
+    "folds": 8,
+    "hub_ratio": 0.16,
+    "arm_width": 0.035,
+    "branch_levels": 3,
+    "branch_angle_deg": 65.6,
+    "branch_length_ratio": 0.56,
+    "tip_style": "flat",
+    "inner_cutout": true,
+    "seed": 1
+   },
+   "Lace (Seed 2)": {
+    "folds": 6,
+    "hub_ratio": 0.238,
+    "arm_width": 0.035,
+    "branch_levels": 1,
+    "branch_angle_deg": 33.6,
+    "branch_length_ratio": 0.58,
+    "tip_style": "rounded",
+    "inner_cutout": true,
+    "seed": 2
+   }
+  },
+  "description": "Rosette: compositional subgraph assembled from private Rosette Petal, radial array, center hub circle union, scaling, placement, noise and miter border.",
+  "outputs": [
+   "Outline",
+   "Score",
+   "Border"
+  ],
+  "default_layers": {
+   "Outline": [
+    1,
+    "Cut"
+   ],
+   "Score": [
+    1,
+    "Score"
+   ],
+   "Border": [
+    2,
+    "Cut"
+   ]
+  }
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {
+    "default": 40.0,
+    "integer": false,
+    "label": "Size",
+    "max": 1000000.0,
+    "min": 0.0,
+    "name": "target_size",
+    "section": "Placement",
+    "step": 1.0,
+    "tooltip": "Size of the shape in mm."
+   },
+   "visible": true,
+   "pos": [-260.0, 0.0],
+   "comment": "Exposed setting 'Size' (saved key target_size); drives Scale to Size."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Angle",
+    "max": 1000000.0,
+    "min": -1000000.0,
+    "name": "angle_deg",
+    "section": "Placement",
+    "step": 5.0,
+    "tooltip": "Rotation in degrees."
+   },
+   "visible": true,
+   "pos": [1560.0, 0.0],
+   "comment": "Exposed setting 'Angle' (saved key angle_deg); drives Place."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Position X",
+    "max": 1000000.0,
+    "min": -1000000.0,
+    "name": "pos_x",
+    "section": "Placement",
+    "step": 1.0,
+    "tooltip": "Move along X in mm."
+   },
+   "visible": true,
+   "pos": [1560.0, 150.0],
+   "comment": "Exposed setting 'Position X' (saved key pos_x); drives Place."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Position Y",
+    "max": 1000000.0,
+    "min": -1000000.0,
+    "name": "pos_y",
+    "section": "Placement",
+    "step": 1.0,
+    "tooltip": "Move along Y in mm."
+   },
+   "visible": true,
+   "pos": [1560.0, 300.0],
+   "comment": "Exposed setting 'Position Y' (saved key pos_y); drives Place."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {
+    "default": false,
+    "label": "Flip X",
+    "name": "flip_x",
+    "section": "Advanced",
+    "tooltip": "Mirror left to right."
+   },
+   "visible": true,
+   "pos": [1560.0, 450.0],
+   "comment": "Exposed setting 'Flip X' (saved key flip_x); drives Place."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {
+    "default": false,
+    "label": "Flip Y",
+    "name": "flip_y",
+    "section": "Advanced",
+    "tooltip": "Mirror top to bottom."
+   },
+   "visible": true,
+   "pos": [1560.0, 600.0],
+   "comment": "Exposed setting 'Flip Y' (saved key flip_y); drives Place."
+  },
+  {
+   "id": "in_folds",
+   "type": "graph_input_number",
+   "params": {
+    "default": 8,
+    "integer": true,
+    "label": "Folds",
+    "max": 24,
+    "min": 3,
+    "name": "folds",
+    "section": "Shape",
+    "step": 1,
+    "tooltip": "Number of radial symmetry arms around the centre."
+   },
+   "visible": true,
+   "pos": [-260.0, 150.0],
+   "comment": "Exposed setting 'Folds' (saved key folds); drives Radial Array count."
+  },
+  {
+   "id": "in_hub_ratio",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.24,
+    "integer": false,
+    "label": "Hub Ratio",
+    "max": 0.95,
+    "min": 0.0,
+    "name": "hub_ratio",
+    "section": "Shape",
+    "step": 0.02,
+    "tooltip": "Centre hub radius as a fraction of outer radius (always < 1.0)."
+   },
+   "visible": true,
+   "pos": [-260.0, 300.0],
+   "comment": "Exposed setting 'Hub Ratio' (saved key hub_ratio); scales center hub circle."
+  },
+  {
+   "id": "in_arm_width",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.035,
+    "integer": false,
+    "label": "Arm Width",
+    "max": 0.25,
+    "min": 0.005,
+    "name": "arm_width",
+    "section": "Shape",
+    "step": 0.005,
+    "tooltip": "Arm thickness as a fraction of overall diameter (target_size)."
+   },
+   "visible": true,
+   "pos": [-260.0, 450.0],
+   "comment": "Exposed setting 'Arm Width' (saved key arm_width); drives Rosette Petal."
+  },
+  {
+   "id": "in_branch_levels",
+   "type": "graph_input_number",
+   "params": {
+    "default": 1,
+    "integer": true,
+    "label": "Branch Levels",
+    "max": 4,
+    "min": 0,
+    "name": "branch_levels",
+    "section": "Shape",
+    "step": 1,
+    "tooltip": "Number of branch tiers (snowflake) or petal rings (rosette)."
+   },
+   "visible": true,
+   "pos": [-260.0, 600.0],
+   "comment": "Exposed setting 'Branch Levels' (saved key branch_levels)."
+  },
+  {
+   "id": "in_branch_angle_deg",
+   "type": "graph_input_number",
+   "params": {
+    "default": 45.0,
+    "integer": false,
+    "label": "Branch Angle",
+    "max": 85.0,
+    "min": 15.0,
+    "name": "branch_angle_deg",
+    "section": "Shape",
+    "step": 1.0,
+    "tooltip": "Branch angle from the main arm in degrees."
+   },
+   "visible": true,
+   "pos": [-260.0, 750.0],
+   "comment": "Exposed setting 'Branch Angle' (saved key branch_angle_deg)."
+  },
+  {
+   "id": "in_branch_length_ratio",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.48,
+    "integer": false,
+    "label": "Branch Length",
+    "max": 0.85,
+    "min": 0.1,
+    "name": "branch_length_ratio",
+    "section": "Shape",
+    "step": 0.02,
+    "tooltip": "Secondary branch or ray length ratio relative to radius."
+   },
+   "visible": true,
+   "pos": [-260.0, 900.0],
+   "comment": "Exposed setting 'Branch Length' (saved key branch_length_ratio); drives Rosette Petal."
+  },
+  {
+   "id": "in_tip_style",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": ["pointed", "diamond", "rounded", "flat"],
+    "default": "rounded",
+    "label": "Tip Style",
+    "name": "tip_style",
+    "section": "Shape",
+    "tooltip": "End-cap shape of arms and branches."
+   },
+   "visible": true,
+   "pos": [-260.0, 1050.0],
+   "comment": "Exposed setting 'Tip Style' (saved key tip_style)."
+  },
+  {
+   "id": "in_inner_cutout",
+   "type": "graph_input_bool",
+   "params": {
+    "default": true,
+    "label": "Inner Cutout",
+    "name": "inner_cutout",
+    "section": "Shape",
+    "tooltip": "Cut a polygonal window inside the centre hub when space permits."
+   },
+   "visible": true,
+   "pos": [-260.0, 1200.0],
+   "comment": "Exposed setting 'Inner Cutout' (saved key inner_cutout)."
+  },
+  {
+   "id": "in_seed",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0,
+    "integer": true,
+    "label": "Variation Seed",
+    "max": 999999,
+    "min": 0,
+    "name": "seed",
+    "section": "Shape",
+    "step": 1,
+    "tooltip": "Seed recorded for preset variation / Randomize."
+   },
+   "visible": true,
+   "pos": [-260.0, 1350.0],
+   "comment": "Exposed setting 'Variation Seed' (saved key seed)."
+  },
+  {
+   "id": "in_output_mode",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": ["silhouette", "single_line"],
+    "default": "silhouette",
+    "label": "Output mode",
+    "name": "output_mode",
+    "section": "Advanced",
+    "tooltip": "silhouette makes closed outlines; single_line makes open centre lines."
+   },
+   "visible": true,
+   "pos": [-260.0, 1500.0],
+   "comment": "Exposed setting 'Output mode' (saved key output_mode)."
+  },
+  {
+   "id": "in_auto_multilayer",
+   "type": "graph_input_bool",
+   "params": {
+    "default": false,
+    "label": "Auto multi-layer",
+    "name": "auto_multilayer",
+    "section": "Advanced",
+    "tooltip": "Split the shape into stacked layers."
+   },
+   "visible": true,
+   "pos": [-260.0, 1650.0],
+   "comment": "Exposed setting 'Auto multi-layer' (saved key auto_multilayer)."
+  },
+  {
+   "id": "in_layer_slice",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": [],
+    "default": "all",
+    "label": "Layer slice",
+    "name": "layer_slice",
+    "section": "Advanced",
+    "tooltip": "all, a slice role (base, upper) or a slice index."
+   },
+   "visible": true,
+   "pos": [260.0, 600.0],
+   "comment": "Exposed setting 'Layer slice' (saved key layer_slice)."
+  },
+  {
+   "id": "in_geometry_role",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": ["all", "cut", "score"],
+    "default": "all",
+    "label": "Geometry role",
+    "name": "geometry_role",
+    "section": "Advanced",
+    "tooltip": "Keep all geometry, only the cut outlines, or only the score lines."
+   },
+   "visible": true,
+   "pos": [260.0, 750.0],
+   "comment": "Exposed setting 'Geometry role' (saved key geometry_role)."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": ["none", "perlin", "smooth_value", "organic_wave"],
+    "default": "none",
+    "label": "Noise type",
+    "name": "noise_type",
+    "section": "Advanced",
+    "tooltip": "Roughens the outline with this noise; none leaves it clean."
+   },
+   "visible": true,
+   "pos": [2080.0, 0.0],
+   "comment": "Exposed setting 'Noise type' (saved key noise_type); drives Noise."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Strength",
+    "max": 50.0,
+    "min": 0.0,
+    "name": "noise_strength",
+    "section": "Advanced",
+    "step": 0.5,
+    "tooltip": "Maximum displacement distance in mm."
+   },
+   "visible": true,
+   "pos": [2080.0, 150.0],
+   "comment": "Exposed setting 'Strength' (saved key noise_strength); drives Noise."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {
+    "default": 20.0,
+    "integer": false,
+    "label": "Scale",
+    "max": 200.0,
+    "min": 0.1,
+    "name": "noise_scale",
+    "section": "Advanced",
+    "step": 5.0,
+    "tooltip": "Size of the noise features in mm (smaller is tighter)."
+   },
+   "visible": true,
+   "pos": [2080.0, 300.0],
+   "comment": "Exposed setting 'Scale' (saved key noise_scale); drives Noise."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0,
+    "integer": true,
+    "label": "Seed",
+    "max": 2147483647,
+    "min": 0,
+    "name": "noise_seed",
+    "section": "Advanced",
+    "step": 1,
+    "tooltip": "Different seeds give different wobbles."
+   },
+   "visible": true,
+   "pos": [2080.0, 450.0],
+   "comment": "Exposed setting 'Seed' (saved key noise_seed); drives Noise."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {
+    "default": 1,
+    "integer": true,
+    "label": "Octaves",
+    "max": 4,
+    "min": 1,
+    "name": "noise_octaves",
+    "section": "Advanced",
+    "step": 1,
+    "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."
+   },
+   "visible": true,
+   "pos": [2080.0, 600.0],
+   "comment": "Exposed setting 'Octaves' (saved key noise_octaves); drives Noise."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.5,
+    "integer": false,
+    "label": "Roughness",
+    "max": 0.9,
+    "min": 0.1,
+    "name": "noise_roughness",
+    "section": "Advanced",
+    "step": 0.1,
+    "tooltip": "How much each finer layer adds."
+   },
+   "visible": true,
+   "pos": [2080.0, 750.0],
+   "comment": "Exposed setting 'Roughness' (saved key noise_roughness); drives Noise."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Border offset",
+    "max": 1000000.0,
+    "min": -1000000.0,
+    "name": "border_offset_mm",
+    "section": "Advanced",
+    "step": 0.5,
+    "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."
+   },
+   "visible": true,
+   "pos": [2600.0, 0.0],
+   "comment": "Exposed setting 'Border offset' (saved key border_offset_mm); drives Border."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": ["round", "miter"],
+    "default": "miter",
+    "label": "Border join",
+    "name": "border_join",
+    "section": "Advanced",
+    "tooltip": "Corner style of the border offset: round or miter (squared)."
+   },
+   "visible": true,
+   "pos": [2600.0, 150.0],
+   "comment": "Exposed setting 'Border join' (saved key border_join); drives Border."
+  },
+  {
+   "id": "petal",
+   "type": "generator_2d",
+   "params": {
+    "generator_id": "gen:radial/rosette_petal"
+   },
+   "visible": true,
+   "pos": [0.0, 0.0],
+   "comment": "Private Rosette Petal part generator producing one petal Outline and Score."
+  },
+  {
+   "id": "array_outline",
+   "type": "radial_array_2d",
+   "params": {
+    "center_x": 0.0,
+    "center_y": 0.0,
+    "count": 8,
+    "include_endpoint": false,
+    "radius": 0.0,
+    "rotate_items": true,
+    "start_angle_deg": 90.0,
+    "sweep_angle_deg": 360.0
+   },
+   "visible": true,
+   "pos": [420.0, 0.0],
+   "comment": "Repeats the Rosette Petal outline radially around the center by Folds."
+  },
+  {
+   "id": "array_score",
+   "type": "radial_array_2d",
+   "params": {
+    "center_x": 0.0,
+    "center_y": 0.0,
+    "count": 8,
+    "include_endpoint": false,
+    "radius": 0.0,
+    "rotate_items": true,
+    "start_angle_deg": 90.0,
+    "sweep_angle_deg": 360.0
+   },
+   "visible": true,
+   "pos": [420.0, 340.0],
+   "comment": "Repeats the Rosette Petal score vein radially around the center by Folds."
+  },
+  {
+   "id": "hub_unit",
+   "type": "circle",
+   "params": {
+    "center_x": 0.0,
+    "center_y": 0.0,
+    "filled": true,
+    "radius": 0.5
+   },
+   "visible": true,
+   "pos": [180.0, 200.0],
+   "comment": "Unit-radius hub circle scaled by hub_ratio."
+  },
+  {
+   "id": "hub",
+   "type": "transform_2d",
+   "params": {
+    "angle_deg": 0.0,
+    "pivot_x": 0.0,
+    "pivot_y": 0.0,
+    "scale_x": 0.24,
+    "scale_y": 0.24,
+    "tx": 0.0,
+    "ty": 0.0
+   },
+   "visible": true,
+   "pos": [420.0, 180.0],
+   "comment": "Scales the center hub circle by hub_ratio."
+  },
+  {
+   "id": "join",
+   "type": "combine_2d",
+   "params": {
+    "operation": "union"
+   },
+   "visible": true,
+   "pos": [760.0, 60.0],
+   "comment": "Unions the radial rosette petals with the center hub circle."
+  },
+  {
+   "id": "scale_outline",
+   "type": "scale_to_size_2d",
+   "params": {
+    "target_size": 40.0,
+    "center": true
+   },
+   "visible": true,
+   "pos": [1120.0, 60.0],
+   "comment": "Normalizes the joined rosette silhouette to target_size mm."
+  },
+  {
+   "id": "scale_score",
+   "type": "scale_to_size_2d",
+   "params": {
+    "target_size": 40.0,
+    "center": true
+   },
+   "visible": true,
+   "pos": [1120.0, 340.0],
+   "comment": "Normalizes the rosette score veins to target_size mm."
+  },
+  {
+   "id": "place_outline",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1820.0, 60.0],
+   "comment": "Flips, rotates about the origin, then moves Outline into position."
+  },
+  {
+   "id": "place_score",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1820.0, 340.0],
+   "comment": "Flips, rotates about the origin, then moves Score into position."
+  },
+  {
+   "id": "noise_outline",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2340.0, 60.0],
+   "comment": "Organic wobble on Outline in mm."
+  },
+  {
+   "id": "noise_score",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2340.0, 340.0],
+   "comment": "Organic wobble on Score in mm."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {
+    "border_join": "miter"
+   },
+   "visible": true,
+   "pos": [2860.0, 60.0],
+   "comment": "Miter-cornered offset outline around each cut line (Border offset, Border join)."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {
+    "outputs": [
+     "Outline",
+     "Score",
+     "Border"
+    ]
+   },
+   "visible": true,
+   "pos": [3240.0, 140.0],
+   "comment": "Result handed back to the layer graph as Outline, Score and Border."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_arm_width", "from_socket": "Value", "to_node": "petal", "to_socket": "arm_width"},
+  {"from_node": "in_branch_length_ratio", "from_socket": "Value", "to_node": "petal", "to_socket": "branch_length_ratio"},
+  {"from_node": "petal", "from_socket": "Outline", "to_node": "array_outline", "to_socket": "Shape"},
+  {"from_node": "in_folds", "from_socket": "Value", "to_node": "array_outline", "to_socket": "count"},
+  {"from_node": "petal", "from_socket": "Score", "to_node": "array_score", "to_socket": "Shape"},
+  {"from_node": "in_folds", "from_socket": "Value", "to_node": "array_score", "to_socket": "count"},
+  {"from_node": "hub_unit", "from_socket": "Shape", "to_node": "hub", "to_socket": "Shape"},
+  {"from_node": "in_hub_ratio", "from_socket": "Value", "to_node": "hub", "to_socket": "scale_x"},
+  {"from_node": "in_hub_ratio", "from_socket": "Value", "to_node": "hub", "to_socket": "scale_y"},
+  {"from_node": "array_outline", "from_socket": "Shape", "to_node": "join", "to_socket": "A"},
+  {"from_node": "hub", "from_socket": "Shape", "to_node": "join", "to_socket": "B"},
+  {"from_node": "join", "from_socket": "Shape", "to_node": "scale_outline", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "scale_outline", "to_socket": "target_size"},
+  {"from_node": "array_score", "from_socket": "Shape", "to_node": "scale_score", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "scale_score", "to_socket": "target_size"},
+  {"from_node": "scale_outline", "from_socket": "Shape", "to_node": "place_outline", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "place_outline", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "place_outline", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "place_outline", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "place_outline", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "place_outline", "to_socket": "flip_y"},
+  {"from_node": "scale_score", "from_socket": "Shape", "to_node": "place_score", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "place_score", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "place_score", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "place_score", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "place_score", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "place_score", "to_socket": "flip_y"},
+  {"from_node": "place_outline", "from_socket": "Layers", "to_node": "noise_outline", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "noise_outline", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "noise_outline", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "noise_outline", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "noise_outline", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "noise_outline", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "noise_outline", "to_socket": "noise_roughness"},
+  {"from_node": "place_score", "from_socket": "Layers", "to_node": "noise_score", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "noise_score", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "noise_score", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "noise_score", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "noise_score", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "noise_score", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "noise_score", "to_socket": "noise_roughness"},
+  {"from_node": "noise_outline", "from_socket": "Layers", "to_node": "border", "to_socket": "Layers"},
+  {"from_node": "in_border_offset_mm", "from_socket": "Value", "to_node": "border", "to_socket": "border_offset_mm"},
+  {"from_node": "in_border_join", "from_socket": "Value", "to_node": "border", "to_socket": "border_join"},
+  {"from_node": "noise_outline", "from_socket": "Cut", "to_node": "out", "to_socket": "Outline"},
+  {"from_node": "noise_score", "from_socket": "Cut", "to_node": "out", "to_socket": "Score"},
+  {"from_node": "border", "from_socket": "Cut", "to_node": "out", "to_socket": "Border"}
+ ]
+}

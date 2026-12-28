@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
-"""`FldReadout`: the HUD strip at the bottom of a 3D view (universal_gizmo interaction.md HUD, D-53).
+"""`FldReadout`: the HUD strip at the bottom of a 3D view.
 
 A QLabel on the view's own GL surface, `view.graphicsView().viewport()`, which is the
 widget `ViewProjector` measures in. Never the input layer's `_cached_viewport`: every key
 event resets that to None (`input_manager.py:218-219`), so typed values never reached
-the box (INP-052).
+the box.
 """
 from PySide import QtCore, QtWidgets
 
@@ -13,7 +13,7 @@ from freecad.fields.core.input.input_manager import _qt_alive
 
 
 class FldReadout:
-    """One value strip, centred on the bottom edge of the view, MARGIN_PX up (D-53). It
+    """One value strip, centred on the bottom edge of the view, MARGIN_PX up. It
     never narrows while it stays up, so changing values don't make it jitter. It never
     takes a click or focus. When the view has no GL surface it hides rather than leaving
     old text up."""

@@ -1,0 +1,372 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:botanical/conifer_leaf",
+  "name": "Conifer Sprig",
+  "category": "Botanical",
+  "private": false,
+  "outputs": [
+   "Outline",
+   "Border"
+  ],
+  "default_layers": {
+   "Outline": [
+    1,
+    "Cut"
+   ],
+   "Border": [
+    2,
+    "Cut"
+   ]
+  },
+  "presets": {
+   "Wreath Pine Sprig": {
+    "needle_pairs": 10,
+    "needle_length": 0.24,
+    "needle_angle": 42.0,
+    "needle_width": 0.028,
+    "stem_width": 0.036,
+    "stem_curve": 0.12,
+    "taper": 0.6
+   },
+   "Spruce Bough": {
+    "needle_pairs": 16,
+    "needle_length": 0.18,
+    "needle_angle": 50.0,
+    "needle_width": 0.02,
+    "stem_width": 0.03,
+    "stem_curve": 0.08,
+    "taper": 0.72
+   },
+   "Long Pine Needles": {
+    "needle_pairs": 8,
+    "needle_length": 0.34,
+    "needle_angle": 30.0,
+    "needle_width": 0.022,
+    "stem_width": 0.032,
+    "stem_curve": 0.18,
+    "taper": 0.4
+   },
+   "Dense Fir": {
+    "needle_pairs": 14,
+    "needle_length": 0.22,
+    "needle_angle": 48.0,
+    "needle_width": 0.024,
+    "stem_width": 0.032,
+    "stem_curve": 0.06,
+    "taper": 0.65
+   }
+  },
+  "description": "Conifer Sprig: compositional mirrored pine needle pairs arrayed along a curved stem, unioned, scaled, placed, and miter-bordered."
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {"default": 40.0, "integer": false, "label": "Size", "max": 1000000.0, "min": 0.0, "name": "target_size", "section": "Placement", "step": 1.0, "tooltip": "Size of the shape in mm."},
+   "visible": true,
+   "pos": [-260.0, 0.0],
+   "comment": "Exposed setting 'Size' (saved key target_size)."
+  },
+  {
+   "id": "in_needle_pairs",
+   "type": "graph_input_number",
+   "params": {"default": 10, "integer": true, "label": "Needle Pairs", "max": 24, "min": 3, "name": "needle_pairs", "section": "Shape", "step": 1, "tooltip": "Number of needle pairs along the central stem."},
+   "visible": true,
+   "pos": [-260.0, 150.0],
+   "comment": "Exposed setting 'Needle Pairs' (saved key needle_pairs)."
+  },
+  {
+   "id": "in_needle_length",
+   "type": "graph_input_number",
+   "params": {"default": 0.24, "integer": false, "label": "Needle Length", "max": 0.45, "min": 0.08, "name": "needle_length", "section": "Shape", "step": 0.02, "tooltip": "Base length of each needle."},
+   "visible": true,
+   "pos": [-260.0, 300.0],
+   "comment": "Exposed setting 'Needle Length' (saved key needle_length)."
+  },
+  {
+   "id": "in_needle_angle",
+   "type": "graph_input_number",
+   "params": {"default": 42.0, "integer": false, "label": "Needle Angle (deg)", "max": 75.0, "min": 26.0, "name": "needle_angle", "section": "Shape", "step": 2.0, "tooltip": "Forward splay angle of the needles from the stem."},
+   "visible": true,
+   "pos": [-260.0, 450.0],
+   "comment": "Exposed setting 'Needle Angle (deg)' (saved key needle_angle)."
+  },
+  {
+   "id": "in_needle_width",
+   "type": "graph_input_number",
+   "params": {"default": 0.028, "integer": false, "label": "Needle Width", "max": 0.05, "min": 0.01, "name": "needle_width", "section": "Shape", "step": 0.004, "tooltip": "Width of each needle in silhouette mode."},
+   "visible": true,
+   "pos": [-260.0, 600.0],
+   "comment": "Exposed setting 'Needle Width' (saved key needle_width)."
+  },
+  {
+   "id": "in_stem_width",
+   "type": "graph_input_number",
+   "params": {"default": 0.036, "integer": false, "label": "Stem Width", "max": 0.08, "min": 0.015, "name": "stem_width", "section": "Shape", "step": 0.004, "tooltip": "Width of the central stem at its base."},
+   "visible": true,
+   "pos": [-260.0, 750.0],
+   "comment": "Exposed setting 'Stem Width' (saved key stem_width)."
+  },
+  {
+   "id": "in_stem_curve",
+   "type": "graph_input_number",
+   "params": {"default": 0.12, "integer": false, "label": "Stem Curve", "max": 0.3, "min": -0.3, "name": "stem_curve", "section": "Shape", "step": 0.03, "tooltip": "Lateral bend of the conifer sprig."},
+   "visible": true,
+   "pos": [-260.0, 900.0],
+   "comment": "Exposed setting 'Stem Curve' (saved key stem_curve)."
+  },
+  {
+   "id": "in_taper",
+   "type": "graph_input_number",
+   "params": {"default": 0.6, "integer": false, "label": "Tip Taper", "max": 0.9, "min": 0.1, "name": "taper", "section": "Shape", "step": 0.05, "tooltip": "How much needles shorten toward the tip of the sprig."},
+   "visible": true,
+   "pos": [-260.0, 1050.0],
+   "comment": "Exposed setting 'Tip Taper' (saved key taper)."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [1560.0, 0.0],
+   "comment": "Exposed setting 'Angle' (saved key angle_deg)."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [1560.0, 150.0],
+   "comment": "Exposed setting 'Position X' (saved key pos_x)."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [1560.0, 300.0],
+   "comment": "Exposed setting 'Position Y' (saved key pos_y)."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [1560.0, 450.0],
+   "comment": "Exposed setting 'Flip X' (saved key flip_x)."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [1560.0, 600.0],
+   "comment": "Exposed setting 'Flip Y' (saved key flip_y)."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "perlin", "smooth_value", "organic_wave"], "default": "none", "label": "Noise type", "name": "noise_type", "section": "Advanced", "tooltip": "Roughens the outline with this noise; none leaves it clean."},
+   "visible": true,
+   "pos": [2080.0, 0.0],
+   "comment": "Exposed setting 'Noise type' (saved key noise_type)."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Strength", "max": 50.0, "min": 0.0, "name": "noise_strength", "section": "Advanced", "step": 0.5, "tooltip": "Maximum displacement distance in mm."},
+   "visible": true,
+   "pos": [2080.0, 150.0],
+   "comment": "Exposed setting 'Strength' (saved key noise_strength)."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {"default": 20.0, "integer": false, "label": "Scale", "max": 200.0, "min": 0.1, "name": "noise_scale", "section": "Advanced", "step": 5.0, "tooltip": "Size of the noise features in mm (smaller is tighter)."},
+   "visible": true,
+   "pos": [2080.0, 300.0],
+   "comment": "Exposed setting 'Scale' (saved key noise_scale)."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {"default": 0, "integer": true, "label": "Seed", "max": 2147483647, "min": 0, "name": "noise_seed", "section": "Advanced", "step": 1, "tooltip": "Different seeds give different wobbles."},
+   "visible": true,
+   "pos": [2080.0, 450.0],
+   "comment": "Exposed setting 'Seed' (saved key noise_seed)."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Octaves", "max": 4, "min": 1, "name": "noise_octaves", "section": "Advanced", "step": 1, "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."},
+   "visible": true,
+   "pos": [2080.0, 600.0],
+   "comment": "Exposed setting 'Octaves' (saved key noise_octaves)."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {"default": 0.5, "integer": false, "label": "Roughness", "max": 0.9, "min": 0.1, "name": "noise_roughness", "section": "Advanced", "step": 0.1, "tooltip": "How much each finer layer adds."},
+   "visible": true,
+   "pos": [2080.0, 750.0],
+   "comment": "Exposed setting 'Roughness' (saved key noise_roughness)."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Border offset", "max": 1000000.0, "min": -1000000.0, "name": "border_offset_mm", "section": "Advanced", "step": 0.5, "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."},
+   "visible": true,
+   "pos": [2600.0, 0.0],
+   "comment": "Exposed setting 'Border offset' (saved key border_offset_mm)."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {"choices": ["round", "miter"], "default": "miter", "label": "Border join", "name": "border_join", "section": "Advanced", "tooltip": "Corner style of the border offset: round or miter (squared)."},
+   "visible": true,
+   "pos": [2600.0, 150.0],
+   "comment": "Exposed setting 'Border join' (saved key border_join)."
+  },
+  {
+   "id": "m_half_len",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.24, "b": 0.5},
+   "visible": true,
+   "pos": [0.0, 0.0],
+   "comment": "Needle center X = needle_length * 0.5."
+  },
+  {
+   "id": "m_rot_angle",
+   "type": "math_2d",
+   "params": {"operation": "sub", "a": 90.0, "b": 42.0},
+   "visible": true,
+   "pos": [0.0, 120.0],
+   "comment": "Forward splay rotation from +X."
+  },
+  {
+   "id": "needle_one",
+   "type": "rectangle",
+   "params": {"center_x": 0.12, "center_y": 0.0, "filled": true, "height": 0.028, "width": 0.24},
+   "visible": true,
+   "pos": [220.0, 0.0],
+   "comment": "Single right-side pine needle."
+  },
+  {
+   "id": "needle_rot",
+   "type": "transform_2d",
+   "params": {"angle_deg": 48.0, "pivot_x": 0.0, "pivot_y": 0.0, "scale_x": 1.0, "scale_y": 1.0, "tx": 0.0, "ty": 0.0},
+   "visible": true,
+   "pos": [440.0, 0.0],
+   "comment": "Rotates needle by forward splay angle."
+  },
+  {
+   "id": "needle_pair",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": true},
+   "visible": true,
+   "pos": [660.0, 0.0],
+   "comment": "Mirrors needle across X=0 to form a V-shaped pair."
+  },
+  {
+   "id": "needle_arc",
+   "type": "radial_array_2d",
+   "params": {"center_x": -1.4, "center_y": 0.0, "count": 10, "include_endpoint": true, "radius": 1.4, "rotate_items": true, "start_angle_deg": -16.0, "sweep_angle_deg": 32.0},
+   "visible": true,
+   "pos": [880.0, 0.0],
+   "comment": "Arrays needle pairs along the sprig arc."
+  },
+  {
+   "id": "stem",
+   "type": "rectangle",
+   "params": {"center_x": -0.02, "center_y": 0.0, "filled": true, "height": 0.85, "width": 0.036},
+   "visible": true,
+   "pos": [660.0, 220.0],
+   "comment": "Central conifer stem."
+  },
+  {
+   "id": "sprig_union",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [1120.0, 0.0],
+   "comment": "Unions arrayed needle pairs with the central stem."
+  },
+  {
+   "id": "scale",
+   "type": "scale_to_size_2d",
+   "params": {"center": true, "target_size": 40.0},
+   "visible": true,
+   "pos": [1340.0, 0.0],
+   "comment": "Scales conifer sprig to Size (target_size) in mm."
+  },
+  {
+   "id": "place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1820.0, 0.0],
+   "comment": "Flips, rotates about the origin, then moves into position."
+  },
+  {
+   "id": "noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2340.0, 0.0],
+   "comment": "Organic wobble on every line, in mm."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {"border_join": "miter"},
+   "visible": true,
+   "pos": [2860.0, 0.0],
+   "comment": "Miter-cornered offset outline around each cut line."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Outline", "Border"]},
+   "visible": true,
+   "pos": [3380.0, 0.0],
+   "comment": "Result handed back to the layer graph as Outline and Border."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_needle_length", "from_socket": "Value", "to_node": "m_half_len", "to_socket": "a"},
+  {"from_node": "in_needle_angle", "from_socket": "Value", "to_node": "m_rot_angle", "to_socket": "b"},
+  {"from_node": "in_needle_length", "from_socket": "Value", "to_node": "needle_one", "to_socket": "width"},
+  {"from_node": "in_needle_width", "from_socket": "Value", "to_node": "needle_one", "to_socket": "height"},
+  {"from_node": "m_half_len", "from_socket": "Value", "to_node": "needle_one", "to_socket": "center_x"},
+  {"from_node": "needle_one", "from_socket": "Shape", "to_node": "needle_rot", "to_socket": "Shape"},
+  {"from_node": "m_rot_angle", "from_socket": "Value", "to_node": "needle_rot", "to_socket": "angle_deg"},
+  {"from_node": "needle_rot", "from_socket": "Shape", "to_node": "needle_pair", "to_socket": "Shape"},
+  {"from_node": "needle_pair", "from_socket": "Shape", "to_node": "needle_arc", "to_socket": "Shape"},
+  {"from_node": "in_needle_pairs", "from_socket": "Value", "to_node": "needle_arc", "to_socket": "count"},
+  {"from_node": "in_stem_width", "from_socket": "Value", "to_node": "stem", "to_socket": "width"},
+  {"from_node": "needle_arc", "from_socket": "Shape", "to_node": "sprig_union", "to_socket": "A"},
+  {"from_node": "stem", "from_socket": "Shape", "to_node": "sprig_union", "to_socket": "B"},
+  {"from_node": "sprig_union", "from_socket": "Shape", "to_node": "scale", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "scale", "to_socket": "target_size"},
+  {"from_node": "scale", "from_socket": "Shape", "to_node": "place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "place", "to_socket": "flip_y"},
+  {"from_node": "place", "from_socket": "Layers", "to_node": "noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_roughness"},
+  {"from_node": "noise", "from_socket": "Layers", "to_node": "border", "to_socket": "Layers"},
+  {"from_node": "in_border_offset_mm", "from_socket": "Value", "to_node": "border", "to_socket": "border_offset_mm"},
+  {"from_node": "in_border_join", "from_socket": "Value", "to_node": "border", "to_socket": "border_join"},
+  {"from_node": "noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Outline"},
+  {"from_node": "border", "from_socket": "Cut", "to_node": "out", "to_socket": "Border"}
+ ]
+}

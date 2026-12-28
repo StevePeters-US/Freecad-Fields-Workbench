@@ -1,0 +1,229 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/bow_loop",
+  "name": "Bow Loop (Right Half)",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Outer",
+   "Cutout"
+  ],
+  "description": "Reusable right-half ribbon bow loop built from cubic Bezier curves, wire join, and inset border cutout."
+ },
+ "nodes": [
+  {
+   "id": "in_loop_width",
+   "type": "graph_input_number",
+   "params": {"name": "loop_width", "label": "Loop Width", "default": 0.42, "min": 0.15, "max": 0.8, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting loop_width."
+  },
+  {
+   "id": "in_loop_height",
+   "type": "graph_input_number",
+   "params": {"name": "loop_height", "label": "Loop Height", "default": 0.34, "min": 0.12, "max": 0.7, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting loop_height."
+  },
+  {
+   "id": "in_knot_width",
+   "type": "graph_input_number",
+   "params": {"name": "knot_width", "label": "Knot Width", "default": 0.16, "min": 0.04, "max": 0.5, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting knot_width."
+  },
+  {
+   "id": "in_knot_height",
+   "type": "graph_input_number",
+   "params": {"name": "knot_height", "label": "Knot Height", "default": 0.2, "min": 0.04, "max": 0.5, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Exposed setting knot_height."
+  },
+  {
+   "id": "in_border_width",
+   "type": "graph_input_number",
+   "params": {"name": "border_width", "label": "Border Width", "default": 0.055, "min": 0.01, "max": 0.2, "step": 0.005, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 480.0],
+   "comment": "Exposed setting border_width."
+  },
+  {
+   "id": "in_inner_cutout",
+   "type": "graph_input_bool",
+   "params": {"name": "inner_cutout", "label": "Inner Cutout", "default": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 600.0],
+   "comment": "Exposed setting inner_cutout."
+  },
+  {
+   "id": "kx",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-340.0, 200.0],
+   "comment": "Half knot width (kx)."
+  },
+  {
+   "id": "kx_in",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.72},
+   "visible": true,
+   "pos": [-140.0, 200.0],
+   "comment": "Inner overlap X inside the knot (0.72 * kx)."
+  },
+  {
+   "id": "ky_top",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-340.0, 340.0],
+   "comment": "Half knot height (ky_top)."
+  },
+  {
+   "id": "ky_bot",
+   "type": "math_2d",
+   "params": {"operation": "neg"},
+   "visible": true,
+   "pos": [-140.0, 340.0],
+   "comment": "Bottom knot Y (-ky_top)."
+  },
+  {
+   "id": "x_far",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-140.0, 0.0],
+   "comment": "Outer loop tip X (kx + loop_width)."
+  },
+  {
+   "id": "x_mid",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.65},
+   "visible": true,
+   "pos": [-140.0, 80.0],
+   "comment": "Mid-loop control X (0.65 * x_far)."
+  },
+  {
+   "id": "y_top",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.92},
+   "visible": true,
+   "pos": [-140.0, -120.0],
+   "comment": "Upper loop crown Y (0.92 * loop_height)."
+  },
+  {
+   "id": "y_bot",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": -0.62},
+   "visible": true,
+   "pos": [-140.0, 460.0],
+   "comment": "Lower loop sweep Y (-0.62 * loop_height)."
+  },
+  {
+   "id": "top_curve",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 16},
+   "visible": true,
+   "pos": [180.0, -120.0],
+   "comment": "Upper cubic Bezier arc of the right-half loop."
+  },
+  {
+   "id": "outer_side",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 16},
+   "visible": true,
+   "pos": [180.0, 80.0],
+   "comment": "Outer-edge cubic Bezier curve of the right-half loop."
+  },
+  {
+   "id": "bottom_curve",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 16},
+   "visible": true,
+   "pos": [180.0, 280.0],
+   "comment": "Lower return cubic Bezier curve back to the knot."
+  },
+  {
+   "id": "outer_loop",
+   "type": "join_wires_2d",
+   "params": {"closed": true},
+   "visible": true,
+   "pos": [480.0, 80.0],
+   "comment": "Joins the three Bezier segments into a closed loop wire."
+  },
+  {
+   "id": "cutout_offset",
+   "type": "offset_2d",
+   "params": {"direction": "inward", "distance": 0.055, "count": 1, "corner_style": "round", "keep_original": false, "open_mode": "parallel"},
+   "visible": true,
+   "pos": [740.0, 200.0],
+   "comment": "Inward offset of the outer loop for the inner cutout."
+  },
+  {
+   "id": "cutout_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [980.0, 240.0],
+   "comment": "Gates the inner loop cutout based on inner_cutout."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Outer", "Cutout"]},
+   "visible": true,
+   "pos": [1220.0, 120.0],
+   "comment": "Emits Outer and Cutout right-half loop contours."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_knot_width", "from_socket": "Value", "to_node": "kx", "to_socket": "a"},
+  {"from_node": "kx", "from_socket": "Value", "to_node": "kx_in", "to_socket": "a"},
+  {"from_node": "in_knot_height", "from_socket": "Value", "to_node": "ky_top", "to_socket": "a"},
+  {"from_node": "ky_top", "from_socket": "Value", "to_node": "ky_bot", "to_socket": "a"},
+  {"from_node": "kx", "from_socket": "Value", "to_node": "x_far", "to_socket": "a"},
+  {"from_node": "in_loop_width", "from_socket": "Value", "to_node": "x_far", "to_socket": "b"},
+  {"from_node": "x_far", "from_socket": "Value", "to_node": "x_mid", "to_socket": "a"},
+  {"from_node": "in_loop_height", "from_socket": "Value", "to_node": "y_top", "to_socket": "a"},
+  {"from_node": "in_loop_height", "from_socket": "Value", "to_node": "y_bot", "to_socket": "a"},
+  {"from_node": "kx_in", "from_socket": "Value", "to_node": "top_curve", "to_socket": "x0"},
+  {"from_node": "ky_top", "from_socket": "Value", "to_node": "top_curve", "to_socket": "y0"},
+  {"from_node": "x_mid", "from_socket": "Value", "to_node": "top_curve", "to_socket": "cx1"},
+  {"from_node": "y_top", "from_socket": "Value", "to_node": "top_curve", "to_socket": "cy1"},
+  {"from_node": "x_far", "from_socket": "Value", "to_node": "top_curve", "to_socket": "cx2"},
+  {"from_node": "y_top", "from_socket": "Value", "to_node": "top_curve", "to_socket": "cy2"},
+  {"from_node": "x_far", "from_socket": "Value", "to_node": "top_curve", "to_socket": "x1"},
+  {"from_node": "ky_top", "from_socket": "Value", "to_node": "top_curve", "to_socket": "y1"},
+  {"from_node": "x_far", "from_socket": "Value", "to_node": "outer_side", "to_socket": "x0"},
+  {"from_node": "ky_top", "from_socket": "Value", "to_node": "outer_side", "to_socket": "y0"},
+  {"from_node": "x_far", "from_socket": "Value", "to_node": "outer_side", "to_socket": "cx1"},
+  {"from_node": "ky_bot", "from_socket": "Value", "to_node": "outer_side", "to_socket": "cy1"},
+  {"from_node": "x_far", "from_socket": "Value", "to_node": "outer_side", "to_socket": "cx2"},
+  {"from_node": "y_bot", "from_socket": "Value", "to_node": "outer_side", "to_socket": "cy2"},
+  {"from_node": "x_mid", "from_socket": "Value", "to_node": "outer_side", "to_socket": "x1"},
+  {"from_node": "y_bot", "from_socket": "Value", "to_node": "outer_side", "to_socket": "y1"},
+  {"from_node": "x_mid", "from_socket": "Value", "to_node": "bottom_curve", "to_socket": "x0"},
+  {"from_node": "y_bot", "from_socket": "Value", "to_node": "bottom_curve", "to_socket": "y0"},
+  {"from_node": "kx", "from_socket": "Value", "to_node": "bottom_curve", "to_socket": "cx1"},
+  {"from_node": "y_bot", "from_socket": "Value", "to_node": "bottom_curve", "to_socket": "cy1"},
+  {"from_node": "kx", "from_socket": "Value", "to_node": "bottom_curve", "to_socket": "cx2"},
+  {"from_node": "ky_bot", "from_socket": "Value", "to_node": "bottom_curve", "to_socket": "cy2"},
+  {"from_node": "kx_in", "from_socket": "Value", "to_node": "bottom_curve", "to_socket": "x1"},
+  {"from_node": "ky_bot", "from_socket": "Value", "to_node": "bottom_curve", "to_socket": "y1"},
+  {"from_node": "top_curve", "from_socket": "Shape", "to_node": "outer_loop", "to_socket": "A"},
+  {"from_node": "outer_side", "from_socket": "Shape", "to_node": "outer_loop", "to_socket": "B"},
+  {"from_node": "bottom_curve", "from_socket": "Shape", "to_node": "outer_loop", "to_socket": "C"},
+  {"from_node": "outer_loop", "from_socket": "Shape", "to_node": "cutout_offset", "to_socket": "Shape"},
+  {"from_node": "in_border_width", "from_socket": "Value", "to_node": "cutout_offset", "to_socket": "distance"},
+  {"from_node": "cutout_offset", "from_socket": "Shape", "to_node": "cutout_switch", "to_socket": "Shape"},
+  {"from_node": "in_inner_cutout", "from_socket": "Value", "to_node": "cutout_switch", "to_socket": "enabled"},
+  {"from_node": "outer_loop", "from_socket": "Shape", "to_node": "out", "to_socket": "Outer"},
+  {"from_node": "cutout_switch", "from_socket": "Shape", "to_node": "out", "to_socket": "Cutout"}
+ ]
+}

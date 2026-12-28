@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """The universal gizmo's maths: ray measures, edge-on test, angle unwrap, snapping a delta.
 
-Qt-free and Coin-free. The formulas are the spec's (`universal_gizmo` skill,
-reference/interaction.md) and match `tools/primitive_gizmo.py`, the reference.
+Qt-free and Coin-free. The formulas match `tools/primitive_gizmo.py`, the reference.
 """
 import dataclasses
 import math
@@ -15,6 +14,7 @@ from freecad.fields.core.input.gizmo.models import AXES, Kind
 
 ROTATE_EDGE_ON = 0.17   # |ray_dir . axis| below this: the ring is within ~10 deg of edge-on
 PLANE_EDGE_ON = 0.08    # |ray_dir . normal| below this: the plane is edge-on
+AXIS_EDGE_ON = 0.985   # |ray_dir . axis| above this: looking down the axis, within ~10 deg
 
 _EPS = 1e-9
 
@@ -65,6 +65,12 @@ def edge_on(ray_d, vec, limit):
     return abs(ray_d.dot(vec)) < limit
 
 
+def down_axis(ray_d, axis, limit=AXIS_EDGE_ON):
+    """True when the view ray looks nearly straight down `axis`: `|ray_d.axis| > limit`.
+    A one-axis TRANSLATE or SCALE drag holds its last value then."""
+    return abs(ray_d.dot(axis)) > limit
+
+
 def snap_delta(delta, settings, origin, vertex=None):
     """A copy of `delta` with Ctrl snapping applied to its total.
 
@@ -81,7 +87,7 @@ def snap_delta(delta, settings, origin, vertex=None):
     out = dataclasses.replace(
         delta, translation=FreeCAD.Vector(delta.translation), scale=dict(delta.scale))
     changed = False
-    if h.kind is Kind.TRANSLATE and len(h.axes) == 3:      # the free move (D-57)
+    if h.kind is Kind.TRANSLATE and len(h.axes) == 3:      # the free move
         if vertex is not None:
             out.translation = vertex - origin
         else:

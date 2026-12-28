@@ -10,10 +10,10 @@ from freecad.fields.tools.fld_base import ToolState
 from freecad.fields.tools.primitive_creator_base import (
     PrimitiveCreatorBase, StageEntry, MIN_PRIMITIVE_DIM_MM, MIN_PRIMITIVE_DIM_TYPED_MM
 )
-import math
+from freecad.fields.tools.primitive_selection import RingTubePointsMixin
 
 
-class TorusCreator(PrimitiveCreatorBase):
+class TorusCreator(RingTubePointsMixin, PrimitiveCreatorBase):
     """3-click torus creation: anchor → major radius → tube radius."""
 
     CREATION_STEPS = [ToolState.PLACE_ANCHOR, ToolState.DRAG_XY, ToolState.CUSTOM_1]
@@ -29,29 +29,27 @@ class TorusCreator(PrimitiveCreatorBase):
         self.points = []
         self.current_point = None
 
-    def edit_object(self, obj):
-        super().edit_object(obj)
-        if not self.points:
-            field = getattr(obj.Proxy, "SdfField", None)
-            if field:
-                loc_c = field.center
-                R = field.major_radius
-                r = field.tube_radius
-                # Anchor stored at the bottom of the torus (center minus tube_r in Z)
-                # so _torus_field_from_points can re-apply the offset consistently
-                loc_anchor = FreeCAD.Vector(loc_c.x, loc_c.y, loc_c.z - r)
-                self.points = [
-                    self.to_global(loc_anchor),
-                    self.to_global(loc_anchor + FreeCAD.Vector(R, 0, 0)),
-                    self.to_global(loc_anchor + FreeCAD.Vector(R + r, 0, 0)),
-                ]
+    def _after_edit_loaded(self):
         self.state = ToolState.IDLE
         self._draw_point_handles()
+
+    def _first_point(self):
+        """The ring, not the centre. points[0] is the torus's middle, so 'First Point'
+        would duplicate 'Center'; points[1] is the point the major radius was dragged to.
+        """
+        if len(self.points) >= 2 and self.points[1] is not None:
+            return FreeCAD.Vector(self.points[1])
+        return super()._first_point()
 
     def _sync_edit_points(self):
         for i in range(len(self.fld_points)):
             if i < len(self.points):
                 self.points[i] = self.fld_points[i].position
+
+    def _frame_points(self):
+        return {0: None}  # the centre
+
+    POINT_PARAMETERS = {1: "Major Radius", 2: "Tube Radius"}
 
     # ------------------------------------------------------------------
     # Creation stage hooks
@@ -82,11 +80,10 @@ class TorusCreator(PrimitiveCreatorBase):
 
     def _stage_entry(self, state):
         if state == ToolState.DRAG_XY and len(self.points) >= 2 and self.points[0] is not None and self.points[1] is not None:
-            r = self._in_plane(self.points[0], self.points[1]).Length
+            r = self._ring_tube_distances()[0]
             return StageEntry("Major Radius", "mm", [r], [1])
         if state == ToolState.CUSTOM_1 and len(self.points) >= 3 and self.points[0] is not None and self.points[1] is not None and self.points[2] is not None:
-            R = self._in_plane(self.points[0], self.points[1]).Length
-            dist_t = self._in_plane(self.points[0], self.points[2]).Length
+            R, dist_t = self._ring_tube_distances()
             tube = abs(dist_t - R)
             return StageEntry("Tube Radius", "mm", [tube], [1])
         return None
@@ -95,7 +92,7 @@ class TorusCreator(PrimitiveCreatorBase):
         if state == ToolState.DRAG_XY:
             return self._radial_stage_point(self.points[0], self.points[1], values[0])
         if state == ToolState.CUSTOM_1:
-            R = self._in_plane(self.points[0], self.points[1]).Length
+            R = self._ring_tube_distances()[0]
             return self._radial_stage_point(self.points[0], self.points[2], R + values[0])
         raise NotImplementedError
 
@@ -107,15 +104,10 @@ class TorusCreator(PrimitiveCreatorBase):
         if len(self.points) < 3:
             return None
         loc_c = self.to_local(self.points[0])
-        loc_r = self.to_local(self.points[1])
-        loc_t = self.to_local(self.points[2])
-        major_r = math.sqrt((loc_r.x - loc_c.x) ** 2 + (loc_r.y - loc_c.y) ** 2)
+        major_r, dist_t = self._ring_tube_distances()
         if major_r < MIN_PRIMITIVE_DIM_MM:
             return None
-        dist_t = math.sqrt((loc_t.x - loc_c.x) ** 2 + (loc_t.y - loc_c.y) ** 2)
         tube_r = max(abs(dist_t - major_r), MIN_PRIMITIVE_DIM_MM)
-        # Raise center by tube_r so the torus rests on the workplane rather than clipping through it
-        loc_c = FreeCAD.Vector(loc_c.x, loc_c.y, loc_c.z + tube_r)
         fp = self._get_placement()
         return SdfTorusField(loc_c, major_r, tube_r, placement=fp)
 
@@ -123,8 +115,7 @@ class TorusCreator(PrimitiveCreatorBase):
         if len(self.points) < 2:
             return None
         loc_c = self.to_local(self.points[0])
-        loc_r = self.to_local(self.points[1])
-        major_r = math.sqrt((loc_r.x - loc_c.x) ** 2 + (loc_r.y - loc_c.y) ** 2)
+        major_r = self._ring_tube_distances()[0]
         if major_r < MIN_PRIMITIVE_DIM_MM:
             return None
         # During DRAG_XY only 2 unique points: show a thin ring as preview
@@ -141,21 +132,16 @@ class TorusCreator(PrimitiveCreatorBase):
         return self._torus_field_from_points()
 
     def get_parameters(self):
-        if len(self.points) < 3: return {}
-        loc_c = self.to_local(self.points[0])
-        loc_r = self.to_local(self.points[1])
-        loc_t = self.to_local(self.points[2])
-        major_r = math.sqrt((loc_r.x - loc_c.x)**2 + (loc_r.y - loc_c.y)**2)
-        dist_t = math.sqrt((loc_t.x - loc_c.x)**2 + (loc_t.y - loc_c.y)**2)
-        tube_r = abs(dist_t - major_r)
-        return {"Major Radius": major_r, "Tube Radius": tube_r}
+        from freecad.fields.core.sdf.primitive_sizes import sizes_from_points
+        local_pts = [self.to_local(p) for p in self.points]
+        return sizes_from_points(self.get_sdf_type(), local_pts)
 
     def _apply_parameters(self, params):
-        if len(self.points) < 3:
+        from freecad.fields.core.sdf.primitive_sizes import points_with_sizes
+        local_pts = [self.to_local(p) for p in self.points]
+        new_local = points_with_sizes(self.get_sdf_type(), local_pts, params)
+        if not new_local:
             return False
-        R = max(float(params.get("Major Radius", 10.0)), MIN_PRIMITIVE_DIM_TYPED_MM)
-        r = max(float(params.get("Tube Radius", 2.0)), MIN_PRIMITIVE_DIM_TYPED_MM)
-        loc_c = self.to_local(self.points[0])
-        self.points[1] = self.to_global(loc_c + FreeCAD.Vector(R, 0, 0))
-        self.points[2] = self.to_global(loc_c + FreeCAD.Vector(R + r, 0, 0))
+        self.points = [self.to_global(p) for p in new_local]
         return True
+

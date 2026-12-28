@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
-"""Typed entry for the universal gizmo (`universal_gizmo` skill, reference/interaction.md,
-"Typed values"). Pure: buffer editing and the delta a set of buffers means."""
+"""Typed entry for the universal gizmo. Pure: buffer editing and the delta a set of buffers means."""
 import FreeCAD
 
 from freecad.fields.core.input.gizmo.models import AXES, GizmoDelta, Kind
 
 TYPED_CHARS = frozenset("0123456789.-")
 
-# The readout's rich line in TYPED (D-52) and in a creation stage (INP-060): typed values
+# The readout's rich line in TYPED and in a creation stage: typed values
 # bold, the mouse's (or the identity) grey. `white-space:pre` keeps the double spaces; a
 # QLabel's default AutoText format renders it.
 TYPED_HTML = "<b>{}</b>"
@@ -57,7 +56,7 @@ def buffer_value(buf, ident):
 
 def values_of(delta):
     """`delta`'s value for each typed component, in its own axes: what the mouse means for
-    each one (D-52)."""
+    each one."""
     h = delta.handle
     if h.kind in (Kind.TRANSLATE, Kind.PLANE):
         return [delta.translation.dot(delta.axes[a]) for a in h.axes]
@@ -72,7 +71,7 @@ def typed_delta(handle, frame, buffers, mouse=None):
     """The GizmoDelta that `buffers` mean for `handle` in the frozen `frame` (whose
     local_axes are already resolved for the space). A typed component (a non-empty buffer)
     is exact and never snapped. An untyped one takes `mouse`'s value when the mouse drives
-    (D-52: typing began mid-drag), else the identity. `snapped` is set only when an
+    (typing began mid-drag), else the identity. `snapped` is set only when an
     untyped component took a snapped mouse value."""
     ident = identity(handle)
     m = values_of(mouse) if mouse is not None else [ident] * len(buffers)

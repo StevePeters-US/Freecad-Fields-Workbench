@@ -9,8 +9,8 @@ class CommandFldCreatePoint:
 
     def GetResources(self):
         return {
-            'Pixmap': 'Draft_Point',
-            'MenuText': 'Create Point',
+            'Pixmap': 'Fields_CreatePoint',
+            'MenuText': QT_TRANSLATE_NOOP("Fields", 'Create Point'),
             'ToolTip': rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Places a point on the work plane.")),
             'Accel': 'P'
         }

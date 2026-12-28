@@ -54,8 +54,8 @@ def flatten_slice_members_for_nesting(members, origin, normal, spacing=0.0, plac
 
     Args:
         members: list of (c_idx, [curve_dict, ...]) -- same shape build_slice_group_members
-            returns, and the same curve_dict objects do_slice goes on to build FldCurve
-            objects from, so this must run *before* those objects are created.
+            returns, and the same curve_dict objects do_slice goes on to build curve
+            objects (`create_curve_object`) from, so this must run *before* those objects are created.
         origin: base plane origin passed to build_slice_group_members (FreeCAD.Vector).
         normal: slice plane normal passed to build_slice_group_members (FreeCAD.Vector).
         spacing: array spacing passed to build_slice_group_members, in mm.

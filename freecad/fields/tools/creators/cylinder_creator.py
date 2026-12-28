@@ -29,8 +29,7 @@ class CylinderCreator(PrimitiveCreatorBase):
         self.current_point = None
         self._height_drag_base = None
 
-    def edit_object(self, obj):
-        super().edit_object(obj)
+    def _after_edit_loaded(self):
         pts = list(getattr(self, "points", []))
         if len(pts) >= 3:
             self.current_point = pts[2]
@@ -61,11 +60,20 @@ class CylinderCreator(PrimitiveCreatorBase):
             elif i == len(self.points):
                 self.points.append(self.fld_points[i].position)
 
-    def _point_axis_override(self, idx):
-        if idx == 2 and self.working_plane:
-            # Height handle can only move along the cylinder's local Z.
-            return self.working_plane.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
-        return None
+    def _frame_points(self):
+        """Base cap (0) and top cap (2): either swings the cylinder about the other."""
+        return {0: 2, 2: 0}
+
+    POINT_PARAMETERS = {1: "Radius", 0: "Height", 2: "Height"}
+
+    def _set_point_parameter(self, i, value):
+        Z = self.working_plane.Rotation.multVec(FreeCAD.Vector(0, 0, 1)) if self.working_plane else FreeCAD.Vector(0, 0, 1)
+        if i == 1:
+            self._place_radial(1, value)
+        elif i == 2:
+            self.points[2] = self.points[0] + Z * value
+        elif i == 0:
+            self.points[0] = self.points[2] - Z * value
 
     # ------------------------------------------------------------------
     # Creation stage hooks
@@ -103,7 +111,7 @@ class CylinderCreator(PrimitiveCreatorBase):
             return StageEntry("Radius", "mm", [r], [1])
         if state == ToolState.DRAG_Z and len(self.points) >= 3 and self.points[2] is not None:
             h = self._normal_offset(self.points[2])
-            return StageEntry("Height", "mm", [abs(h)], [-1 if h < 0 else 1])
+            return StageEntry("Height", "mm", [abs(h)], [-1 if h < 0 else 1], signed=True)
         return None
 
     def _stage_point_for(self, state, values):
@@ -149,25 +157,19 @@ class CylinderCreator(PrimitiveCreatorBase):
         return self._cylinder_field_from_points()
 
     def get_parameters(self):
-        if len(self.points) < 3: return {}
-        loc_base = self.to_local(self.points[0])
-        loc_rad = self.to_local(self.points[1])
-        loc_h = self.to_local(self.points[2])
-        radius = math.sqrt((loc_rad.x - loc_base.x)**2 + (loc_rad.y - loc_base.y)**2)
-        height = loc_h.z - loc_base.z
-        return {"Radius": radius, "Height": height}
+        from freecad.fields.core.sdf.primitive_sizes import sizes_from_points
+        local_pts = [self.to_local(p) for p in self.points]
+        return sizes_from_points(self.get_sdf_type(), local_pts)
 
     def _apply_parameters(self, params):
-        if len(self.points) < 3:
+        from freecad.fields.core.sdf.primitive_sizes import points_with_sizes
+        local_pts = [self.to_local(p) for p in self.points]
+        new_local = points_with_sizes(self.get_sdf_type(), local_pts, params)
+        if not new_local:
             return False
-        r = max(float(params.get("Radius", 1.0)), MIN_PRIMITIVE_DIM_TYPED_MM)
-        h = float(params.get("Height", 1.0))
-        if abs(h) < MIN_PRIMITIVE_DIM_TYPED_MM:
-            h = MIN_PRIMITIVE_DIM_TYPED_MM if h >= 0 else -MIN_PRIMITIVE_DIM_TYPED_MM
-        loc_base = self.to_local(self.points[0])
-        self.points[1] = self.to_global(loc_base + FreeCAD.Vector(r, 0, 0))
-        self.points[2] = self.to_global(loc_base + FreeCAD.Vector(0, 0, h))
+        self.points = [self.to_global(p) for p in new_local]
         return True
+
 
 
 

@@ -2,14 +2,11 @@
 """
 tools/creators/extrusion_creator.py
 
-Interactive SDF curve-extrusion primitive creator tools: linear extrusion
-of a sketched 2D profile (CurveExtrudeCreator), extrusion along a 3D
-direction vector (CurveExtrude3DCreator / CurvePipe), and
-extrusion of an existing 3D curve's surface (SdfCurveFillExtrudeCreator).
+Interactive SDF curve-extrusion primitive creator tools:
+_BaseExtrudeCreator and CurveExtrude3DCreator (Pipe).
 """
 import FreeCAD
 import FreeCADGui
-from PySide import QtCore
 from freecad.fields.core import fld_logger
 from freecad.fields.core.objects.fld_point import FldPoint
 from freecad.fields.core.objects.fld_line import FldLineSet
@@ -20,6 +17,7 @@ from freecad.fields.tools.primitive_creator_base import (
     PrimitiveCreatorBase, StageEntry, MIN_PRIMITIVE_DIM_TYPED_MM
 )
 from freecad.fields.tools.extrude_gizmo import ExtrudeGizmo
+from freecad.fields.tools.primitive_gizmo import PrimitiveGizmoTarget
 import math
 
 
@@ -38,195 +36,97 @@ def extrude_rings_from_segments_3d(segs_3d, offset):
             [p + offset for p in base_ring], [p + offset for p in base_handles])
 
 
-class _BaseExtrudeCreator(PrimitiveCreatorBase):
-    """Shared base for extrusion creators: one-shot finish, height clamping, and height parameters."""
+from freecad.fields.core.graph.extrude_access import (
+    node_extrude, node_extrude_mode, node_extrude_params, node_extrude_curve,
+    graph_with_extrude, write_node_extrude, add_extrude_to_part,
+)
 
+
+class ExtrudeGizmoTarget(PrimitiveGizmoTarget):
+    """An extrude stands where its curve does, and its node keeps no placement or scale: the only
+    handle offered is one its parameters can take. None here, so no gizmo is drawn."""
+
+    _OFFERED = frozenset()
+
+    def live(self):
+        return bool(self._OFFERED) and super().live()
+
+    def offered(self):
+        return self._OFFERED
+
+
+class _BaseExtrudeCreator(PrimitiveCreatorBase):
+    """Shared base for extrusion creators: one-shot finish, node hooks."""
+
+    GIZMO_TARGET = ExtrudeGizmoTarget
     CREATION_STEPS = [ToolState.DRAG_Z]
     SUPPORTS_ORIGIN_EDIT = False
+    EXTRUDE_MODE = None
 
     def finish(self):
-        """One-shot tool: commit then terminate (prevents a second object being created)."""
+        if getattr(self, "_terminated", False):
+            return
         if getattr(self, "_is_editing", False):
-            super().finish()   # commits edits, resets to DRAG_Z
-            self._finished = True
+            super().finish()
             self.terminate()
         elif self.is_in_progress():
             self._finalize_object(self._primitive_name(), terminate=True)
         else:
             self.terminate()
 
-    def _clamp_height(self, h):
-        return max(0.1, h)
-
-    def _offset_placement(self):
-        """Working plane shifted height/2 along normal — centers the ±height/2 extrusion."""
-        wp = self.working_plane
-        norm = wp.Rotation.multVec(FreeCAD.Vector(0, 0, 1)) if wp else FreeCAD.Vector(0, 0, 1)
-        base = wp.Base if wp else FreeCAD.Vector(0, 0, 0)
-        rot = wp.Rotation if wp else FreeCAD.Rotation()
-        return FreeCAD.Placement(base + norm * (self._height * 0.5), rot)
-
     def _get_final_points(self):
-        source = getattr(self, "_curve_obj", getattr(self, "_surface_obj", None))
-        return [FreeCAD.Vector(0.0, 0.0, self._height)] if source else None
+        return ()
 
-    def get_parameters(self):
-        return {"Height": self._height}
+    def _edits_node(self, sdf, nid) -> bool:
+        return node_extrude_mode(sdf, nid) == self.EXTRUDE_MODE
 
-    def _apply_parameters(self, params):
-        self._height = self._clamp_height(float(params.get("Height", 10.0)))
-        if self._cached_extrude is not None:
-            self._update_field_inplace(self._cached_extrude)
-        self._update_extrude_handles()
-        return True
+    def _add_node(self, doc, points, placement):
+        mode, source, p = self._extrude_params()
+        return add_extrude_to_part(doc, mode, source, p)
 
+    def _node_preview_graph(self):
+        return graph_with_extrude(self._sdf, self._node_id, **self._extrude_params()[2])[1]
 
-class CurveExtrudeCreator(_BaseExtrudeCreator):
-    """
-    Extrudes a selected closed curve into an SDF solid using exact cubic Bezier distance.
-    Uses obj.Placement directly as the extrusion direction (2D curves only).
-    """
+    def _write_node_edit(self) -> bool:
+        return write_node_extrude(self._sdf, self._node_id, **self._extrude_params()[2])
 
-    CREATION_STEPS = [ToolState.DRAG_Z]
+    def _write_node_snapshot(self, props):
+        if node_extrude(self._sdf, self._node_id) is not None:
+            write_node_extrude(self._sdf, self._node_id, **props["ExtrudeParams"])
 
-    # Geometry is anchored to the linked source object — the panel must not move it.
-    SUPPORTS_ORIGIN_EDIT = False
+    def _edited_node_exists(self) -> bool:
+        return node_extrude(self._sdf, self._node_id) is not None
 
-    def get_command_id(self):
-        return "Fields_ExtrudeCurve"
+    def _load_edit_state(self):
+        curve = node_extrude_curve(self._sdf, self._node_id)
+        if curve is None:
+            fld_logger.warn(f"{type(self).__name__}.edit_node: curve is gone for {self._node_id}; terminating.")
+            self._curve_obj = None
+            self.points = []
+            return
+        self._curve_obj = curve
+        self.points = []
+        self._load_extrude_state(node_extrude_params(self._sdf, self._node_id))
 
-    def get_sdf_type(self):
-        return "curve_extrude"
+    def _snapshot_original(self):
+        self._original_props = {
+            "Points": [],
+            "Placement": None,
+            "SdfField": None,
+            "OriginMode": None,
+            "ExtrudeParams": node_extrude_params(self._sdf, self._node_id),
+        }
 
-    def _get_source_curve_link(self):
-        return self._curve_obj
-
-    def __init__(self):
-        super().__init__()
-        self._curve_obj      = None
-        self._height         = 5.0   # full extrusion height in mm
-        self._bezier_segs    = None
-        # GLSL-stable field cache: id() must stay constant to avoid shader recompiles
-        self._cached_profile = None   # Sdf2dNurbsCurve
-        self._cached_extrude = None   # SdfExtrusionField
-
-        # Visual handle gizmo
-        self.gizmo = ExtrudeGizmo(self.points_root)
-
-        import FreeCADGui
-        for obj in FreeCADGui.Selection.getSelection():
-            if getattr(obj, "ShapeType", None) == "curve" and getattr(obj, "Closed", False):
-                self._curve_obj = obj
-                break
-
-        if self._curve_obj is not None:
-            from freecad.fields.core.sdf.curve_sampler import (
-                sample_curve_world_pts, compute_best_fit_placement,
-                extract_bezier_segments_in_placement,
-            )
-            world_pts = sample_curve_world_pts(self._curve_obj, n_samples=64)
-            best_fit  = compute_best_fit_placement(
-                world_pts, fallback_placement=self._curve_obj.Placement
-            )
-            if best_fit is None:
-                best_fit = self._curve_obj.Placement
-            self.working_plane              = best_fit
-            self._working_plane_is_fallback = False
-            self._anchor_pt                 = best_fit.Base
-            self._bezier_segs               = extract_bezier_segments_in_placement(
-                self._curve_obj, best_fit
-            )
-            self._update_extrude_handles()
-
-    # Prevent _detect_selected_workplane from overriding the curve's placement
-    def _detect_selected_workplane(self):
+    def _load_extrude_state(self, params):
         pass
 
-    def _on_stage_accept(self, state, pos):
-        if state == ToolState.DRAG_Z and pos and self._anchor_pt:
-            wp   = self.working_plane
-            norm = wp.Rotation.multVec(FreeCAD.Vector(0, 0, 1)) if wp else FreeCAD.Vector(0, 0, 1)
-            self._height = self._clamp_height((pos - self._anchor_pt).dot(norm))
-            self._update_extrude_handles()
-
-    def _on_stage_preview(self, state, pos):
-        if state == ToolState.DRAG_Z and pos and self._anchor_pt:
-            wp   = self.working_plane
-            norm = wp.Rotation.multVec(FreeCAD.Vector(0, 0, 1)) if wp else FreeCAD.Vector(0, 0, 1)
-            self._height = self._clamp_height((pos - self._anchor_pt).dot(norm))
-            self._update_extrude_handles()
-
-    def _stage_entry(self, state):
-        if state == ToolState.DRAG_Z and self._anchor_pt is not None:
-            return StageEntry("Height", "mm", [self._height], [1])
-        return None
-
-    def _stage_point_for(self, state, values):
-        if state == ToolState.DRAG_Z:
-            return self._normal_stage_point(values[0])
-        raise NotImplementedError
-
-    def _update_extrude_handles(self):
-        """Draw/update base + top curve rings and vertical connector lines via ExtrudeGizmo."""
-        if not self._bezier_segs or not self.working_plane:
-            self.gizmo.clear()
+    def edit_node(self, sdf, node_id):
+        if node_extrude_curve(sdf, node_id) is None:
+            fld_logger.warn(f"{node_id}: its curve is not an object. If it is a Bezier Curve in the graph, "
+                            "right-click that card and choose Edit in 3D View first.")
+            self.terminate()
             return
-        wp   = self.working_plane
-        norm = wp.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
-        offset = norm * self._height
-        r = self._compute_handle_radius()
-
-        base_ctrl = [wp.multVec(FreeCAD.Vector(p0[0], p0[1], 0))
-                     for p0, p1, p2, p3 in self._bezier_segs]
-        top_ctrl  = [p + offset for p in base_ctrl]
-
-        self.gizmo.update(base_ctrl, top_ctrl, handle_radius=r)
-
-    def _update_field_inplace(self, field):
-        """Sync height and placement on an existing SdfExtrusionField without changing id()."""
-        import numpy as np
-        field.height = self._height
-        op = self._offset_placement()
-        field.placement = op
-        field.inv_matrix = placement_matrix(op, inverse=True, dtype=np.float32)
-
-    def _extrude_field(self):
-        if self._height < MIN_PRIMITIVE_DIM_TYPED_MM or not self._curve_obj:
-            return None
-        from freecad.fields.core.sdf.sdf2d.bezier_curve import Sdf2dBezierCurve
-        from freecad.fields.core.sdf.sdf_extrusion import SdfExtrusionField
-
-        if self._cached_profile is None:
-            if self._bezier_segs:
-                self._cached_profile = Sdf2dBezierCurve(self._bezier_segs)
-            else:
-                return None
-
-        if self._cached_extrude is None:
-            self._cached_extrude = SdfExtrusionField(
-                self._cached_profile,
-                height=self._height,
-                placement=self._offset_placement(),
-            )
-        else:
-            self._update_field_inplace(self._cached_extrude)
-
-        return self._cached_extrude
-
-    def _get_preview_field(self):       return self._extrude_field()
-    def _get_edit_preview_field(self):  return self._extrude_field()
-    def _get_final_field(self):         return self._extrude_field()
-
-    _get_final_points = _BaseExtrudeCreator._get_final_points
-    get_parameters = _BaseExtrudeCreator.get_parameters
-    _apply_parameters = _BaseExtrudeCreator._apply_parameters
-
-    def _primitive_name(self):
-        return "CurveExtrude"
-
-    def _do_terminate(self):
-        self.gizmo.clear()
-        super()._do_terminate()
+        super().edit_node(sdf, node_id)
 
 
 class CurveExtrude3DCreator(_BaseExtrudeCreator):
@@ -239,16 +139,39 @@ class CurveExtrude3DCreator(_BaseExtrudeCreator):
     CREATION_STEPS = [ToolState.DRAG_Z]
 
     # Geometry is anchored to the linked source object — the panel must not move it.
-    SUPPORTS_ORIGIN_EDIT = False
+    EXTRUDE_MODE = "pipe"
+
+    def _load_extrude_state(self, params):
+        self._radius = float(params.get("radius", 3.0))
+        if self._curve_obj is not None:
+            from freecad.fields.core.graph.curve_access import curve_spline
+            spline = curve_spline(self._curve_obj)
+            self._segs_3d = list(spline.segments)
+            from freecad.fields.core.sdf.curve_sampler import spline_control_points
+            world_pts = spline_control_points(spline)
+            if world_pts:
+                cx = sum(pt.x for pt in world_pts) / len(world_pts)
+                cy = sum(pt.y for pt in world_pts) / len(world_pts)
+                cz = sum(pt.z for pt in world_pts) / len(world_pts)
+                centroid = FreeCAD.Vector(cx, cy, cz)
+            else:
+                centroid = FreeCAD.Vector(0, 0, 0)
+            self.working_plane = FreeCAD.Placement(centroid, FreeCAD.Rotation())
+            self._working_plane_is_fallback = False
+            self._anchor_pt = centroid
+            self._cached_pipe = None
+
+    def _after_edit_loaded(self):
+        self._update_pipe_handles()
+
+    def _arrange_loaded_points(self):
+        self._update_pipe_handles()
 
     def get_command_id(self):
         return "Fields_CurvePipe"
 
     def get_sdf_type(self):
         return "curve_pipe"
-
-    def _get_source_curve_link(self):
-        return self._curve_obj
 
     def __init__(self):
         super().__init__()
@@ -263,19 +186,20 @@ class CurveExtrude3DCreator(_BaseExtrudeCreator):
         self._radius_circle = None  # FldLineSet: cross-section circle at path start
 
         import FreeCADGui
+        from freecad.fields.core.graph.curve_access import is_curve_source
         for obj in FreeCADGui.Selection.getSelection():
-            if getattr(obj, "ShapeType", None) == "curve":
+            if is_curve_source(obj):
                 self._curve_obj = obj
                 break
 
         if self._curve_obj is not None:
-            from freecad.fields.core.sdf.curve_sampler import extract_bezier_segments_3d
-            self._segs_3d = extract_bezier_segments_3d(self._curve_obj)
+            from freecad.fields.core.graph.curve_access import curve_spline
+            spline = curve_spline(self._curve_obj)
+            self._segs_3d = list(spline.segments)
 
             # Working plane: horizontal at the centroid of all control points
-            pts = list(getattr(self._curve_obj, "Points", []))
-            pl  = self._curve_obj.Placement
-            world_pts = [pl.multVec(p) for p in pts]
+            from freecad.fields.core.sdf.curve_sampler import spline_control_points
+            world_pts = spline_control_points(spline)
             if world_pts:
                 cx = sum(p.x for p in world_pts) / len(world_pts)
                 cy = sum(p.y for p in world_pts) / len(world_pts)
@@ -356,7 +280,9 @@ class CurveExtrude3DCreator(_BaseExtrudeCreator):
 
         # Control points (one per segment start)
         ctrl_world = [FreeCAD.Vector(*seg[0]) for seg in self._segs_3d]
-        if not getattr(self._curve_obj, "Closed", False):
+        from freecad.fields.core.graph.curve_access import source_loops
+        is_closed = source_loops(self._curve_obj)[1]
+        if not is_closed:
             ctrl_world.append(FreeCAD.Vector(*self._segs_3d[-1][3]))
 
         while len(self._ctrl_fld_pts) < len(ctrl_world):
@@ -368,7 +294,6 @@ class CurveExtrude3DCreator(_BaseExtrudeCreator):
             self._ctrl_fld_pts[i].update_draw(radius=r)
 
         # Path wire
-        is_closed = getattr(self._curve_obj, "Closed", False)
         wire_pts = []
         for seg in self._segs_3d:
             wire_pts.extend(self._sample_seg_3d_world(*seg))
@@ -403,7 +328,7 @@ class CurveExtrude3DCreator(_BaseExtrudeCreator):
     def _get_final_field(self):        return self._pipe_field()
 
     def _get_final_points(self):
-        return [FreeCAD.Vector(self._radius, 0.0, 0.0)] if self._curve_obj else None
+        return ()
 
     def get_parameters(self):
         return {"Radius": self._radius}
@@ -418,253 +343,6 @@ class CurveExtrude3DCreator(_BaseExtrudeCreator):
     def _primitive_name(self):
         return "CurvePipe"
 
+    def _extrude_params(self):
+        return ("pipe", self._curve_obj, {"radius": self._radius})
 
-class SdfCurveFillExtrudeCreator(_BaseExtrudeCreator):
-    """
-    Extrudes a selected SDF face (FldSurface) into a solid SDF using SdfCurveFillExtrusionField.
-    Shows two curve rings (base + top) representing the boundary and lets the user drag to set depth.
-    """
-
-    CREATION_STEPS = [ToolState.DRAG_Z]
-
-    # Geometry is anchored to the linked source object — the panel must not move it.
-    SUPPORTS_ORIGIN_EDIT = False
-
-    def get_command_id(self):
-        return "Fields_ExtrudeCurve"
-
-    def get_sdf_type(self):
-        return "surface_extrude"
-
-    def _get_source_curve_link(self):
-        return None
-
-    def __init__(self):
-        super().__init__()
-        self._surface_obj    = None
-        self._curve_obj      = None
-        self._height         = 5.0
-        self._bezier_segs    = None
-        self._segs_3d        = None
-        self._cached_extrude = None
-
-        self.gizmo = ExtrudeGizmo(self.points_root)
-
-        import FreeCADGui
-        for obj in FreeCADGui.Selection.getSelection():
-            if getattr(obj, "ShapeType", None) == "surface":
-                self._surface_obj = obj
-                break
-
-        if self._surface_obj is not None:
-            self._curve_obj = getattr(self._surface_obj, "SourceCurve", None)
-            surf_name = self._surface_obj.Name
-            curve_name = self._curve_obj.Name if self._curve_obj else "None"
-            fld_logger.info(f"SdfCurveFillExtrudeCreator.__init__: resolved _surface_obj={surf_name}, _curve_obj={curve_name}")
-            if self._curve_obj is not None:
-                from freecad.fields.core.sdf.curve_sampler import (
-                    compute_best_fit_placement,
-                    extract_bezier_segments_in_placement,
-                    sample_curve_world_pts,
-                    extract_bezier_segments_3d,
-                )
-                try:
-                    pts_world = sample_curve_world_pts(self._curve_obj, n_samples=64)
-                except Exception:
-                    pts_world = [
-                        self._curve_obj.Placement.multVec(p)
-                        for p in list(getattr(self._curve_obj, "Points", []))
-                    ]
-                best_fit = compute_best_fit_placement(
-                    pts_world, fallback_placement=self._curve_obj.Placement
-                ) if len(pts_world) >= 3 else self._curve_obj.Placement
-
-                self.working_plane              = best_fit
-                self._working_plane_is_fallback = False
-                self._anchor_pt                 = best_fit.Base
-                
-                self._bezier_segs               = extract_bezier_segments_in_placement(
-                    self._curve_obj, best_fit
-                )
-                self._segs_3d                   = extract_bezier_segments_3d(self._curve_obj)
-                self._update_extrude_handles()
-
-    def edit_object(self, obj):
-        super().edit_object(obj)
-        linked_surf = getattr(obj, "SourceSurfaceLink", None)
-        if linked_surf is not None or self._surface_obj is None:
-            self._surface_obj = linked_surf
-
-        if self._surface_obj is not None:
-            self._curve_obj = getattr(self._surface_obj, "SourceCurve", None)
-        else:
-            self._curve_obj = None
-
-        surf_name = self._surface_obj.Name if self._surface_obj else "None"
-        curve_name = self._curve_obj.Name if self._curve_obj else "None"
-        fld_logger.info(f"SdfCurveFillExtrudeCreator.edit_object: resolved _surface_obj={surf_name}, _curve_obj={curve_name}")
-
-        pts = getattr(obj, "Points", [])
-        if pts:
-            self._height = pts[0].z
-        else:
-            self._height = 5.0
-
-        if self._curve_obj is not None:
-            from freecad.fields.core.sdf.curve_sampler import (
-                compute_best_fit_placement,
-                extract_bezier_segments_in_placement,
-                sample_curve_world_pts,
-                extract_bezier_segments_3d,
-            )
-            try:
-                pts_world = sample_curve_world_pts(self._curve_obj, n_samples=64)
-            except Exception as e:
-                fld_logger.warn(
-                    f"sample_curve_world_pts failed on "
-                    f"{getattr(self._curve_obj, 'Label', '?')} ({e}); falling back "
-                    f"to raw control points, which do not lie on the curve -- the "
-                    f"fitted plane will be approximate."
-                )
-                pts_world = [
-                    self._curve_obj.Placement.multVec(p)
-                    for p in list(getattr(self._curve_obj, "Points", []))
-                ]
-            best_fit = compute_best_fit_placement(
-                pts_world, fallback_placement=self._curve_obj.Placement
-            ) if len(pts_world) >= 3 else self._curve_obj.Placement
-
-            self.working_plane              = best_fit
-            self._working_plane_is_fallback = False
-            self._anchor_pt                 = best_fit.Base
-            
-            self._bezier_segs               = extract_bezier_segments_in_placement(
-                self._curve_obj, best_fit
-            )
-            self._segs_3d                   = extract_bezier_segments_3d(self._curve_obj)
-
-        self.state = ToolState.IDLE
-        self._update_extrude_handles()
-        self.update_preview()
-        self.update_ui()
-
-    def _detect_selected_workplane(self):
-        pass
-
-    def _on_stage_accept(self, state, pos):
-        if state == ToolState.DRAG_Z and pos and self._anchor_pt:
-            norm = self.working_plane.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
-            self._height = self._clamp_height(abs((pos - self._anchor_pt).dot(norm)))
-            self._update_extrude_handles()
-
-    def _on_stage_preview(self, state, pos):
-        if state == ToolState.DRAG_Z and pos and self._anchor_pt:
-            norm = self.working_plane.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
-            self._height = self._clamp_height(abs((pos - self._anchor_pt).dot(norm)))
-            self._update_extrude_handles()
-
-    def _stage_entry(self, state):
-        if state == ToolState.DRAG_Z and self._anchor_pt is not None:
-            return StageEntry("Height", "mm", [self._height], [1])
-        return None
-
-    def _stage_point_for(self, state, values):
-        if state == ToolState.DRAG_Z:
-            return self._normal_stage_point(values[0])
-        raise NotImplementedError
-
-    def _update_extrude_handles(self):
-        """Draw the base ring on the curve itself, and the top ring one height above it.
-
-        The ring comes from the WORLD-space Bezier segments, with their handles, not
-        from `_bezier_segs`. Those are the curve projected into the best-fit plane with
-        z dropped, which is the right profile for the prism walls but the wrong gizmo:
-        drawn, it flattens a 3D curve onto its own best-fit plane and joins the segment
-        starts with chords, so the handles sit off the curve and the edges cut every
-        corner. The solid is unaffected either way -- the caps carry the z variation.
-        """
-        if not self._segs_3d or not self.working_plane:
-            self.gizmo.clear()
-            return
-        norm   = self.working_plane.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
-        r      = self._compute_handle_radius()
-
-        base_ctrl, base_handles, top_ctrl, top_handles = extrude_rings_from_segments_3d(
-            self._segs_3d, norm * self._height
-        )
-        self.gizmo.update(base_ctrl, top_ctrl, base_handles, top_handles, handle_radius=r)
-
-    def _update_field_inplace(self, field):
-        """Retarget the cached field to the current drag height, keeping id() stable.
-
-        Only the height moves. Unlike SdfExtrusionField, SdfCurveFillExtrusionField is not
-        evaluated through `placement`/`inv_matrix` -- it lives in the curve's own best-fit
-        frame and spans [0, height] along that frame's axis -- so writing a recentred
-        placement here moved nothing and only made it look as though it had.
-        """
-        field.height = self._height
-
-    def _extrude_field(self):
-        if self._height < MIN_PRIMITIVE_DIM_TYPED_MM or not self._surface_obj:
-            return None
-        from freecad.fields.core.sdf.sdf_curve_fill_extrusion import SdfCurveFillExtrusionField
-
-        if self._cached_extrude is None:
-            self._cached_extrude = SdfCurveFillExtrusionField(
-                self._surface_obj,
-                height=self._height,
-                placement=self._offset_placement(),
-            )
-        else:
-            self._update_field_inplace(self._cached_extrude)
-
-        return self._cached_extrude
-
-    def _get_preview_field(self):      return self._extrude_field()
-    def _get_edit_preview_field(self): return self._extrude_field()
-    def _get_final_field(self):        return self._extrude_field()
-
-    _get_final_points = _BaseExtrudeCreator._get_final_points
-    get_parameters = _BaseExtrudeCreator.get_parameters
-    _apply_parameters = _BaseExtrudeCreator._apply_parameters
-
-    def _primitive_name(self):
-        return "SurfaceExtrude"
-
-    def _on_committed(self, obj):
-        try:
-            super()._on_committed(obj)
-        except Exception as e:
-            fld_logger.error(f"SdfCurveFillExtrudeCreator._on_committed: super check failed: {e}")
-
-        surf_name = self._surface_obj.Name if self._surface_obj else "None"
-        curve_name = self._curve_obj.Name if self._curve_obj else "None"
-        fld_logger.debug(f"SdfCurveFillExtrudeCreator._on_committed: finished tool. _surface_obj={surf_name}, _curve_obj={curve_name}")
-
-        if self._surface_obj is not None or self._curve_obj is not None:
-            QtCore.QTimer.singleShot(0, self._hide_surface_object_deferred)
-
-    def _hide_surface_object_deferred(self):
-        if self._surface_obj is not None:
-            try:
-                if hasattr(self._surface_obj, "ViewObject") and self._surface_obj.ViewObject:
-                    self._surface_obj.ViewObject.Visibility = False
-            except Exception as e:
-                fld_logger.error(f"SdfCurveFillExtrudeCreator: Failed to hide SDF face '{self._surface_obj.Name}': {e}")
-
-        if self._curve_obj is not None:
-            try:
-                if hasattr(self._curve_obj, "ViewObject") and self._curve_obj.ViewObject:
-                    self._curve_obj.ViewObject.Visibility = False
-            except Exception as e:
-                fld_logger.error(f"SdfCurveFillExtrudeCreator: Failed to hide source curve '{self._curve_obj.Name}': {e}")
-
-        if self.view:
-            try:
-                self.view.redraw()
-            except Exception as e:
-                fld_logger.debug(f"SdfCurveFillExtrudeCreator: redraw failed: {e}")
-
-    def _do_terminate(self):
-        self.gizmo.clear()
-        super()._do_terminate()

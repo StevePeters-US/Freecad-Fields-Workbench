@@ -10,7 +10,7 @@ moves the solid.
 Stateless mixin: every field it reads is set in `PrimitiveCreatorBase.__init__`,
 and `ORIGIN_MODES`, `DEFAULT_ORIGIN_MODE`, `SUPPORTS_ORIGIN_EDIT` and
 `TRANSLATABLE_ATTRS` stay on that class, reached through `self.`. It must precede
-`FldSdfToolBase` in the bases tuple (see `test_primitive_creator_mro.py`), and
+`FldSdfToolBase` in the bases tuple, and
 subclass overrides (`_first_point` on Sphere/Cylinder/Box) still win over it.
 """
 
@@ -60,7 +60,7 @@ class PrimitiveOriginMixin:
         """World position of the primitive's own reference point, or None.
 
         `points[0]` by default, where the first click *is* stored -- a torus's
-        tube bottom, a prism's centre. Override in two cases:
+        tube bottom, a cylinder's base. Override in two cases:
 
         * points[0] is something the tool derived rather than something the user
           placed. `BoxCreator` builds a centroid there, so reading points[0]
@@ -70,12 +70,8 @@ class PrimitiveOriginMixin:
           instead -- the point on the bounding circle the radius was dragged to.
         """
         pts = getattr(self, "points", None)
-        if pts:
-            idx = self._anchor_idx()
-            if 0 <= idx < len(pts) and pts[idx] is not None:
-                return FreeCAD.Vector(pts[idx])
-            if pts[0] is not None:
-                return FreeCAD.Vector(pts[0])
+        if pts and pts[0] is not None:
+            return FreeCAD.Vector(pts[0])
         anchor = getattr(self, "_anchor_pt", None)
         if anchor is not None:
             return FreeCAD.Vector(anchor)
@@ -162,7 +158,8 @@ class PrimitiveOriginMixin:
         # once, at commit, when no more projection happens.
         if getattr(self, "_is_editing", False):
             self._rebase_to_origin()
-            self._write_live_origin_mode()
+            if getattr(self, "_in_node_session", lambda: False)():
+                self._record_node_step("Set Origin")
         fld_logger.info(f"Origin: {previous} -> {mode}")
 
         self._update_gizmo()
@@ -217,33 +214,6 @@ class PrimitiveOriginMixin:
             self._rebase_to_origin()
         self._update_gizmo()
 
-    def _write_origin_mode(self, obj):
-        """Store the origin mode on the object so a later re-edit resumes in it.
-
-        Without this the RMB submenu would check the right entry only for as
-        long as the tool instance lives: obj.Placement would already sit on the
-        chosen origin while the object claimed the default mode, and the first
-        shape change of the next edit would drag the origin back.
-        """
-        if obj is None:
-            return False
-        try:
-            if not hasattr(obj, "OriginMode"):
-                obj.addProperty("App::PropertyEnumeration", "OriginMode", "Sdf",
-                                "Which point of the primitive its Placement sits on")
-                obj.OriginMode = list(self.ORIGIN_MODES)
-            obj.OriginMode = self._origin_mode
-            return True
-        except Exception as e:
-            fld_logger.debug(f"{type(self).__name__}._write_origin_mode: {e}")
-            return False
-
-    def _write_live_origin_mode(self):
-        """Persist the mode on the object being edited, if there is one."""
-        if getattr(self, "_is_editing", False):
-            return self._write_origin_mode(getattr(self, "_preview_obj", None))
-        return False
-
     def get_origin_menu(self):
         """Checkable "Set Origin" entries for the right-click menu."""
         return [MenuItem(m, action=lambda m=m: self.set_origin_mode(m),
@@ -280,15 +250,16 @@ class PrimitiveOriginMixin:
         return best
 
     def _get_placement(self):
-        """Return a FreeCAD.Placement from self.working_plane, or None."""
+        """A copy of the working plane's Placement, or None. A copy, because the tools move
+        `working_plane` in place and a field stores what it is given."""
         wp = getattr(self, "working_plane", None)
         if wp is None:
             return None
         if hasattr(wp, "getGlobalPlacement"):
-            return wp.getGlobalPlacement()
+            wp = wp.getGlobalPlacement()
         elif hasattr(wp, "Placement"):
-            return wp.Placement
-        return wp
+            wp = wp.Placement
+        return FreeCAD.Placement(wp.Base, wp.Rotation)
 
     def _origin_placement(self):
         """Placement whose Base is points[0] — the primitive's own origin.
@@ -297,9 +268,9 @@ class PrimitiveOriginMixin:
         the gizmo pivots there, the anchor handle drags the whole shape from it,
         and the task panel's Transform group reads it. Fields that carry a centre
         of their own (sphere, cylinder, torus, box) honour that by offsetting in
-        local space. Fields built around the local origin -- SdfRevolutionField
-        revolves about local Z at (0,0), SdfExtrusionField spans +/-h/2 about
-        local z=0 -- have no such parameter, so the frame has to move instead.
+        local space. A field built around the local origin (SdfExtrusionField
+        spans +/-h/2 about local z=0) has no such parameter, so the frame has to
+        move instead.
 
         Rotation is the working plane's; only the origin shifts. Returns
         _get_placement() unchanged when there is no first point yet.
@@ -316,14 +287,21 @@ class PrimitiveOriginMixin:
 
         The primitive's origin under the current mode — see `_origin_point()`,
         which the gizmo reads too. Never empty, so the fields always read
-        something.
+        something. Before the first click: the Position typed so far, if any.
         """
+        if self.is_unplaced() and self._pending_origin is not None:
+            return FreeCAD.Vector(self._pending_origin)
         return self._origin_point()
 
     def set_origin(self, world_pt):
         """Move the whole primitive so get_origin() lands on world_pt."""
         if not self.SUPPORTS_ORIGIN_EDIT:
             return False
+        if self.is_unplaced():
+            # No geometry to move yet: OK places the first point here.
+            self._pending_origin = FreeCAD.Vector(world_pt)
+            self.update_ui()
+            return True
         delta = FreeCAD.Vector(world_pt) - self.get_origin()
         if delta.Length < 1e-9:
             return False

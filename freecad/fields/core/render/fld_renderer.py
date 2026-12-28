@@ -8,10 +8,10 @@ except ImportError:
 
 from freecad.fields.core.fld_settings import get_show_wireframe, get_line_width, get_point_size, get_show_cage_curves
 from freecad.fields.core.render.delegates.sdf_renderer_delegate import SdfRendererDelegate
-from freecad.fields.core.render.delegates.cage_surface_renderer_delegate import CageSurfaceRendererDelegate
+from freecad.fields.core.render.delegates.cage_surface_renderer_delegate import (
+    CageSurfaceRendererDelegate, has_cage_nets)
 from freecad.fields.core.render.delegates.point_renderer_delegate import PointRendererDelegate
 from freecad.fields.core.render.delegates.curve_renderer_delegate import CurveRendererDelegate
-from freecad.fields.core.render.delegates.surface_renderer_delegate import SurfaceRendererDelegate
 from freecad.fields.core import fld_logger
 
 class FldRenderer:
@@ -42,7 +42,6 @@ class FldRenderer:
         self.cage_delegate = CageSurfaceRendererDelegate()
         self.point_delegate = PointRendererDelegate()
         self.curve_delegate = CurveRendererDelegate()
-        self.surface_delegate = SurfaceRendererDelegate()
 
     def update_visibility(self, is_visible):
         if self.vis_switch:
@@ -57,6 +56,7 @@ class FldRenderer:
         self.sdf_delegate.on_prefs_changed(self, show_wire, lw)
         self.curve_delegate.on_prefs_changed(self, lw)
         self.cage_delegate.on_prefs_changed(self, lw)
+        self.point_delegate.on_prefs_changed(self)
 
         try:
             if self.vobj:
@@ -65,7 +65,7 @@ class FldRenderer:
         except Exception as e:
             fld_logger.render_debug(f"on_prefs_changed view object updates failed: {e}")
 
-        if getattr(obj, "SdfType", None) == "cage":
+        if has_cage_nets(obj):
             self.rebuild_cage_curves(obj)
 
     # -------------------------------------------------------------------------
@@ -111,16 +111,6 @@ class FldRenderer:
 
     def rebuild_control_cage(self, fp):
         return self.curve_delegate.rebuild_control_cage(self, fp)
-
-    # -------------------------------------------------------------------------
-    # Surface Extension Overlay — delegated to SurfaceRendererDelegate
-    # -------------------------------------------------------------------------
-
-    def setup_extension_overlay(self):
-        return self.surface_delegate.setup_extension_overlay(self)
-
-    def update_extension_overlay(self, fp):
-        return self.surface_delegate.update_extension_overlay(self, fp)
 
     # -------------------------------------------------------------------------
     # Shared: screen-space handle sizing + camera-change sensor
@@ -233,28 +223,24 @@ class NURBSRendererStrategy(FldRendererStrategy):
         obj = vobj.Object
         self.label = f"{obj.Document.Name}.{obj.Name}"
 
-        st = getattr(obj, "ShapeType", None)
-        if st == "curve":
+        from freecad.fields.core.graph.curve_access import is_curve_object
+        from freecad.fields.core.graph.points_access import is_point_object
+        if is_curve_object(obj):
             renderer.setup_coin_overlay()
             renderer.rebuild_control_cage(obj)
-        elif st == "point":
+        elif is_point_object(obj):
             renderer.setup_point_marker_nodes()
             renderer.update_point_marker(obj)
-        elif st == "surface":
-            renderer.setup_extension_overlay()
-            renderer.update_extension_overlay(obj)
 
     def update(self, renderer, fp, prop):
-        st = getattr(fp, "ShapeType", None)
-        if st == "curve":
-            if not prop or prop in ["Points", "HandleIn", "HandleOut", "Closed", "EditMode", "HandleTypes"]:
+        from freecad.fields.core.graph.curve_access import is_curve_object
+        from freecad.fields.core.graph.points_access import is_point_object
+        if is_curve_object(fp):
+            if not prop or prop in ("FieldGraphJson", "EditMode", "Placement", "Shape"):
                 renderer.rebuild_control_cage(fp)
-        elif st == "point":
-            if prop in ("Position", "Coordinates") or not prop:
+        elif is_point_object(fp):
+            if prop in ("Placement", "Shape") or not prop:
                 renderer.update_point_marker(fp)
-        elif st == "surface":
-            if not prop or prop in ["Shape", "ControlGrid", "SourceCurve", "Iterations", "CenterOffset", "Tension", "ShowExtension"]:
-                renderer.update_extension_overlay(fp)
         elif not prop:
              renderer.rebuild_control_cage(fp)
 
@@ -266,22 +252,22 @@ class SdfRendererStrategy(FldRendererStrategy):
     def setup(self, renderer, vobj):
         obj = vobj.Object
         self.label = f"{obj.Document.Name}.{obj.Name}"
-        if getattr(obj, "SdfType", None) == "cage":
+        if has_cage_nets(obj):
             renderer.setup_cage_curves()
             renderer.rebuild_cage_curves(obj)
         self.update(renderer, obj, None)
 
     def update(self, renderer, fp, prop):
-        if prop == "Shape" or not prop or prop in ["Points", "ControlGrid", "Position"]:
-            if getattr(fp, "SdfType", None) == "cage":
+        if prop == "Shape" or not prop or prop in ["Points", "Position", "FieldGraphJson"]:
+            if has_cage_nets(fp):
                 renderer.rebuild_cage_curves(fp)
             proxy = getattr(fp, "Proxy", None)
             if proxy and hasattr(proxy, "get_sdf_field"):
-                field = proxy.get_sdf_field(fp)
-                if self.label and field is not None:
-                    from freecad.fields.core.render.fld_scene_voxel_renderer import FldSceneVoxelRenderer
-                    sr = FldSceneVoxelRenderer.get_instance()
-                    sr.update_field(self.label, field)
+                # Builds and registers the field: drawing after a reopen relies on it.
+                proxy.get_sdf_field(fp)
+                from freecad.fields.core.graph.modifier_access import is_graph_object
+                sent = proxy.publish_branches(fp) if is_graph_object(fp) else False
+                if sent:
                     import FreeCADGui
                     if FreeCADGui.activeView():
                         FreeCADGui.activeView().redraw()

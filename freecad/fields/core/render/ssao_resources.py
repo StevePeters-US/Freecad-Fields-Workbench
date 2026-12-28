@@ -78,14 +78,20 @@ def max_compute_texture_units(default=32):
 
 
 def build_post_process_programs():
-    """Compile the SSAO, blur and composite programs. Returns them in that order."""
+    """Compile the SSAO, blur and composite programs. Returns them in that order. If one
+    fails, the ones already built are destroyed and the error is raised."""
     from freecad.fields.core.gl.gl_program import GLProgram
 
     progs = []
-    for frag in (_FRAG_SSAO, _FRAG_BLUR, _FRAG_COMP):
-        prog = GLProgram()
-        prog.compile(_VERT_PASSTHROUGH, frag)
-        progs.append(prog)
+    try:
+        for frag in (_FRAG_SSAO, _FRAG_BLUR, _FRAG_COMP):
+            prog = GLProgram()
+            prog.compile(_VERT_PASSTHROUGH, frag)
+            progs.append(prog)
+    except Exception:
+        for prog in progs:
+            prog.destroy()
+        raise
     return tuple(progs)
 
 
@@ -102,7 +108,8 @@ def make_ssao_kernel():
             length = 1.0
         s = [x / length for x in s]
         scale = i / float(SSAO_KERNEL_SIZE)
-        scale = 0.1 + scale * scale * 0.9   # lerp(0.1, 1.0, scale^2)
+        # lerp(0.1, 1.0, scale^2); i < N so the max is 0.1 + 0.9*((N-1)/N)^2 (~0.972 at N=64), never 1.0
+        scale = 0.1 + scale * scale * 0.9
         kernel.extend([x * scale for x in s])
     return kernel
 
@@ -159,35 +166,48 @@ def build_fbos(w: int, h: int):
     gbuf_fbo = GLFramebuffer()
     ssao_fbo = GLFramebuffer()
     blur_fbo = GLFramebuffer()
-    # G-buffer: Phong color + view-space pos + view-space normal + depth
-    # Only the Phong color needs linear scaling; VS pos/normal/depth must remain nearest.
-    gbuf_fbo.create(w, h, ['rgba16f', 'rgba16f', 'rgba32f', 'depth24'], ['linear', 'nearest', 'nearest', 'nearest'])
-    # SSAO: raw occlusion float
-    ssao_fbo.create(w, h, ['r16f'], ['nearest'])
-    # Blur: blurred occlusion float (needs linear scaling for smooth scaling up)
-    blur_fbo.create(w, h, ['r16f'], ['linear'])
+    depth_tex = 0
+    try:
+        # G-buffer: colour + view-space pos + view-space normal + overlay color + overlay depth
+        # + material (roughness, metallic, lit) + depth
+        # Only the Phong color needs linear scaling; VS pos/normal/overlay/depth must remain nearest.
+        gbuf_fbo.create(
+            w, h,
+            # Positions in full floats: half ones are 0.25 mm apart 400 mm from the eye, which
+            # drew stripes into the occlusion of a flat face.
+            ['rgba16f', 'rgba32f', 'rgba32f', 'rgba16f', 'r32f', 'rgba16f', 'depth24'],
+            ['linear', 'nearest', 'nearest', 'nearest', 'nearest', 'nearest', 'nearest'],
+        )
+        # SSAO: raw occlusion float
+        ssao_fbo.create(w, h, ['r16f'], ['nearest'])
+        # Blur: blurred occlusion float (needs linear scaling for smooth scaling up)
+        blur_fbo.create(w, h, ['r16f'], ['linear'])
 
-    # r32f depth image written by the compute shader (window depth in [0,1])
-    glGenTextures    = _loader.get("glGenTextures",
-        [ctypes.c_int, ctypes.POINTER(ctypes.c_uint)], None)
-    glBindTexture    = _loader.get("glBindTexture",
-        [ctypes.c_uint, ctypes.c_uint], None)
-    glTexImage2D     = _loader.get("glTexImage2D",
-        [ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-         ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p], None)
-    glTexParameteri  = _loader.get("glTexParameteri",
-        [ctypes.c_uint, ctypes.c_uint, ctypes.c_int], None)
+        # r32f depth image written by the compute shader (window depth in [0,1])
+        glGenTextures    = _loader.get("glGenTextures",
+            [ctypes.c_int, ctypes.POINTER(ctypes.c_uint)], None)
+        glBindTexture    = _loader.get("glBindTexture",
+            [ctypes.c_uint, ctypes.c_uint], None)
+        glTexImage2D     = _loader.get("glTexImage2D",
+            [ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+             ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p], None)
+        glTexParameteri  = _loader.get("glTexParameteri",
+            [ctypes.c_uint, ctypes.c_uint, ctypes.c_int], None)
 
-    tex = ctypes.c_uint(0)
-    glGenTextures(1, ctypes.byref(tex))
-    depth_tex = tex.value
-    glBindTexture(GL_TEXTURE_2D, depth_tex)
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, w, h, 0, GL_RED, GL_FLOAT, None)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-    glBindTexture(GL_TEXTURE_2D, 0)
+        tex = ctypes.c_uint(0)
+        glGenTextures(1, ctypes.byref(tex))
+        depth_tex = tex.value
+        glBindTexture(GL_TEXTURE_2D, depth_tex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, w, h, 0, GL_RED, GL_FLOAT, None)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glBindTexture(GL_TEXTURE_2D, 0)
+    except Exception:
+        # Free whatever was created before the failure, then let the caller see it.
+        destroy_fbo_set(gbuf_fbo, ssao_fbo, blur_fbo, depth_tex)
+        raise
 
     return gbuf_fbo, ssao_fbo, blur_fbo, depth_tex
 

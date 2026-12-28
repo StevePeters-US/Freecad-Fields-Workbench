@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <!-- Dashed Original 90-Degree Sharp Corner -->
+  <polyline points="14,52 14,14 52,14" style="fill:none;stroke:#888a85;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Bold Blue Modify Rounded Fillet Arc (6px Outline + 2px Inner) -->
+  <path d="M 14,52 L 14,38 A 24,24 0 0 1 38,14 L 52,14" style="fill:none;stroke:#0b1521;stroke-width:6;stroke-linecap:round;stroke-linejoin:round"/>
+  <path d="M 14,52 L 14,38 A 24,24 0 0 1 38,14 L 52,14" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Orange Radius Arrow & Centre Dot from (38,38) to Fillet Midpoint (21,21) -->
+  <line x1="38" y1="38" x2="26" y2="26" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <line x1="38" y1="38" x2="26" y2="26" style="fill:none;stroke:#f57900;stroke-width:2;stroke-linecap:round"/>
+  <polygon points="21,21 30,24 24,30" style="fill:#fcaf3e;stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <circle cx="38" cy="38" r="4" style="fill:#fcaf3e;stroke:#321900;stroke-width:2"/>
+</svg>

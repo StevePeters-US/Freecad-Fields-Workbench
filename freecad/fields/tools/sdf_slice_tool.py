@@ -11,10 +11,13 @@ import FreeCAD
 import FreeCADGui
 from PySide import QtCore, QtWidgets
 from freecad.fields.core import fld_logger
-from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
+from freecad.fields.core.input.fld_gui_utils import CollapsibleSection
+from freecad.fields.ui_helpers import (
+    QT_TRANSLATE_NOOP, rich_tooltip, make_checkbox, make_double_spinbox, make_int_spinbox,
+    set_param_key, show_task_panel)
 from pivy import coin
 from freecad.fields.tools.fld_sdf_tool_base import FldSdfToolBase
-from freecad.fields.tools.fld_base import DragTimerMixin
+from freecad.fields.tools.fld_base import DragTimerMixin, is_alive
 from freecad.fields.core.input.gizmo.models import GizmoFrame, Kind, handle_set
 from freecad.fields.core.input.gizmo.transform import delta_rotation
 from freecad.fields.tools.gizmo_driver import GizmoDriverMixin
@@ -29,6 +32,8 @@ from collections import namedtuple
 # of document objects, and the panel says when it has capped rather than
 # silently producing something other than what was asked for.
 _MAX_ARRAY_SLICES = 2000
+SliceOptions = namedtuple("SliceOptions", "tolerance angle_tol max_pts nesting "
+                                          "debug_body body_thickness")
 
 
 def resolve_array(length, by_count, count, spacing, limit=_MAX_ARRAY_SLICES):
@@ -171,87 +176,192 @@ def build_slice_group_members(
 
 
 # The Panel's slicing: trace `source` at origin + normal*i*pitch, i in range(count).
-PanelSlicePlan = namedtuple("PanelSlicePlan", "panel source origin normal count pitch")
+PanelSlicePlan = namedtuple("PanelSlicePlan", "sdf node_id source origin normal count pitch")
 
 
-def panel_slice_plan(obj):
-    """The Panel's planes when obj's chain ends in an enabled Panel, else None.
+def panel_slice_plan(sdf, node_id):
+    """The Panel's planes when the branch of `node_id` in SDF part `sdf` ends in an
+    enabled Panel, else None.
 
     Panel is the real-time preview of a slicing and Slice the way it is taken further,
     so the planes are the built SdfPanelField's own lattice -- offset + i*pitch along
     its axis, `count` of them -- never laid out a second time. The field traced is the
     Panel's Source: thickness and the end-board trim are preview-only.
 
-    None for a bare object, a chain whose tail is not a Panel (a modifier above the
-    Panel bends its planes, so there is no flat lattice to hand over -- warned), or a
-    bypassed Panel, whose get_sdf_field is the Source rather than an SdfPanelField.
-    Those slice freely. Any row of the chain may be passed.
+    The field is the branch's last node built as the document builds it (branch_field). None
+    when that is not an SdfPanelField: a branch that is not a Panel, a modifier above the
+    Panel (it bends the planes, so there is no flat lattice to hand over), a bypassed
+    Panel (the branch's field is then its Source), or a branch that does not build.
+    Those slice freely. The Panel is built in its param frame and its planes and source are
+    carried to world by it: a moved box or part keeps its Panel.
     """
-    from freecad.fields.core.objects.fld_modifier_stack import get_chain
-    from freecad.fields.core.objects.fld_deform_objects import FldPanelProxy
+    import json
+    from freecad.fields.core.graph.branch_graph import branch_stack
+    from freecad.fields.core.graph.modifier_access import ModifierNodeAdapter
+    from freecad.fields.core.graph.primitive_access import param_transform
     from freecad.fields.core.sdf.sdf.panel import SdfPanelField
+    from freecad.fields.core.sdf.sdf.transform import SdfTransformField
 
-    _base, chain = get_chain(obj)
-    panels = [m for m in chain if isinstance(getattr(m, "Proxy", None), FldPanelProxy)]
-    if not panels:
+    try:
+        graph = json.loads(getattr(sdf, "FieldGraphJson", "") or "{}")
+        top = branch_stack(graph, node_id)[-1]
+    except (ValueError, TypeError):
         return None
-    tail = chain[-1]
-    if panels[-1] is not tail:
-        fld_logger.warn(f"SDFSlice: {panels[-1].Label} is not the last modifier on "
-                        f"{tail.Label}, so its planes are not flat; slicing freely")
+    node = next((n for n in graph.get("nodes", []) if isinstance(n, dict) and n.get("id") == top), None)
+    if node is None or node.get("type") != "panel":
         return None
-    field = tail.Proxy.get_sdf_field(tail)
+    adapter = ModifierNodeAdapter(sdf, top)
+    field = adapter.Proxy.get_sdf_field(adapter)        # the param frame (carries={})
     if not isinstance(field, SdfPanelField):
         return None
+    frame = param_transform(sdf, top)
     axis = [0.0, 0.0, 0.0]
     axis[field.axis_index] = 1.0
-    normal = FreeCAD.Vector(*axis)
-    return PanelSlicePlan(tail, field.source, normal * field.offset, normal,
-                          field.count, field.pitch)
-
-
-def _create_debug_slab_bool(doc, group, src_obj, field, origin, normal, extent, c_idx):
-    """Create a 1mm SDF slab intersection for visual debug comparison.
-
-    The slab is a pure in-memory SdfBoxField — no document object — so it never
-    appears as a stray visible shape in the renderer.  Only the intersection result
-    is added to the document.
-    """
-    from freecad.fields.core.sdf.sdf.box import SdfBoxField
-    from freecad.fields.core.sdf.sdf_composer import IntersectionField
-    from freecad.fields.core.objects.fld_object import create_fld_object
-
-    # Build a placement that orients local Z to the slice normal
-    z_axis = FreeCAD.Vector(0, 0, 1)
-    if (normal + z_axis).Length < 1e-6:
-        rot = FreeCAD.Rotation(FreeCAD.Vector(1, 0, 0), 180)
+    local_n = FreeCAD.Vector(*axis)
+    source = field.source
+    if frame is not None and not frame.is_identity():
+        source = SdfTransformField(source, frame.affine)
+        if frame.affine.uniform_scale() is not None:
+            normal = frame.rigid_placement().Rotation.multVec(local_n)
+        else:       # a plane's normal maps by the inverse transpose
+            n = frame.matrix(inverse=True)[:3, :3].T @ [local_n.x, local_n.y, local_n.z]
+            normal = FreeCAD.Vector(*(float(v) for v in n / float((n @ n) ** 0.5)))
+        origin = frame.world_point(local_n * field.offset)
     else:
-        rot = FreeCAD.Rotation(z_axis, normal)
-    slab_placement = FreeCAD.Placement(origin, rot)
+        normal = local_n
+        origin = local_n * field.offset
+    pitch = frame.world_length(field.pitch) if frame is not None else field.pitch
+    return PanelSlicePlan(sdf, node_id, source, origin, normal, field.count, pitch)
 
-    # 0.1mm thick in local Z, large enough to cover the whole shape in XY
-    slab_size = FreeCAD.Vector(extent * 2, extent * 2, 0.1)
-    slab_field = SdfBoxField(FreeCAD.Vector(0, 0, 0), slab_size, placement=slab_placement)
 
-    # Intersection field built entirely in memory — no slab document object needed
-    src_proxy = getattr(src_obj, "Proxy", None)
-    src_field = ((src_proxy.get_sdf_field(src_obj) if hasattr(src_proxy, "get_sdf_field")
-                  else getattr(src_proxy, "SdfField", None)) if src_proxy else None) or field
-    intersect_field = IntersectionField(src_field, slab_field)
+def run_slice(doc, src_obj, field, origin, normal, count, spacing, opts,
+              panel_plan=None, sdf_cell=None, layout_frame=None):
+    """Trace `count` planes `spacing` apart from `origin` along `normal` and add
+    the curves (and any debug bodies) to `doc` under one group named after
+    `src_obj`. Group membership and display tolerance are applied on the next
+    event-loop turn. Returns the number of curves created.
 
-    # Only the result object goes in the document / group
-    result_label = f"{src_obj.Label}_DebugBool_{c_idx}"
-    result_obj = create_fld_object(result_label, "sdf")
-    result_obj.Proxy.SdfField = intersect_field
-    result_obj.Group = "Additive"
-    if not hasattr(result_obj, "SdfType"):
-        result_obj.addProperty("App::PropertyString", "SdfType", "Sdf", "SDF primitive type")
-    result_obj.SdfType = "boolean"
-    if not hasattr(result_obj, "DebugAlpha"):
-        result_obj.addProperty("App::PropertyFloat", "DebugAlpha", "Debug", "Visual transparency (0=invisible, 1=opaque)")
-    result_obj.DebugAlpha = 0.4
+    `layout_frame`: the sliced shape's frame (`branch_section_frame`); the nested pieces are laid
+    out in it.
+    """
+    from freecad.fields.core.objects.fld_object import apply_display_tolerance
+    from freecad.fields.core.graph.curve_access import create_curve_object
 
-    group.addObject(result_obj)
+    tolerance = opts.tolerance
+    total_created = 0
+    debug_body = opts.debug_body
+    body_thickness = opts.body_thickness
+    curve_summaries = []
+    pending_group_members = []
+
+    angle_tol = opts.angle_tol
+    max_pts = opts.max_pts
+
+    slice_members = build_slice_group_members(
+        field, origin, normal,
+        count=count, spacing=spacing, tolerance=tolerance,
+        max_control_points=max_pts, angle_tolerance_deg=angle_tol
+    )
+
+    if opts.nesting:
+        from freecad.fields.core.sdf.nesting_layout import flatten_slice_members_for_nesting
+        flatten_slice_members_for_nesting(
+            slice_members, origin, normal, spacing=spacing,
+            placement=layout_frame
+        )
+
+    has_curves = any(curves for _, curves in slice_members)
+    if has_curves or debug_body:
+        # One "Slice SDF" step: the group, every curve and body, and (on the next event-loop
+        # turn, `_deferred_finalize`) the group membership. Nothing in between may open
+        # another transaction: that commits this one early.
+        doc.openTransaction("Slice SDF")
+        try:
+            group_name = f"{src_obj.Label}_Slice"
+            group = doc.addObject("App::DocumentObjectGroup", group_name)
+            group.Label = group_name
+
+            for c_idx, plane_curves in slice_members:
+                current_origin = origin + normal * (c_idx * spacing)
+
+                # A Panel plane that traces nothing is reported
+                if not plane_curves and panel_plan is not None:
+                    a = current_origin.dot(normal)
+                    fld_logger.warn(f"SDFSlice: Panel plane {c_idx} at {a:.3f} mm traced no contour")
+
+                # A plane the tracer found nothing on is exactly the plane worth
+                # building a debug body for, so this is not gated on `plane_curves`.
+                if not plane_curves and not debug_body:
+                    continue
+
+                if debug_body:
+                    try:
+                        from freecad.fields.core.sdf.sdf_slice_body import (
+                            create_slice_body)
+                        body = create_slice_body(
+                            doc, f"{src_obj.Label}_RawSlice_{c_idx}", field,
+                            current_origin, normal,
+                            tolerance=tolerance, thickness=body_thickness)
+                        if body is not None:
+                            pending_group_members.append((group, body))
+                    except Exception as exc:
+                        fld_logger.exception(f"SDFSlice: debug body failed: {exc}")
+
+                for i, params in enumerate(plane_curves):
+                    name = f"{src_obj.Label}_Slice_{c_idx}_{i}"
+                    # Inline points on purpose: one point object per slice point would
+                    # flood the tree.
+                    curve_obj = create_curve_object(
+                        name, points=params["Points"], h_in=params["HandleIn"],
+                        h_out=params["HandleOut"], p_types=params["PointTypes"],
+                        h_types=params["HandleTypes"], closed=params["Closed"])
+                    pending_group_members.append((group, curve_obj))
+                    total_created += 1
+
+                    n_vector = sum(1 for ht in params["PointTypes"] if ht == 1)
+                    achieved_dev = params.get("_achieved_deviation")
+                    tol_met = params.get("_tolerance_met")
+                    curve_summaries.append((name, len(params["Points"]), n_vector, achieved_dev, tol_met))
+        except Exception:
+            doc.abortTransaction()
+            raise
+
+        def _deferred_finalize(d=doc, members=pending_group_members, tol=tolerance):
+            if not is_alive(d):
+                fld_logger.debug("SDFSlice: the document has gone; nothing to finalize")
+                return
+            try:
+                for grp, curve_obj in members:
+                    grp.addObject(curve_obj)
+                d.recompute()
+                # After the recompute, not before: the bounding box the display
+                # tolerance is relative to does not exist until the Shape does.
+                for _grp, curve_obj in members:
+                    apply_display_tolerance(curve_obj, tol)
+            except Exception:
+                fld_logger.exception("SDFSlice: finalizing the slice failed; the step is undone")
+                d.abortTransaction()
+                return
+            d.commitTransaction()
+        QtCore.QTimer.singleShot(0, _deferred_finalize)
+    else:
+        fld_logger.warn("SDFSlice: No contours found.")
+
+    tol_str = f"{tolerance:.3f}mm"
+    cell_str = f"{sdf_cell:.3f}mm" if sdf_cell is not None else "unknown"
+    fld_logger.info(f"SDFSlice: {total_created} curve(s) | tolerance {tol_str} | SDF cell {cell_str}")
+    for cname, n_pts, n_vec, ach_dev, tol_met in curve_summaries:
+        if ach_dev is not None:
+            if tol_met is False:
+                fld_logger.warn(f"  {cname}: {n_pts} pts, {ach_dev:.3f} mm — tolerance {tol_str} NOT met (raise Max Points)")
+            else:
+                fld_logger.info(f"  {cname}: {n_pts} pts, {ach_dev:.3f} mm — tolerance {tol_str} met  corners={n_vec}  smooth={n_pts - n_vec}")
+        else:
+            fld_logger.info(f"  {cname}: {n_pts} pts  corners={n_vec}  smooth={n_pts - n_vec}")
+    if sdf_cell is not None and sdf_cell > tolerance:
+        fld_logger.warn(f"SDFSlice: SDF cell ({cell_str}) > tolerance ({tol_str}) — gradient resolution may limit curve accuracy")
+
+    return total_created
 
 
 class SdfSlicePreview:
@@ -384,7 +494,8 @@ class SdfSliceTaskPanel:
         for w in (self.offset_spin, self.btn_x, self.btn_y, self.btn_z, self.array_group):
             w.setEnabled(False)
         note = QtWidgets.QLabel(
-            f"Slicing {self.tool.panel_plan.panel.Label}'s planes. Edit the Panel to change them.")
+            f"Slicing the planes of Panel {self.tool.panel_plan.node_id}. "
+            f"Edit the Panel to change them.")
         note.setWordWrap(True)
         self.form.layout().insertWidget(0, note)
 
@@ -394,10 +505,7 @@ class SdfSliceTaskPanel:
 
         # Offset slider/spinbox combined with axis alignment buttons
         offset_layout = QtWidgets.QHBoxLayout()
-        self.offset_spin = QtWidgets.QDoubleSpinBox()
-        self.offset_spin.setRange(-1000, 1000)
-        self.offset_spin.setValue(0.0)
-        self.offset_spin.setSuffix(" mm")
+        self.offset_spin = make_double_spinbox(0.0, -1000, 1000, suffix=" mm")
         offset_layout.addWidget(self.offset_spin)
 
         self.btn_x = QtWidgets.QPushButton("X")
@@ -435,30 +543,19 @@ class SdfSliceTaskPanel:
         # Base tolerance: absolute accuracy target, scaled internally by shape size.
         # Seeded from the global Model Tolerance (Fields Settings), overridable per run.
         from freecad.fields.core.fld_settings import get_model_tolerance
-        self.tolerance_spin = QtWidgets.QDoubleSpinBox()
-        self.tolerance_spin.setRange(0.001, 10.0)
-        self.tolerance_spin.setValue(get_model_tolerance())
-        self.tolerance_spin.setDecimals(3)
-        self.tolerance_spin.setSuffix(" mm")
+        self.tolerance_spin = make_double_spinbox(
+            get_model_tolerance(), 0.001, 10.0, decimals=3, suffix=" mm")
         form_layout.addRow("Tolerance:", self.tolerance_spin)
 
-        self.max_pts_spin = QtWidgets.QSpinBox()
-        self.max_pts_spin.setRange(4, 1000)
-        self.max_pts_spin.setValue(200)
+        self.max_pts_spin = make_int_spinbox(200, 4, 1000)
         form_layout.addRow("Max Points:", self.max_pts_spin)
 
-        self.angle_tol_spin = QtWidgets.QDoubleSpinBox()
-        self.angle_tol_spin.setRange(0.0, 45.0)
-        self.angle_tol_spin.setValue(5.0)
-        self.angle_tol_spin.setDecimals(1)
-        self.angle_tol_spin.setSuffix("°")
+        self.angle_tol_spin = make_double_spinbox(5.0, 0.0, 45.0, decimals=1, suffix="°")
         form_layout.addRow("Angle Tol:", self.angle_tol_spin)
 
         from freecad.fields.core.fld_settings import get_slice_preview_planes
-        self.preview_spin = QtWidgets.QSpinBox()
-        self.preview_spin.setRange(1, _MAX_ARRAY_SLICES)
-        self.preview_spin.setValue(get_slice_preview_planes())
-        self.preview_spin.setSuffix(" planes")
+        self.preview_spin = make_int_spinbox(
+            get_slice_preview_planes(), 1, _MAX_ARRAY_SLICES, suffix=" planes")
         self.preview_spin.setToolTip(
             rich_tooltip(
                 "SdfSliceTaskPanel",
@@ -490,23 +587,13 @@ class SdfSliceTaskPanel:
         self.array_mode.addItems(["Count over length", "Spacing over length"])
         array_layout.addRow("Space by:", self.array_mode)
 
-        self.count_spin = QtWidgets.QSpinBox()
-        self.count_spin.setRange(2, _MAX_ARRAY_SLICES)
-        self.count_spin.setValue(5)
+        self.count_spin = make_int_spinbox(5, 2, _MAX_ARRAY_SLICES)
         array_layout.addRow("Count:", self.count_spin)
 
-        self.spacing_spin = QtWidgets.QDoubleSpinBox()
-        self.spacing_spin.setRange(0.001, 500)
-        self.spacing_spin.setDecimals(3)
-        self.spacing_spin.setValue(1.0)
-        self.spacing_spin.setSuffix(" mm")
+        self.spacing_spin = make_double_spinbox(1.0, 0.001, 500, decimals=3, suffix=" mm")
         array_layout.addRow("Spacing:", self.spacing_spin)
 
-        self.length_spin = QtWidgets.QDoubleSpinBox()
-        self.length_spin.setRange(0.001, 10000.0)
-        self.length_spin.setDecimals(3)
-        self.length_spin.setValue(50.0)
-        self.length_spin.setSuffix(" mm")
+        self.length_spin = make_double_spinbox(50.0, 0.001, 10000.0, decimals=3, suffix=" mm")
         self.length_spin.setToolTip(
             rich_tooltip(
                 "SdfSliceTaskPanel",
@@ -518,18 +605,18 @@ class SdfSliceTaskPanel:
         )
         array_layout.addRow("Length:", self.length_spin)
 
-        self.span_part_chk = QtWidgets.QCheckBox("Whole part")
-        self.span_part_chk.setChecked(True)
-        self.span_part_chk.setToolTip(
-            rich_tooltip(
+        self.span_shape_chk = make_checkbox(
+            "Whole shape",
+            checked=True,
+            tooltip=rich_tooltip(
                 "SdfSliceTaskPanel",
                 QT_TRANSLATE_NOOP(
                     "SdfSliceTaskPanel",
                     "Sets the length to reach the far side of the bounding box, covering the rest of the shape.",
                 ),
-            )
+            ),
         )
-        array_layout.addRow("", self.span_part_chk)
+        array_layout.addRow("", self.span_shape_chk)
 
         self.array_summary = QtWidgets.QLabel("")
         self.array_summary.setWordWrap(True)
@@ -538,16 +625,16 @@ class SdfSliceTaskPanel:
         self.array_group.setLayout(array_layout)
         layout.addWidget(self.array_group)
 
-        self.nesting_chk = QtWidgets.QCheckBox("Flatten for Nesting")
-        self.nesting_chk.setChecked(False)
-        self.nesting_chk.setToolTip(
-            rich_tooltip(
+        self.nesting_chk = make_checkbox(
+            "Flatten for Nesting",
+            checked=False,
+            tooltip=rich_tooltip(
                 "SdfSliceTaskPanel",
                 QT_TRANSLATE_NOOP(
                     "SdfSliceTaskPanel",
                     "Lays every traced contour flat in the XY plane and arranges them side by side for the Nesting workbench.",
                 ),
-            )
+            ),
         )
         layout.addWidget(self.nesting_chk)
 
@@ -556,40 +643,42 @@ class SdfSliceTaskPanel:
         self.count_spin.valueChanged.connect(self.update_preview)
         self.spacing_spin.valueChanged.connect(self.update_preview)
         self.length_spin.valueChanged.connect(self.update_preview)
-        self.span_part_chk.toggled.connect(self.update_preview)
+        self.span_shape_chk.toggled.connect(self.update_preview)
         self._sync_array_fields()
 
-        # Debug group (collapsible via checkbox, collapsed by default)
-        self.debug_group = QtWidgets.QGroupBox("Debug")
-        self.debug_group.setCheckable(True)
-        self.debug_group.setChecked(False)
-        debug_layout = QtWidgets.QFormLayout()
-
-        self.debug_bool_chk = QtWidgets.QCheckBox("Debug SDF Bool")
-        self.debug_bool_chk.setChecked(False)
-        debug_layout.addRow(self.debug_bool_chk)
+        # Debug section, collapsed by default; its first row switches the debug tools on
+        self.debug_section = CollapsibleSection("Debug", expanded=False, key="section.debug")
+        debug_layout = self.debug_section.content_layout
+        self.debug_group = make_checkbox(
+            "Enable debug tools",
+            checked=False,
+            tooltip=rich_tooltip(
+                "SdfSliceTaskPanel",
+                QT_TRANSLATE_NOOP(
+                    "SdfSliceTaskPanel",
+                    "Turns on the debug options below for the next Slice Now.\n<b>Default:</b> off.",
+                ),
+            ),
+        )
+        debug_layout.addRow(self.debug_group)
 
         # A B-Rep body straight off the field's zero set, with no curve fitting
         # in the path -- so a wrong slice can be blamed on the extraction or on
         # the fit, instead of on both at once.
-        self.debug_body_chk = QtWidgets.QCheckBox("Debug Slice Body")
-        self.debug_body_chk.setChecked(False)
-        self.debug_body_chk.setToolTip(
-            rich_tooltip(
+        self.debug_body_chk = make_checkbox(
+            "Debug Slice Body",
+            checked=False,
+            tooltip=rich_tooltip(
                 "SdfSliceTaskPanel",
                 QT_TRANSLATE_NOOP(
                     "SdfSliceTaskPanel",
                     "Adds a Part solid built directly from the SDF on this plane without curve fitting, for comparison against the fitted curves.",
                 ),
-            )
+            ),
         )
         debug_layout.addRow(self.debug_body_chk)
 
-        self.body_thick_spin = QtWidgets.QDoubleSpinBox()
-        self.body_thick_spin.setRange(0.0, 10.0)
-        self.body_thick_spin.setValue(0.1)
-        self.body_thick_spin.setDecimals(3)
-        self.body_thick_spin.setSuffix(" mm")
+        self.body_thick_spin = make_double_spinbox(0.1, 0.0, 10.0, decimals=3, suffix=" mm")
         self.body_thick_spin.setToolTip(
             rich_tooltip(
                 "SdfSliceTaskPanel",
@@ -601,11 +690,10 @@ class SdfSliceTaskPanel:
         )
         debug_layout.addRow("Body Thickness:", self.body_thick_spin)
 
-        self.debug_group.setLayout(debug_layout)
-        layout.addWidget(self.debug_group)
+        layout.addWidget(self.debug_section)
 
         self.debug_body_chk.toggled.connect(self._sync_debug_fields)
-        self.debug_group.toggled.connect(lambda on: self._sync_debug_fields() if on else None)
+        self.debug_group.toggled.connect(self._sync_debug_fields)
         self._sync_debug_fields()
 
         # Slice button
@@ -614,18 +702,33 @@ class SdfSliceTaskPanel:
         layout.addWidget(self.btn_slice)
 
         layout.addStretch()
+
+        for key, widget in (
+                ("offset", self.offset_spin), ("axis.x", self.btn_x), ("axis.y", self.btn_y),
+                ("axis.z", self.btn_z), ("tolerance", self.tolerance_spin),
+                ("max_points", self.max_pts_spin), ("angle_tol", self.angle_tol_spin),
+                ("preview_planes", self.preview_spin), ("array.mode", self.array_mode),
+                ("array.count", self.count_spin), ("array.spacing", self.spacing_spin),
+                ("array.length", self.length_spin), ("array.whole_shape", self.span_shape_chk),
+                ("flatten_for_nesting", self.nesting_chk),
+                ("debug.enable", self.debug_group),
+                ("debug.slice_body", self.debug_body_chk),
+                ("debug.body_thickness", self.body_thick_spin), ("slice_now", self.btn_slice)):
+            set_param_key(widget, key)
         fld_logger.debug("SDFSlice: UI setup complete.")
 
-    def _sync_debug_fields(self):
-        """Enable body_thick_spin only when debug_body_chk is checked."""
-        self.body_thick_spin.setEnabled(self.debug_body_chk.isChecked())
+    def _sync_debug_fields(self, *_):
+        """Debug options need the debug switch; the thickness also needs the debug body."""
+        on = self.debug_group.isChecked()
+        self.debug_body_chk.setEnabled(on)
+        self.body_thick_spin.setEnabled(on and self.debug_body_chk.isChecked())
 
     def _sync_array_fields(self):
         """Grey out whichever of count/spacing/length this mode derives."""
         by_count = (self.array_mode.currentIndex() == 0)
         self.count_spin.setEnabled(by_count)
         self.spacing_spin.setEnabled(not by_count)
-        self.length_spin.setEnabled(not self.span_part_chk.isChecked())
+        self.length_spin.setEnabled(not self.span_shape_chk.isChecked())
 
     def _preview_cap_changed(self, value):
         """Remember the cap for the next Slice, then redraw with it."""
@@ -670,11 +773,11 @@ class SdfSliceTaskPanel:
 
         length = self.length_spin.value()
         note_len = ""
-        if self.span_part_chk.isChecked():
+        if self.span_shape_chk.isChecked():
             reach = self._span_to_far_side(origin)
             if reach:
                 length = reach
-                note_len = " (whole part)"
+                note_len = " (whole shape)"
 
         count, spacing, note = resolve_array(
             length, self.array_mode.currentIndex() == 0,
@@ -697,7 +800,7 @@ class SdfSliceTaskPanel:
             if plan is None:
                 return None
             self.array_summary.setText(
-                f"{plan.count} slices, {plan.pitch:.3f} mm apart, from {plan.panel.Label}.")
+                f"{plan.count} slices, {plan.pitch:.3f} mm apart, from Panel {plan.node_id}.")
             return plan.source, plan.origin, plan.normal, plan.count, plan.pitch, ""
         origin = self.tool.base_origin + self.tool.base_normal * self.offset_spin.value()
         count, spacing, note = self.array_layout(origin)
@@ -730,126 +833,32 @@ class SdfSliceTaskPanel:
         self.tool.finish()
         return True
 
+    def slice_options(self):
+        """The task panel's slice settings as a SliceOptions."""
+        debug = self.debug_group.isChecked()
+        return SliceOptions(
+            tolerance=self.tolerance_spin.value(),
+            angle_tol=self.angle_tol_spin.value(),
+            max_pts=self.max_pts_spin.value(),
+            nesting=self.nesting_chk.isChecked(),
+            debug_body=debug and self.debug_body_chk.isChecked(),
+            body_thickness=self.body_thick_spin.value(),
+        )
+
     def do_slice(self):
         try:
             fld_logger.debug("SDFSlice: Starting slice operation.")
-            from freecad.fields.core.objects.fld_object import (
-                create_fld_object, apply_display_tolerance)
-
             frame = self.slice_frame()
             if frame is None:
                 return
             field, origin, normal, count, spacing, array_note = frame
             if array_note:
                 fld_logger.warn(f"SDFSlice: {array_note}")
-
-            tolerance = self.tolerance_spin.value()
-            doc = FreeCAD.activeDocument()
-            total_created = 0
-            debug_bool = self.debug_group.isChecked() and self.debug_bool_chk.isChecked()
-            debug_body = self.debug_group.isChecked() and self.debug_body_chk.isChecked()
-            body_thickness = self.body_thick_spin.value()
-            curve_summaries = []
-            pending_group_members = []
-
-            try:
-                bb_min, bb_max = field.bounding_box()
-                slab_extent = (bb_max - bb_min).Length
-            except Exception:
-                slab_extent = 200.0
-
-            angle_tol = self.angle_tol_spin.value()
-            max_pts = self.max_pts_spin.value()
-
-            slice_members = build_slice_group_members(
-                field, origin, normal,
-                count=count, spacing=spacing, tolerance=tolerance,
-                max_control_points=max_pts, angle_tolerance_deg=angle_tol
-            )
-
-            if self.nesting_chk.isChecked():
-                from freecad.fields.core.sdf.nesting_layout import flatten_slice_members_for_nesting
-                flatten_slice_members_for_nesting(
-                    slice_members, origin, normal, spacing=spacing,
-                    placement=self.obj.Placement
-                )
-
-            has_curves = any(curves for _, curves in slice_members)
-            if has_curves or debug_body:
-                group_name = f"{self.obj.Label}_Slice"
-                group = doc.addObject("App::DocumentObjectGroup", group_name)
-                group.Label = group_name
-
-                for c_idx, plane_curves in slice_members:
-                    current_origin = origin + normal * (c_idx * spacing)
-
-                    # PSL-005: A Panel plane that traces nothing is reported
-                    if not plane_curves and self.tool.panel_plan is not None:
-                        a = current_origin.dot(normal)
-                        fld_logger.warn(f"SDFSlice: Panel plane {c_idx} at {a:.3f} mm traced no contour")
-
-                    # A plane the tracer found nothing on is exactly the plane worth
-                    # building a debug body for, so this is not gated on `plane_curves`.
-                    if not plane_curves and not debug_body:
-                        continue
-
-                    if debug_body:
-                        try:
-                            from freecad.fields.core.sdf.sdf_slice_body import (
-                                create_slice_body)
-                            body = create_slice_body(
-                                doc, f"{self.obj.Label}_RawSlice_{c_idx}", field,
-                                current_origin, normal,
-                                tolerance=tolerance, thickness=body_thickness)
-                            if body is not None:
-                                pending_group_members.append((group, body))
-                        except Exception as exc:
-                            fld_logger.exception(f"SDFSlice: debug body failed: {exc}")
-
-                    for i, params in enumerate(plane_curves):
-                        name = f"{self.obj.Label}_Slice_{c_idx}_{i}"
-                        curve_obj = create_fld_object(name, "curve", params=params)
-                        pending_group_members.append((group, curve_obj))
-                        total_created += 1
-
-                        n_vector = sum(1 for ht in params["PointTypes"] if ht == 1)
-                        achieved_dev = params.get("_achieved_deviation")
-                        tol_met = params.get("_tolerance_met")
-                        curve_summaries.append((name, len(params["Points"]), n_vector, achieved_dev, tol_met))
-
-                    if debug_bool:
-                        QtCore.QTimer.singleShot(0, lambda d=doc, g=group, o=self.obj, f=field,
-                                                  org=current_origin, nrm=normal,
-                                                  ext=slab_extent, idx=c_idx:
-                                                  _create_debug_slab_bool(d, g, o, f, org, nrm, ext, idx))
-
-                def _deferred_finalize(d=doc, members=pending_group_members, tol=tolerance):
-                    for grp, curve_obj in members:
-                        grp.addObject(curve_obj)
-                    d.recompute()
-                    # After the recompute, not before: the bounding box the display
-                    # tolerance is relative to does not exist until the Shape does.
-                    for _grp, curve_obj in members:
-                        apply_display_tolerance(curve_obj, tol)
-                QtCore.QTimer.singleShot(0, _deferred_finalize)
-            else:
-                fld_logger.warn("SDFSlice: No contours found.")
-
-            sdf_cell = getattr(self.tool, 'resolution', None)
-            tol_str = f"{tolerance:.3f}mm"
-            cell_str = f"{sdf_cell:.3f}mm" if sdf_cell is not None else "unknown"
-            fld_logger.info(f"SDFSlice: {total_created} curve(s) | tolerance {tol_str} | SDF cell {cell_str}")
-            for cname, n_pts, n_vec, ach_dev, tol_met in curve_summaries:
-                if ach_dev is not None:
-                    if tol_met is False:
-                        fld_logger.warn(f"  {cname}: {n_pts} pts, {ach_dev:.3f} mm — tolerance {tol_str} NOT met (raise Max Points)")
-                    else:
-                        fld_logger.info(f"  {cname}: {n_pts} pts, {ach_dev:.3f} mm — tolerance {tol_str} met  corners={n_vec}  smooth={n_pts - n_vec}")
-                else:
-                    fld_logger.info(f"  {cname}: {n_pts} pts  corners={n_vec}  smooth={n_pts - n_vec}")
-            if sdf_cell is not None and sdf_cell > tolerance:
-                fld_logger.warn(f"SDFSlice: SDF cell ({cell_str}) > tolerance ({tol_str}) — gradient resolution may limit curve accuracy")
-
+            run_slice(FreeCAD.activeDocument(), self.obj, field, origin, normal,
+                      count, spacing, self.slice_options(),
+                      panel_plan=self.tool.panel_plan,
+                      sdf_cell=self.tool.resolution,
+                      layout_frame=self.tool.layout_frame)
         except Exception as e:
             fld_logger.exception(f"SDFSlice: Error: {e}")
 
@@ -935,6 +944,7 @@ class SdfSliceTool(GizmoDriverMixin, FldSdfToolBase, DragTimerMixin):
         self.obj = None
         self.field = None
         self.panel_plan = None
+        self.layout_frame = None
         self.base_origin = None
         self.base_normal = None
         self.resolution = 0.1
@@ -967,15 +977,16 @@ class SdfSliceTool(GizmoDriverMixin, FldSdfToolBase, DragTimerMixin):
         locked controls would otherwise slice something the panel does not show."""
         if self.panel_plan is None:
             return None
-        plan = panel_slice_plan(self.panel_plan.panel)
+        plan = panel_slice_plan(self.panel_plan.sdf, self.panel_plan.node_id)
         if plan is None:
             fld_logger.warn("SDFSlice: the Panel no longer gives planes; close and reopen Slice")
         return plan
 
-    def start_slicing(self, obj, field, origin, normal, panel_plan=None):
+    def start_slicing(self, obj, field, origin, normal, panel_plan=None, layout_frame=None):
         self.obj = obj
         self.field = field
         self.panel_plan = panel_plan
+        self.layout_frame = layout_frame
         self.base_origin = origin
         self.base_normal = normal
         self._is_editing = True
@@ -989,7 +1000,10 @@ class SdfSliceTool(GizmoDriverMixin, FldSdfToolBase, DragTimerMixin):
 
         self.panel = SdfSliceTaskPanel(self)
         gui_doc = FreeCADGui.getDocument(self.doc.Name)
-        FreeCADGui.Control.showDialog(self.panel, gui_doc)
+        if not show_task_panel(self.panel, gui_doc):
+            self.panel = None
+            self.terminate()
+            return
         self._dialog_open = True
 
         self._init_gizmo()

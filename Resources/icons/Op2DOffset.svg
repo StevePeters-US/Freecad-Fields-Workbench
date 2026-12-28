@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="blueOffset" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+  <!-- Bold Blue Modify Outer Offset Band (Even-Odd Ring 8..56 minus 14..50) -->
+  <path d="M 16,8 L 48,8 A 8,8 0 0 1 56,16 L 56,48 A 8,8 0 0 1 48,56 L 16,56 A 8,8 0 0 1 8,48 L 8,16 A 8,8 0 0 1 16,8 Z M 18,14 L 46,14 A 4,4 0 0 1 50,18 L 50,46 A 4,4 0 0 1 46,50 L 18,50 A 4,4 0 0 1 14,46 L 14,18 A 4,4 0 0 1 18,14 Z" style="fill:url(#blueOffset);fill-rule:evenodd;stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight -->
+  <rect x="10" y="10" width="44" height="44" rx="6" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Dashed Aluminium Dark Inner Source Rounded Rectangle -->
+  <rect x="20" y="20" width="24" height="24" rx="4" style="fill:none;stroke:#555753;stroke-width:2;stroke-dasharray:4,4;stroke-linejoin:round"/>
+  <!-- Outward Orange Offset Arrow -->
+  <polygon points="30,30 42,30 42,26 52,32 42,38 42,34 30,34" style="fill:#fcaf3e;stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+</svg>

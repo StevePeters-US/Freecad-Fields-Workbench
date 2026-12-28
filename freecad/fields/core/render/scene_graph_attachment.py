@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """Coin3D scene-graph attachment for FldSceneVoxelRenderer.
 
-Extracted from FldSceneVoxelRenderer unchanged (SV-001, SV-002). Every function takes the
+Extracted from FldSceneVoxelRenderer unchanged. Every function takes the
 renderer instance as `r` and reads/writes its attributes directly -- this is what
-lets test_renderer_decomposition.py keep monkeypatching
-`r._active_scene_graph` per-instance after the logic moves here.
+lets a test replace `r._active_scene_graph` per instance.
 """
 import ctypes
 import FreeCAD
@@ -14,14 +13,11 @@ from freecad.fields.core import fld_logger
 from freecad.fields.core.render.render_state import _RS_QUALITY
 from freecad.fields.core.render.renderer_observers import (
     _FldNavFilter, _FldSelectionObserver, _FldDocumentObserver,
-    _FldViewActivationObserver
+    _FldViewActivationObserver, seed_selection
 )
 from freecad.fields.core.render.scene_shader_builder import CompiledScene
 
-try:
-    from PySide.QtWidgets import QApplication
-except ImportError:
-    from PySide.QtWidgets import QApplication
+from PySide.QtWidgets import QApplication
 
 
 def install_doc_observer(r):
@@ -63,18 +59,28 @@ def live_scene_graphs():
     """Every open 3D view's scene graph. Pivy wrappers compare by node with `==`,
     not by identity -- two `getSceneGraph()` calls on one view give `is` False and
     `==` True (verified live), so membership must be tested with `==`.
+
+    Returns None when enumeration failed for any document, so callers can tell
+    "no views open" (empty list) from "could not tell" (None).
     """
-    graphs = []
     try:
-        for name in FreeCAD.listDocuments():
+        names = FreeCAD.listDocuments()
+    except Exception as e:
+        fld_logger.render_debug(f"FldSceneVoxelRenderer._live_scene_graphs: listDocuments failed: {e}")
+        return None
+    graphs = []
+    failed = False
+    for name in names:
+        try:
             gdoc = FreeCADGui.getDocument(name)
             for view in (gdoc.mdiViewsOfType("Gui::View3DInventor") or []):
                 sg = view.getSceneGraph()
                 if sg is not None:
                     graphs.append(sg)
-    except Exception as e:
-        fld_logger.render_debug(f"FldSceneVoxelRenderer._live_scene_graphs failed: {e}")
-    return graphs
+        except Exception as e:
+            failed = True
+            fld_logger.render_debug(f"FldSceneVoxelRenderer._live_scene_graphs: document {name} skipped: {e}")
+    return None if failed else graphs
 
 
 def prune_attached_graphs(r):
@@ -86,6 +92,8 @@ def prune_attached_graphs(r):
     renderer's switch had once been added to it.
     """
     live = r._live_scene_graphs()
+    # None: enumeration failed, a partial list would drop live graphs. Empty: a
+    # transient empty read is not evidence of a close.
     if not live:
         return
     r._attached_graphs = [g for g in r._attached_graphs
@@ -106,7 +114,7 @@ def switch_in(r, sg):
 def attach(r):
     """Put the switch into the *active* view's scene graph if it is not there.
 
-    RA-013. This used to early-out on a single `self._attached` bool. FreeCAD is
+    This used to early-out on a single `self._attached` bool. FreeCAD is
     multi-document and multi-view, and the switch lives in a view's scene graph --
     so when the document it had attached to was closed, the graph went with it,
     the flag stayed True, and no later document ever got the switch. Fields geometry
@@ -115,9 +123,7 @@ def attach(r):
     Measured 2026-08-26: `_attached` True, the switch absent from the active
     view's graph, and `_volume_dirty` never clearing across repeated `redraw()`
     calls because the render callback was not in the tree to run; forcing a
-    re-attach made the very next redraw bake. It is also the likeliest reason
-    CW-012's 2026-08-25 sweep read `Bakes in tick = 0` at every N -- the bench
-    opens its own document.
+    re-attach made the very next redraw bake.
 
     A bool cannot answer "is my switch in THIS graph", so the graph is asked
     directly and the answer is not cached. Calling this repeatedly is cheap and
@@ -142,14 +148,14 @@ def attach(r):
         try:
             r._sel_observer = _FldSelectionObserver(r)
             FreeCADGui.Selection.addObserver(r._sel_observer)
-            r._selected_labels = {f"{obj.Document.Name}.{obj.Name}" for obj in FreeCADGui.Selection.getSelection()}
+            seed_selection(r)
         except Exception as e:
             fld_logger.render_debug(f"FldSceneVoxelRenderer._attach selection observer failed: {e}")
 
 
 def detach(r):
-    # Every graph the switch was added to, not just the active one -- the whole
-    # point of RA-013 is that "the active view" is not where it necessarily is.
+    # Every graph the switch was added to, not just the active one -- "the
+    # active view" is not where the switch necessarily is.
     # No early-out on an attachment flag: the GL resources torn down below can
     # exist whether or not the switch is in a tree.
     for sg in r._attached_graphs:
@@ -169,14 +175,29 @@ def detach(r):
             except Exception as e:
                 fld_logger.render_debug(f"FldSceneVoxelRenderer._detach prog.destroy failed: {e}")
     r._prog_ssao = r._prog_blur = r._prog_comp = None
+    r._voxel_prog = None   # destroyed with _prog_cache below; rebuilt lazily
+    r._gl_init_failed = False
+    r._gpu_timer = None   # its query ids belong to the context being left
 
     # Every compute program lives in the cache, including the active one, so
     # destroying the cache covers _prog_compute too — destroying it separately
     # as well would be a double free.
     if getattr(r, "_prog_cache", None) is not None:
         r._prog_cache.destroy_all()
-    if getattr(r, "_matcap_cache", None) is not None:
-        r._matcap_cache.destroy_all()
+    if getattr(r, "_formula", None) is not None:
+        r._formula.destroy()
+    if getattr(r, "_lit", None) is not None:
+        r._lit.destroy()
+    if getattr(r, "_hmap_cache", None) is not None:
+        try:
+            r._hmap_cache.destroy_all()
+        except Exception as e:
+            fld_logger.render_debug(f"FldSceneVoxelRenderer._detach heightmap textures: {e}")
+    if getattr(r, "_field_meta", None) is not None and getattr(r._gl_buf, "glDeleteBuffers", None) is not None:
+        try:
+            r._field_meta.destroy(r._gl_buf)
+        except Exception as e:
+            fld_logger.render_debug(f"FldSceneVoxelRenderer._detach FieldMeta buffer: {e}")
 
     if getattr(r, "_cage_ssbo_cache", None) and getattr(r._gl_buf, "glDeleteBuffers", None) is not None:
         try:
@@ -197,12 +218,13 @@ def detach(r):
                     fld_logger.render_debug(f"FldSceneVoxelRenderer._detach: failed to destroy 3D texture: {e}")
         r._tex3d_cache = {}
 
-    if getattr(r, "_scene_volume", None) is not None:
+    if getattr(r, "_field_volumes", None) is not None:
         try:
-            r._scene_volume.destroy()
+            r._field_volumes.destroy()
         except Exception as e:
-            fld_logger.error(f"SceneVoxel: scene volume destroy failed: {e}")
-        r._scene_volume = None
+            fld_logger.error(f"SceneVoxel: field volumes destroy failed: {e}")
+        r._field_volumes = None
+    r._dirty = {}
 
     for fbo in (r._gbuf_fbo, r._ssao_fbo, r._blur_fbo):
         if fbo is not None:
@@ -231,6 +253,7 @@ def detach(r):
     r._scene = CompiledScene()
     r._active_uniforms = {}
     r._selected_labels.clear()
+    r._selected_nodes.clear()
     r._vp_size = (0, 0)
 
     if r._sel_observer is not None and getattr(FreeCADGui, "Selection", None):

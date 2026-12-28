@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="cutBase" x1="8" y1="18" x2="44" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+    <linearGradient id="cutCavity" x1="24" y1="22" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+  <!-- Remaining Blue Solid with Circular Bite Removed -->
+  <path d="M 8,24 L 24,24 A 16,16 0 0 0 40,40 L 40,56 L 8,56 Z" style="fill:url(#cutBase);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Concave Cut Socket Depth Shading -->
+  <path d="M 24,24 A 16,16 0 0 1 40,40 A 16,16 0 0 1 24,24 Z" style="fill:url(#cutCavity);stroke:none"/>
+  <!-- 2px Inner Highlight on Remaining Solid -->
+  <path d="M 10,26 L 23,26 A 18,18 0 0 0 38,41 L 38,54 L 10,54 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Dashed Orange Ghost Outline of Removed Cutter -->
+  <circle cx="40" cy="24" r="16" style="fill:none;stroke:#ce5c00;stroke-width:2;stroke-dasharray:4,4"/>
+</svg>

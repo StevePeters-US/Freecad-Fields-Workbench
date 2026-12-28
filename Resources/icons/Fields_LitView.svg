@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <radialGradient id="tealLit" cx="26" cy="26" r="22" fx="24" fy="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#ffffff"/>
+      <stop offset="0.3" style="stop-color:#34e0e2"/>
+      <stop offset="0.75" style="stop-color:#16d0d2"/>
+      <stop offset="1" style="stop-color:#06989a"/>
+    </radialGradient>
+  </defs>
+  <!-- Cast Floor Shadow (Aluminium Dark with Outline) -->
+  <ellipse cx="38" cy="52" rx="18" ry="6" style="fill:#555753;stroke:#2e3436;stroke-width:2"/>
+  <!-- Lit Sphere (Teal View Family) -->
+  <circle cx="30" cy="34" r="18" style="fill:url(#tealLit);stroke:#042a2a;stroke-width:2"/>
+  <circle cx="30" cy="34" r="16" style="fill:none;stroke:#34e0e2;stroke-width:2"/>
+  <!-- Top-Left Sun Disc (Yellow Family, strictly inside 2..62 margin) -->
+  <circle cx="14" cy="14" r="6" style="fill:#fce94f;stroke:#302b00;stroke-width:2"/>
+  <line x1="14" y1="4" x2="14" y2="6" style="stroke:#302b00;stroke-width:2;stroke-linecap:round"/>
+  <line x1="4" y1="14" x2="6" y2="14" style="stroke:#302b00;stroke-width:2;stroke-linecap:round"/>
+  <line x1="20" y1="20" x2="22" y2="22" style="stroke:#302b00;stroke-width:2;stroke-linecap:round"/>
+</svg>

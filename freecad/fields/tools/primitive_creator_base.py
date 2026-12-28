@@ -14,12 +14,18 @@ import FreeCADGui
 from PySide import QtCore
 from pivy import coin
 from freecad.fields.core import fld_logger
+from freecad.fields.core.graph.primitive_access import (
+    node_origin_mode, node_points, node_primitive, node_primitive_type, node_transform)
+from freecad.fields.core.sdf.point_primitives import POINT_BUILT_SDF_TYPES
 from freecad.fields.core.input.fld_menu_tree import MenuItem, SEPARATOR
 from freecad.fields.core.input.input_manager import FldInputManager
 from freecad.fields.core.input.gizmo import typed
 from freecad.fields.core.mesh.fld_mesher import mesh_timer
+from freecad.fields.core.sdf.primitive_sizes import (  # noqa: F401  re-exported: creators import the constants from here
+    MIN_PRIMITIVE_DIM_MM, MIN_PRIMITIVE_DIM_TYPED_MM, box_corners_local, preview_minor_radius)
+from freecad.fields.tools.edge_edit import EdgeEditMixin
 from freecad.fields.tools.fld_base import DragTimerMixin, ToolState
-from freecad.fields.tools.fld_sdf_tool_base import FldSdfToolBase
+from freecad.fields.tools.fld_sdf_tool_base import ExpressionBindingMixin, FldSdfToolBase
 from freecad.fields.tools.primitive_commit import PrimitiveCommitMixin
 from freecad.fields.tools.primitive_gizmo import PrimitiveGizmoMixin
 from freecad.fields.tools.primitive_origin import PrimitiveOriginMixin
@@ -27,10 +33,8 @@ from freecad.fields.tools.primitive_preview import PrimitivePreviewMixin
 from freecad.fields.tools.primitive_selection import (  # noqa: F401  re-imported: tools import it from here
     GIZMO_HIT_TOLERANCE_MULT, PrimitiveSelectionMixin)
 from freecad.fields.tools.primitive_panel import PrimitiveTaskPanel
+from freecad.fields.ui_helpers import show_task_panel
 import math
-
-MIN_PRIMITIVE_DIM_MM = 0.5         # smallest legal drag-created half-dimension
-MIN_PRIMITIVE_DIM_TYPED_MM = 0.01  # smallest legal typed-in dimension
 
 _STAGE_HINTS = {
     ToolState.PLACE_ANCHOR: "Click to place anchor",
@@ -49,16 +53,19 @@ _CREATION_PREVIEW_STAGES = frozenset({
 
 @dataclass
 class StageEntry:
-    """A creation stage's readout and typed entry (INP-054)."""
+    """A creation stage's readout and typed entry."""
     label: str      # "Size", "Height"
     unit: str       # "mm"
     values: list    # the live sizes, each >= 0
     signs: list     # +1 / -1 per size: the side of the anchor the drag is on
+    signed: bool = False   # True: a typed number is the signed value itself (a height along
+                           # the plane normal), whichever side the mouse is on
 
 
-class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
+class PrimitiveCreatorBase(EdgeEditMixin, PrimitiveOriginMixin, PrimitiveSelectionMixin,
                            PrimitiveGizmoMixin, PrimitivePreviewMixin,
-                           PrimitiveCommitMixin, FldSdfToolBase, DragTimerMixin):
+                           PrimitiveCommitMixin, ExpressionBindingMixin, FldSdfToolBase,
+                           DragTimerMixin):
     """Base class for SDF primitive creator tools with live mesh preview."""
 
     # Subclasses declare their step sequence, e.g.:
@@ -68,23 +75,19 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
     @staticmethod
     def preview_minor_radius(major_r: float) -> float:
         """Fallback minor/tube radius shown before the user's third click sets it explicitly."""
-        return max(major_r * 0.15, 1.0)
+        return preview_minor_radius(major_r)
 
     def _get_sdf_obj(self):
         return getattr(self, "_preview_obj", None)
 
-    def _get_default_group(self):
-        return getattr(self, "_create_group", "Additive")
-
-    def _set_default_group(self, group):
-        self._create_group = group
-
     def __init__(self):
         super().__init__()
         self._preview_obj = None     # Live FreeCAD object for preview
+        self._sdf = None             # The SDF part whose node is edited
+        self._node_id = None         # That node's id; None when no node is edited
+        self._creation_preview_label = None  # Render label of the creation-stage preview
         self._update_pending = False  # Throttle rapid updates
         self._creating_obj = False    # Re-entrancy guard
-        self._create_group = "Additive"  # Q hotkey toggle during creation
         # Reset the shared timer so preview calls for this tool session are isolated
         mesh_timer.reset()
 
@@ -103,7 +106,7 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         self._stage_typed = None        # while sizes are typed: {"buffers", "index", "mouse", "signs", "held"}
         self._stage_readout = None      # FldReadout, made on first use
         self._is_editing = False
-        self._came_from_creation = False  # True while in post-creation edit session
+        self._edit_scale = (1.0, 1.0, 1.0)
         self._drag_return_state = ToolState.IDLE
         self._edit_pivot = None
         self._edit_last_angle = 0.0
@@ -112,10 +115,12 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         self._edit_snap_mode = 'off'    # 'off' | 'workplane_sdf' | 'all'
 
         # Transform gizmo (edit mode only)
-        self.gizmo_controller = None    # GizmoController in edit mode (INP-040); the input filter's hook
+        self.gizmo_controller = None    # GizmoController in edit mode; the input filter's hook
         self._drag_start_points = None  # snapshot of points
-        self._snap_indicator = None     # FldSnapIndicator visual (TW-017, TW-018)
-        self._snap_guide = None         # FldSnapGuide visual (TW-040)
+        self._drag_start_wp = None      # snapshot of the working plane
+        self._snap_indicator = None     # FldSnapIndicator visual
+        self._snap_guide = None         # FldSnapGuide visual
+        self._init_snap_visuals()       # creation drags need them from the first stage
 
         # Per-drag axis override (set by subclasses for constrained handles)
         self._drag_axis_override = None
@@ -136,6 +141,8 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         # re-derives geometry from the mouse on every move, so typed values are
         # pinned here and re-imposed by _apply_param_locks().
         self._locked_params = {}
+        self._pending_origin = None     # the Position typed before the first click
+        self._default_len = None        # the default length, fixed on first use
 
         self.points = []
 
@@ -145,16 +152,15 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         # Enter first creation step
         if self.CREATION_STEPS:
             self.state = self.CREATION_STEPS[0]
-            fld_logger.info(f"{type(self).__name__}: {_STAGE_HINTS.get(self.state, 'Click to begin')}")
+            # The class name: a subclass's _primitive_name() may read what its __init__
+            # has not set yet (the extrude tools' curve).
+            self._log_stage_hint(type(self).__name__.replace("Creator", ""))
 
         # Panel is shown after _post_init runs (after edit_object detection)
         self.panel = None
 
     def get_sdf_type(self):
         return ""
-
-    def _get_source_curve_link(self):
-        return None
 
     def _post_init(self):
         """Override: detect selected object first, THEN show the task panel."""
@@ -163,7 +169,10 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         if not getattr(self, "_terminated", False):
             self.panel = PrimitiveTaskPanel(self)
             gui_doc = FreeCADGui.getDocument(self.doc.Name)
-            FreeCADGui.Control.showDialog(self.panel, gui_doc)
+            if not show_task_panel(self.panel, gui_doc):
+                self.panel = None
+                self.terminate()
+                return
             self._dialog_open = True
 
     def get_command_id(self):
@@ -172,49 +181,100 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         return super().get_command_id()
 
     def get_handled_types(self):
-        return ["sdf"]
+        return []
 
-    def _is_compatible_object(self, obj):
-        """All primitive creators share ShapeType == "sdf", so the generic
-        handled-types match isn't specific enough — also require the
-        object's stamped SdfType to match this creator's own type (e.g. a
-        BoxCreator must not silently enter edit mode on a selected Sphere).
-        """
-        expected = self.get_sdf_type()
-        if not expected:
-            return True
-        return getattr(obj, "SdfType", None) == expected
+    def _edits_node(self, sdf, node_id) -> bool:
+        """Whether this creator edits node_id of sdf."""
+        return node_primitive_type(sdf, node_id) == self.get_sdf_type()
 
-    def edit_object(self, obj):
-        """Load an existing SDF object into the tool for editing.
+    def _edit_doc(self):
+        """The document of what the session edits: the SDF of an edited node, else None."""
+        obj = getattr(self, "_sdf", None)
+        return getattr(obj, "Document", None) if obj is not None else None
 
-        Base: sets preview obj, loads raw points, sets workplane.
-        Subclasses call super() then reconstruct their specific state and draw handles.
-        """
-        super().edit_object(obj)
-        fld_logger.debug(f"{type(self).__name__}: Editing existing object {obj.Label}")
-        self._preview_obj = obj
+    def _detect_selected_object(self):
+        """A selected node of this creator's type is edited: the node
+        last added to the selection. Otherwise FldBase's detection (e.g. workplane). A
+        new shape never joins the selection: it is a part of its own."""
+        if not getattr(self, "_is_editing", False):
+            from freecad.fields.core.input.fld_tool_manager import selected_sdf_node
+            try:
+                hit = selected_sdf_node()
+                if hit is not None and self._edits_node(*hit):
+                    self.edit_node(*hit)
+                    FreeCADGui.updateGui()
+                    return
+            except Exception:
+                fld_logger.exception(f"{type(self).__name__}: entering edit on a node failed")
+                self._is_editing = False
+                self._edit_scale = (1.0, 1.0, 1.0)
+                self.terminate()
+                return
+        super()._detect_selected_object()
+
+    def _stored_points(self):
+        """The edited points in their frame from the node."""
+        if getattr(self, "_node_id", None) is not None:
+            return node_points(self._sdf, self._node_id)
+        return []
+
+    def _stored_origin_mode(self):
+        """The saved origin mode: the edited node's `origin_mode` param; None when unset."""
+        if getattr(self, "_node_id", None) is not None:
+            return node_origin_mode(self._sdf, self._node_id)
+        return None
+
+    def edit_node(self, sdf, node_id):
+        """Load node `node_id` of the SDF part `sdf` for editing:
+        its frame, points and origin mode, then `_after_edit_loaded`, where each creator
+        rebuilds its own state and draws its handles. The caller checks the node's type
+        (SdfEditTool, `_detect_selected_object`)."""
+        frame = node_transform(sdf, node_id)
+        if frame is not None:
+            try:
+                frame.affine.placement_and_scale()
+            except ValueError:
+                fld_logger.warn(
+                    f"{type(self).__name__}: node {node_id} of {sdf.Label} has a skewed frame "
+                    "(an uneven scale under a turned wired Transform); edit its scale on the "
+                    "node card")
+                self.terminate()
+                return
+        self._is_editing = True
+        self._sdf, self._node_id = sdf, node_id
+        self._preview_obj = None
+        fld_logger.debug(f"{type(self).__name__}: Editing node {node_id} of {sdf.Label}")
+        self._enter_edit()
+        self._after_edit_loaded()
+
+    def _after_edit_loaded(self):
+        """Subclass hook, run by edit_node once the node is loaded: the creator's own
+        layout of the points, its state, its handles."""
+
+    def _enter_edit(self):
+        """State, frame and points, origin mode, the Cancel snapshot, the gizmo,
+        and the undo count Cancel returns to."""
         self.state = ToolState.EDIT_MODE
+        self.clear_status_prompt()    # the creation hint no longer applies
         self._selection = []
         self._drag_return_state = ToolState.EDIT_MODE
 
-        self.working_plane = obj.Placement
+        self._load_edit_state()
+        if getattr(self, "_terminated", False):
+            return
         self._field_placement = None # Clear stale creation placement
         self._working_plane_is_fallback = False
 
-        # obj.Placement already sits on the chosen origin (set_origin_mode
-        # re-based it before the commit); this only restores the check mark.
-        stored_mode = getattr(obj, "OriginMode", None)
+        # The frame already sits on the chosen origin (set_origin_mode re-based it
+        # before the commit); this only restores the check mark.
+        stored_mode = self._stored_origin_mode()
         if stored_mode == "First Point":
             stored_mode = "Current Point"
         if stored_mode in self.ORIGIN_MODES:
             self._origin_mode = stored_mode
 
-        if hasattr(obj, "Points"):
-            self.points = [self.working_plane.multVec(pt) for pt in obj.Points]
-
         if self._origin_mode == "Current Point" and self.points:
-            origin = FreeCAD.Vector(obj.Placement.Base)
+            origin = FreeCAD.Vector(self.working_plane.Base)
             tol = self._compute_handle_radius(origin)
             nearest = None   # distance of the best handle so far; ties keep the first
             for i, pt in enumerate(self.points):
@@ -225,17 +285,80 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
                     nearest = dist
                     self._current_point_idx = i
 
-        self._original_props = {
-            "Points": list(getattr(obj, "Points", [])),
-            "Placement": FreeCAD.Placement(obj.Placement.Base, obj.Placement.Rotation),
-            "SdfField": getattr(getattr(obj, "Proxy", None), "SdfField", None),
-            # The mode names which point that Placement sits on, so restoring one
-            # without the other would leave the object describing itself wrongly.
-            "OriginMode": getattr(obj, "OriginMode", None),
-        }
+        self._snapshot_original()
 
         self._add_transform_handles()
         self._init_gizmo()
+        # None when there is no document, or the document keeps no undo list (the
+        # headless mock): `_undo_session_steps` then leaves the document alone.
+        self._mark_undo_base(self._edit_doc() or None)
+        self._enter_edge_edit()
+
+    def _load_edit_state(self):
+        """The tool's frame and world points from the edited node: on
+        entering edit and after an undo or redo rewrote them."""
+        if getattr(self, "_node_id", None) is not None:
+            t = node_transform(self._sdf, self._node_id)
+            # The node's real geometry is t.world_point(p): the frame after its card and its
+            # wire, scaled. `to_local` / `to_global` divide / multiply by the same scale.
+            # edit_node refused a skewed frame, but an undo can bring one back: ValueError,
+            # which ends the tool with a warning instead of raising out of the undo reload.
+            try:
+                self.working_plane, self._edit_scale = t.affine.placement_and_scale()
+            except ValueError:
+                fld_logger.warn(
+                    f"{type(self).__name__}: node {self._node_id} of {self._sdf.Label} has a "
+                    "skewed frame (an uneven scale under a turned wired Transform); edit its "
+                    "scale on the node card")
+                self.terminate()
+                return
+            self.points = [t.world_point(pt) for pt in self._stored_points()]
+
+    #: The edited node's per-axis `scale`, along the frame's own axes ((1, 1, 1) when creating,
+    #: or when the node has none).
+    _edit_scale = (1.0, 1.0, 1.0)
+
+    def to_local(self, p):
+        """`p` in the node's stored coordinates: the frame's inverse, then each component
+        divided by the node's scale on that axis, so a scaled primitive writes the points
+        that rebuild it."""
+        q = super().to_local(p)
+        s = self._edit_scale
+        if q is None or s == (1.0, 1.0, 1.0):
+            return q
+        return FreeCAD.Vector(q.x / s[0], q.y / s[1], q.z / s[2])
+
+    def to_global(self, p):
+        """The inverse of `to_local`: scaled per axis, then through the frame."""
+        s = self._edit_scale
+        if p is not None and s != (1.0, 1.0, 1.0):
+            p = FreeCAD.Vector(p.x * s[0], p.y * s[1], p.z * s[2])
+        return super().to_global(p)
+
+    def _snapshot_original(self):
+        """What Cancel's `restore_original` puts back: taken on entering edit, and again when
+        an undo goes past the session's start."""
+        if getattr(self, "_node_id", None) is not None:
+            placement, scale = node_transform(self._sdf, self._node_id).affine.placement_and_scale()
+            self._original_props = {
+                "Points": self._stored_points(),
+                "Placement": placement,
+                "Scale": scale,
+                "SdfField": None,
+                "OriginMode": self._stored_origin_mode(),
+                "ExtrudeParams": None,
+                "EdgeBlends": self._stored_edge_blends(),
+            }
+
+    def _stored_edge_blends(self):
+        """The edited node's `edge_blends` entries, [] when it has none."""
+        node = node_primitive(self._sdf, self._node_id)
+        return list(node["params"].get("edge_blends") or []) if node else []
+
+    def _arrange_loaded_points(self):
+        """Put the points `_load_edit_state` loaded into the creator's own layout, where it
+        keeps one that differs from `obj.Points` (the box adds its centre). The undo reload
+        runs it right after the load; a creator's `edit_object` does its own."""
 
     def cancel(self):
         self._drop_stage_typing()
@@ -243,6 +366,8 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         self._marquee_press_pos = None
         self._marquee_active = False
         self._dispose_gizmo()
+        self._leave_edge_edit()
+        self._undo_session_steps()
         self._clear_drag_snapshot()
         if getattr(self, "_snap_indicator", None):
             self._snap_indicator.undraw()
@@ -250,11 +375,6 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         if getattr(self, "_snap_guide", None):
             self._snap_guide.undraw()
             self._snap_guide = None
-        # If the user cancels immediately after creation auto-commits and enters edit mode,
-        # treat it as a creation cancel: flip _is_editing so _do_terminate deletes the object.
-        if getattr(self, "_came_from_creation", False):
-            self._is_editing = False
-            self._came_from_creation = False
         super().cancel()
 
     #: Handle colours. Yellow marks the origin (the point the gizmo sits on when
@@ -263,29 +383,22 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
     HANDLE_COLOR_ORIGIN   = (1.0, 1.0, 0.0)
     HANDLE_COLOR_SELECTED = (1.0, 1.0, 1.0)
 
-    #: The anchor handle drags the whole primitive, so it is drawn larger than the
-    #: shape handles. It no longer has a colour of its own -- yellow means origin.
-    ANCHOR_HANDLE_SCALE = 1.4
-
     def get_context_menu(self, event_dict=None):
         items = list(super().get_context_menu(event_dict) or [])
         if not getattr(self, "points", None):
             return items    # nothing placed yet, so there is no origin to move
         prefix = [MenuItem("Set Origin", children=self.get_origin_menu())]
+        blend = self._edge_menu_item()
+        if blend is not None:
+            prefix.append(blend)
         return prefix + [SEPARATOR] + items
-
-    def _anchor_idx(self):
-        """Index of the anchor point shown by the gizmo (no separate sphere drawn).
-        Return -1 to draw sphere handles for all points (e.g. box corners).
-        """
-        return 0
 
     # ------------------------------------------------------------------
     # Edit mode: hover, handle selection, drag
     # ------------------------------------------------------------------
 
     def handle_move(self, event_dict):
-        """Editing: the driver (the D-52 tick, control points through `_tool_hover`, the
+        """Editing: the driver (the drag tick, control points through `_tool_hover`, the
         gizmo's hover). Creating: the stage preview, or FldBase's workplane hover."""
         if self._is_editing:
             super().handle_move(event_dict)
@@ -297,7 +410,7 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
             if pos:
                 self._on_stage_preview(self.state, pos)
                 if self._stage_typed is not None:
-                    self._refresh_typed_from_mouse()    # INP-057: typed sizes hold, the rest follow
+                    self._refresh_typed_from_mouse()    # Typed sizes hold, the rest follow
                 self.update_preview()
                 self._show_stage_readout()
             return
@@ -311,16 +424,6 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         if event_dict.get("Button") != QtCore.Qt.LeftButton:
             return False
         return super().on_button1_down(event_dict)
-
-    def _point_axis_override(self, idx):
-        """World-space unit vector point `idx` is intrinsically restricted to
-        move along under a gizmo-arrow drag, or None if it is free.
-
-        Override where a point has meaning tied to one axis regardless of the
-        global X/Y/Z constraint toggle -- e.g. a cylinder's height handle can
-        only ever move along the cylinder's own local Z.
-        """
-        return None
 
     # ------------------------------------------------------------------
     # Creation state machine - driven by CREATION_STEPS
@@ -342,9 +445,10 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
 
         skip = [self._preview_obj] if self._preview_obj else None
 
-        # For DRAG_Z, re-project via axis instead of workplane XY
-        if self.state == ToolState.DRAG_Z:
-            pos = self._project_for_stage(ToolState.DRAG_Z, event_dict)
+        # Preview stages project onto the anchor-locked plane/axis, matching handle_move;
+        # PLACE_ANCHOR resolves the initial working-plane click.
+        if self.state in _CREATION_PREVIEW_STAGES:
+            pos = self._project_for_stage(self.state, event_dict)
         else:
             pos = self._resolve_wp_click(event_dict, skip_objects=skip)
         # The click lands where the Ctrl-snapped preview showed it.
@@ -359,7 +463,7 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         return True
 
     # ------------------------------------------------------------------
-    # Typed sizes while dragging out a stage (INP-054)
+    # Typed sizes while dragging out a stage
     # ------------------------------------------------------------------
 
     def _stage_entry(self, state):
@@ -402,13 +506,13 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
 
     def takes_typed_entry(self):
         """True while a creation stage with an entry is being dragged out: the input filter
-        then claims digits from FreeCAD's view shortcuts (INP-053)."""
+        then claims digits from FreeCAD's view shortcuts."""
         return (not self._is_editing and self.state in _CREATION_PREVIEW_STAGES
                 and self.state in self.CREATION_STEPS
                 and self._stage_entry(self.state) is not None)
 
     def on_key_press(self, event_dict):
-        """Typed sizes while dragging out a stage (INP-054) come first; else FldBase."""
+        """Typed sizes while dragging out a stage come first; else FldBase."""
         if self._stage_key(event_dict.get("TypedKey")):
             return True
         return super().on_key_press(event_dict)
@@ -416,7 +520,7 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
     def _stage_key(self, name):
         """One key for the stage's typed sizes. True = consumed. With nothing typed, a
         digit, `.` or `-` starts typing, and so does Tab, which then moves to the next size
-        (INP-062: Tab must never reach the tool's toggle-edit, which ends the tool). Enter,
+        (Tab must never reach the tool's toggle-edit, which ends the tool). Enter,
         Esc and Backspace stay the tool's."""
         if name is None or not self.takes_typed_entry():
             return False
@@ -426,7 +530,7 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
             e = self._stage_entry(self.state)
             self._stage_typed = {"buffers": [""] * len(e.values), "index": 0,
                                  "mouse": list(e.values), "signs": list(e.signs),
-                                 "held": [None] * len(e.values)}
+                                 "held": [None] * len(e.values), "signed": e.signed}
         t = self._stage_typed
         if name == "esc":
             return self._cancel_typed_size()
@@ -437,21 +541,28 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         else:
             i = t["index"]
             if not t["buffers"][i]:
-                t["held"][i] = t["signs"][i]    # INP-059: a typed size keeps the side it started on
+                t["held"][i] = t["signs"][i]    # A typed size keeps the side it started on
             t["buffers"][i] = typed.edit_buffer(t["buffers"][i], name)
         self._preview_typed_stage()
         return True
 
     def _typed_stage_values(self):
-        """The signed sizes: a typed size on the side it was typed on (INP-059), an untyped
-        one the mouse's size on the mouse's side."""
+        """The signed sizes: a typed size on the side it was typed on, an untyped
+        one the mouse's size on the mouse's side. On a signed stage (a height) a typed number
+        is the value itself, `5` up the normal and `-5` against it, whichever side the mouse
+        is on; until the buffer is a number (`""`, `-`, `.`) the mouse drives."""
         t = self._stage_typed
-        return [(h if b else s) * typed.buffer_value(b, f)
-                for b, f, s, h in zip(t["buffers"], t["mouse"], t["signs"], t["held"])]
+        out = []
+        for b, f, s, h in zip(t["buffers"], t["mouse"], t["signs"], t["held"]):
+            if t["signed"]:
+                out.append(float(b) if b not in ("", "-", ".", "-.") else s * f)
+            else:
+                out.append((h if b else s) * typed.buffer_value(b, f))
+        return out
 
     def _refresh_typed_from_mouse(self):
         """While some sizes are typed: take the mouse's sizes and sides from the preview it
-        just drove, then preview again with the typed sizes held (INP-057)."""
+        just drove, then preview again with the typed sizes held."""
         e = self._stage_entry(self.state)
         if e is None:
             return
@@ -460,7 +571,7 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         self._on_stage_preview(self.state, self._stage_point_for(self.state, self._typed_stage_values()))
 
     def _cancel_typed_size(self):
-        """Esc or RMB while sizes are typed (INP-057): the active size drops its typed value
+        """Esc or RMB while sizes are typed: the active size drops its typed value
         and follows the mouse; on a size with nothing typed, every size does. When none is
         typed any more, typing ends. True: the key or click is consumed."""
         t = self._stage_typed
@@ -479,7 +590,7 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
 
     def on_context_menu(self, event_dict):
         """RMB while a size is typed in a creation stage cancels it, like Esc, and opens no
-        menu (INP-057; the workbench's RMB = Esc while a value is pending, D-49). Otherwise
+        menu (the workbench's RMB = Esc while a value is pending). Otherwise
         as before: the gizmo's handling, then the tool's menu."""
         if self._stage_typed is not None and self.takes_typed_entry():
             return self._cancel_typed_size()
@@ -528,7 +639,8 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
             self._stage_readout.dispose()
 
     def _advance_creation_step(self):
-        """Move to the next creation stage, or commit when all stages are done."""
+        """Move to the next creation stage. After the last, the click commits like Accept:
+        the tool ends, or with Auto Repeat the next creation starts (`finish`)."""
         steps = self.CREATION_STEPS
         if self.state not in steps:
             return
@@ -536,10 +648,16 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         if idx + 1 < len(steps):
             next_state = steps[idx + 1]
             self.state = next_state
-            fld_logger.info(f"{self._primitive_name()}: {_STAGE_HINTS.get(next_state, '')}")
+            self._log_stage_hint()
         else:
             self.state = ToolState.FINALIZED
-            self._commit_and_enter_edit(self._primitive_name())
+            self.finish()
+
+    def _log_stage_hint(self, name=None):
+        """Log what the current creation stage waits for, and show it in the status bar."""
+        hint = f"{name or self._primitive_name()}: {_STAGE_HINTS.get(self.state, 'Click to begin')}"
+        fld_logger.info(hint)
+        self.set_status_prompt(hint)
 
     def _project_for_stage(self, state, event_dict):
         """Return the world-space point appropriate for the given creation stage."""
@@ -568,12 +686,14 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         CUSTOM stages turn the point into a parameter (a radius, a bevel), which a
         grid point would not quantize, so they pass through.
         """
-        if pos is None or state not in (ToolState.PLACE_ANCHOR, ToolState.DRAG_XY, ToolState.DRAG_Z):
+        if state not in (ToolState.PLACE_ANCHOR, ToolState.DRAG_XY, ToolState.DRAG_Z):
+            self._hide_snap_visuals()    # a stage that doesn't snap shows no guide left from the last
+            return pos
+        if pos is None:
             return pos
         from freecad.fields.core.input import fld_snap
         if not fld_snap.snap_active():
-            if getattr(self, "_snap_indicator", None):
-                self._snap_indicator.hide()
+            self._hide_snap_visuals()
             return pos
         wp = self.working_plane or FreeCAD.Placement()
         u = wp.Rotation.multVec(FreeCAD.Vector(1, 0, 0))
@@ -585,10 +705,23 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
             if base is None:
                 return pos
             snapped = self._apply_snap(pos, event_dict, origin=base, axis_unit_vec=n, exclude=exclude)
+            self._show_creation_guide(state, base, n, u)
             return base + n * (snapped - base).dot(n)
         origin = self._anchor_pt if (state == ToolState.DRAG_XY and self._anchor_pt) else wp.Base
         snapped = self._apply_snap(pos, event_dict, origin=origin, frame_axes=(u, v), exclude=exclude)
+        self._show_creation_guide(state, origin, n, u)
         return snapped - n * (snapped - origin).dot(n)
+
+    def _show_creation_guide(self, state, origin, n, u):
+        """The snap guide for a creation stage's constrained drag: an axis along the
+        plane normal for the height stage, the plane's grid (`u` fixes its basis) otherwise."""
+        guide = getattr(self, "_snap_guide", None)
+        if not guide or not self.view:
+            return
+        if state == ToolState.DRAG_Z:
+            guide.show_axis(origin, n, self.view)
+        else:
+            guide.show_plane(origin, n, self.view, u_hint=u)
 
     def _on_stage_accept(self, state, pos):
         """Subclass: record pos for the given creation stage."""
@@ -614,26 +747,31 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         if getattr(self, "_terminated", False):
             return
         if getattr(self, "_is_editing", False):
-            # Persist edits back to the FreeCAD object before leaving edit mode
-            obj = self._preview_obj
             self._dispose_gizmo(commit=True)
-            if obj and obj.Document:
-                self._persist_edit(obj)
+            if getattr(self, "_node_id", None) is not None:
+                if self._sdf is not None and self._sdf.Document:
+                    self._persist_node_edit()
+            self._leave_edge_edit()
 
             self._is_editing = False
+            self._edit_scale = (1.0, 1.0, 1.0)
+            self._undo_base = None
             self._clear_drag_snapshot()
             self._edit_pivot = None
             self._edit_last_angle = 0.0
             self._preview_obj = None
+            self._sdf = None
+            self._node_id = None
             if self.autorepeat:
                 self.reset_state()
             else:
-                self._finished = True
                 self.terminate()
             return
 
         if self.is_in_progress():
             name = type(self).__name__.replace("Creator", "")
+            if self.is_unplaced():
+                self._place_default()    # OK with no click: the typed Position and sizes
             if self.autorepeat:
                 self._finalize_object(name, terminate=False)
                 self.reset_state()
@@ -676,21 +814,8 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
 
     @staticmethod
     def _box_corners_local(center, half_size):
-        """Return list of 8 FreeCAD.Vector corners in local space.
-        
-        Order: (-,-,-) (+,-,-) (+,+,-) (-,+,-) (-,-,+) (+,-,+) (+,+,+) (-,+,+)
-        """
-        c, h = center, half_size
-        return [
-            FreeCAD.Vector(c.x - h.x, c.y - h.y, c.z - h.z),
-            FreeCAD.Vector(c.x + h.x, c.y - h.y, c.z - h.z),
-            FreeCAD.Vector(c.x + h.x, c.y + h.y, c.z - h.z),
-            FreeCAD.Vector(c.x - h.x, c.y + h.y, c.z - h.z),
-            FreeCAD.Vector(c.x - h.x, c.y - h.y, c.z + h.z),
-            FreeCAD.Vector(c.x + h.x, c.y - h.y, c.z + h.z),
-            FreeCAD.Vector(c.x + h.x, c.y + h.y, c.z + h.z),
-            FreeCAD.Vector(c.x - h.x, c.y + h.y, c.z + h.z),
-        ]
+        """Return list of 8 FreeCAD.Vector corners in local space (see primitive_sizes)."""
+        return box_corners_local(center, half_size)
 
     def _add_transform_handles(self):
         pass  # Gizmo rings/arrows are the transform handles; legacy center/rot dots removed
@@ -727,6 +852,11 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
     #: surface): moving them from the panel would detach the result from its source.
     SUPPORTS_ORIGIN_EDIT = True
 
+    def panel_actions(self):
+        """Extra buttons for the task panel, as (label, tooltip, handler) tuples; none by
+        default. The panel reads this on every refresh."""
+        return []
+
     # ------------------------------------------------------------------
     # The origin contract: Set Origin and the working plane
     # ------------------------------------------------------------------
@@ -746,6 +876,54 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         Empty dict = nothing to show yet (e.g. before the first creation click).
         """
         return {}
+
+    # --- expressions on the panel's size boxes (edit sessions only) ----------------------
+
+    def _expression_target(self):
+        """The edited node's adapter, or None while creating (no node yet)."""
+        if not self._in_node_session():
+            return None
+        from freecad.fields.core.graph.modifier_access import ModifierNodeAdapter
+        return ModifierNodeAdapter(self._sdf, self._node_id)
+
+    def _driven_size_params(self):
+        """`get_parameters()` with each driven size replaced by its resolved value
+        (`ModifierNodeAdapter.resolved`), or None when no size changes."""
+        ad = self._expression_target()
+        if ad is None:
+            return None
+        params = self.get_parameters()
+        new = dict(params)
+        for key in params:
+            if ad.expression(key):
+                try:
+                    new[key] = ad.resolved(key)
+                except KeyError as e:
+                    fld_logger.debug(f"_driven_size_params: {key!r} names nothing in the node: {e}")
+        return new if new != params else None
+
+    def load_driven_sizes(self):
+        """Put the resolved driven sizes into the session's points (the panel calls this
+        once, when its boxes are built)."""
+        new = self._driven_size_params()
+        if new is not None:
+            self._apply_parameters(new)
+
+    def _reload_edit_state(self, doc):
+        """After the undo reload (PrimitiveGizmoMixin) the points are the stored ones: put the
+        driven sizes back to their resolved values and show them in the boxes."""
+        super()._reload_edit_state(doc)
+        if getattr(self, "_terminated", False):
+            return
+        new = self._driven_size_params()
+        if new is not None:
+            self.set_parameters(new)
+        self.refresh_expressions()
+
+    def _after_expression_set(self, key):
+        new = self._driven_size_params()
+        if new is not None:
+            self.set_parameters(new)
 
     def _apply_parameters(self, params):
         """Subclass hook: write params back into the geometry AND, during creation,
@@ -771,16 +949,16 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         # this pick, and grid snap defaults ON. Labelled "Projection Surface"
         # rather than "Snap ..." specifically so it can't read as a master
         # snap-off switch -- that confusion is exactly what shipped before.
-        items = [
-            MenuItem("Projection Surface: None", action=lambda: self._set_edit_snap('off'),
+        projection = MenuItem("Projection", children=[
+            MenuItem("None", action=lambda: self._set_edit_snap('off'),
                      checked=self._edit_snap_mode == 'off'),
-            MenuItem("Projection Surface: Workplane + SDF", action=lambda: self._set_edit_snap('workplane_sdf'),
+            MenuItem("Workplane + SDF", action=lambda: self._set_edit_snap('workplane_sdf'),
                      checked=self._edit_snap_mode == 'workplane_sdf'),
-            MenuItem("Projection Surface: All Geometry", action=lambda: self._set_edit_snap('all'),
+            MenuItem("All Geometry", action=lambda: self._set_edit_snap('all'),
                      checked=self._edit_snap_mode == 'all'),
-            SEPARATOR,
-        ] + self.get_snap_pref_menu()
-        return items
+        ])
+        # 1 + 7 entries: the menu stays at the pie's eight slots.
+        return [projection] + self.get_snap_pref_menu()
 
     def _set_edit_snap(self, mode):
         self._edit_snap_mode = mode
@@ -802,36 +980,38 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
         """Override to clear internal primitive state (points, visuals)."""
         super().reset_state()
         self._drop_stage_typing()
+        self._drop_creation_preview()
         # Return to first creation step (or IDLE if no steps defined)
         self.state = self.CREATION_STEPS[0] if self.CREATION_STEPS else ToolState.IDLE
+        if self.CREATION_STEPS:
+            self._log_stage_hint()
         self._anchor_pt = None
         self._current_point_idx = None
         self._origin_mode = self.DEFAULT_ORIGIN_MODE
+        self._edit_scale = (1.0, 1.0, 1.0)
         # Auto Repeat keeps this instance alive across commits, so hand the
         # user's drawing plane back before the next primitive starts.
         if self._drawing_plane is not None:
             self.working_plane = self._drawing_plane
             self._drawing_plane = None
-        self._create_group = "Additive"
         self._locked_params.clear()
+        self._pending_origin = None
         self.points = []
         self._undraw_creation_handles()
         self._edit_snap_mode = 'off'
         self._drag_return_state = ToolState.IDLE
         self._dispose_gizmo()
-        if self._snap_indicator:
-            self._snap_indicator.undraw()
-            self._snap_indicator = None
-        if getattr(self, "_snap_guide", None):
-            self._snap_guide.undraw()
-            self._snap_guide = None
+        self._leave_edge_edit()
+        self._init_snap_visuals()    # the next creation (Auto Repeat) starts with its feedback
         self.update_ui()
         self.view.redraw()
 
 
     def _do_terminate(self):
+        self._reset_expressions()
         try:
             self._drop_stage_typing()
+            self._drop_creation_preview()
             self._hide_marquee_rect()
             for fld_pt in self.fld_points:
                 try:
@@ -849,6 +1029,10 @@ class PrimitiveCreatorBase(PrimitiveOriginMixin, PrimitiveSelectionMixin,
                 self._dispose_gizmo()
             except Exception as e:
                 fld_logger.debug(f"PrimitiveCreatorBase._do_terminate: Failed to dispose gizmo: {e}")
+            try:
+                self._leave_edge_edit()
+            except Exception as e:
+                fld_logger.debug(f"PrimitiveCreatorBase._do_terminate: Failed to remove the edge overlay: {e}")
             if getattr(self, "_snap_indicator", None):
                 try:
                     self._snap_indicator.undraw()

@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """GL texture cache for heightmaps (images and 2D arrays).
 
-Extracted from FldSceneVoxelRenderer (RS-010). Owns GL texture allocation,
+Extracted from FldSceneVoxelRenderer. Owns GL texture allocation,
 uploading, sampler binding planning, and reachability garbage collection.
 """
 import ctypes
-import hashlib
 import numpy as np
 from freecad.fields.core import fld_logger
+from freecad.fields.core.gl.gl_texture2d import heightmap_key, upload_r32f
 from freecad.fields.core.sdf.sdf_field import SdfField
 from freecad.fields.core.sdf.sdf.heightmap import load_heightmap_grid
 
@@ -47,6 +47,7 @@ class HeightmapTextureCache:
         self._pending_arrays = {}         # key -> grid32 array
         self._bindings_to_make = []       # [(sampler_name, key), ...]
         self._active_bindings = []        # [(sampler_name, tex_id), ...]
+        self._swept = None                # (fields, bindings, texture keys) `gc` last looked at
 
     @property
     def textures(self):
@@ -84,8 +85,7 @@ class HeightmapTextureCache:
             for sname, arr in qd["ctx"].sampler2d_data_map.items():
                 if arr is not None:
                     grid32 = np.ascontiguousarray(arr, dtype=np.float32)
-                    digest = hashlib.sha1(grid32.tobytes()).hexdigest()[:16]
-                    key = f"hmap_{grid32.shape[0]}x{grid32.shape[1]}_{digest}"
+                    key = heightmap_key(grid32)
                     if key not in self._textures and key not in self._pending_arrays:
                         self._pending_arrays[key] = grid32
                     hmap_bindings.append((sname, key))
@@ -104,10 +104,7 @@ class HeightmapTextureCache:
         from freecad.fields.core.gl.gl_texture3d import _loader
 
         GL_TEXTURE_2D         = 0x0DE1
-        GL_RED                = 0x1903
-        GL_R32F               = 0x822E
-        GL_FLOAT              = 0x1406
-        GL_LINEAR             = 0x2601
+        GL_LINEAR            = 0x2601
         GL_CLAMP_TO_EDGE      = 0x812F
         GL_TEXTURE_MIN_FILTER = 0x2801
         GL_TEXTURE_MAG_FILTER = 0x2800
@@ -120,9 +117,6 @@ class HeightmapTextureCache:
             [ctypes.c_int, ctypes.POINTER(ctypes.c_uint)], None)
         glBindTexture    = _loader.get("glBindTexture",
             [ctypes.c_uint, ctypes.c_uint], None)
-        glTexImage2D     = _loader.get("glTexImage2D",
-            [ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-             ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p], None)
         glTexParameteri  = _loader.get("glTexParameteri",
             [ctypes.c_uint, ctypes.c_uint, ctypes.c_int], None)
 
@@ -134,15 +128,14 @@ class HeightmapTextureCache:
                     glDeleteTextures(1, arr)
             if grid_z is None:
                 return
-            h, w = grid_z.shape
             data = np.ascontiguousarray(grid_z, dtype=np.float32)
-            data_ptr = data.ctypes.data_as(ctypes.c_void_p)
 
             tex = ctypes.c_uint(0)
             glGenTextures(1, ctypes.byref(tex))
             tex_id = tex.value
             glBindTexture(GL_TEXTURE_2D, tex_id)
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, w, h, 0, GL_RED, GL_FLOAT, data_ptr)
+            if not upload_r32f(_loader, tex_id, data, key):
+                return
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
@@ -173,9 +166,19 @@ class HeightmapTextureCache:
         self._pending_arrays = {}
 
     def gc(self, registered_fields):
-        """Delete GL textures for heightmaps no longer referenced by any registered field or binding."""
+        """Delete GL textures for heightmaps no longer referenced by any registered field or binding.
+        Called every frame: the fields are only walked when they, the bindings or the textures are
+        others than last time."""
+        if not self._textures:
+            return
+        fields = [field for field, _ in registered_fields]
+        seen = (fields, list(self._bindings_to_make), set(self._textures))
+        last, self._swept = self._swept, seen
+        if (last is not None and last[1:] == seen[1:] and len(last[0]) == len(fields)
+                and all(a is b for a, b in zip(fields, last[0]))):
+            return
         needed_paths = set()
-        for field, _ in registered_fields:
+        for field in fields:
             needed_paths.update(get_all_heightmap_paths(field))
         needed_paths.update(
             path for _, path in self._bindings_to_make if path)
@@ -201,6 +204,7 @@ class HeightmapTextureCache:
             [ctypes.c_int, ctypes.POINTER(ctypes.c_uint)], None)
         if glDeleteTextures:
             _failed = 0
+            _last_err = None
             for tex_id in self._textures.values():
                 try:
                     arr = (ctypes.c_uint * 1)(tex_id)

@@ -11,6 +11,7 @@ import numpy as np
 from freecad.fields.core.sdf.sdf_field import SdfField
 from freecad.fields.core.sdf.sdf_constants import CELL_OFFSETS as _CELL_OFFSETS
 from freecad.fields.core.mesh.mesh_base import FldMesher
+from freecad.fields.core.mesh.hermite_data import HermiteData
 from freecad.fields.core.mesh.mesh_shared import (
     _zero_crossing_t, _pack_cell_keys, _lookup_cell_keys, _DUAL_EDGE_SPECS, _assemble_dual_quads,
 )
@@ -31,8 +32,14 @@ class DualContouringMesher(FldMesher):
     4. Accumulate QEF (AtA, Atb) for the 4 cells sharing each edge
     5. Batch solve QEFs using SVD
     6. Assemble quads from dual vertices
+
+    `mesh(..., on_hermite=callback)` hands the call's `HermiteData` to `callback`, once,
+    before post-processing. It is not called when the octree has no leaves (`mesh()`
+    returns first). The mesher keeps no reference to the record.
     """
     def _extract_mesh_geometry(self, octree, field: SdfField, cell_size: float, **kwargs) -> tuple:
+        on_hermite = kwargs.get("on_hermite")
+        hermite_parts = []
         mesh_timer.start("dc_qef_collect")
         # Vectorized over all leaf cells at once (no Python loop per cell/edge).
         coords  = octree._leaves_coords    # (N, 3)
@@ -44,6 +51,8 @@ class DualContouringMesher(FldMesher):
         active_coords = coords[active_mask]
         M = len(active_coords)
         if M == 0:
+            if on_hermite is not None:
+                on_hermite(HermiteData.from_parts([]))
             return np.zeros((0, 3), dtype=np.float32), np.zeros(0, dtype=np.int32)
 
         active_origin = cell_origins[active_mask]
@@ -61,7 +70,7 @@ class DualContouringMesher(FldMesher):
         # For every edge with a sign change, compute the crossing point + normal and
         # scatter-accumulate the QEF contribution into the (up to 4) cells sharing it.
         edge_specs = _DUAL_EDGE_SPECS
-        for c1, c2, deltas in edge_specs:
+        for axis, (c1, c2, deltas) in enumerate(edge_specs):  # axis: 0 X, 1 Y, 2 Z
             sc = (corners[:, c1] < 0) != (corners[:, c2] < 0)  # (N,)
             if not np.any(sc):
                 continue
@@ -78,6 +87,10 @@ class DualContouringMesher(FldMesher):
             sel_coords, p, grads, norm = sel_coords[valid], p[valid], grads[valid], norm[valid]
 
             n = grads / norm[:, None]
+            if on_hermite is not None:
+                keys = np.empty((len(p), 4), dtype=np.int64)
+                keys[:, :3], keys[:, 3] = sel_coords, axis
+                hermite_parts.append((keys, p, n))
             ata_c = n[:, :, None] * n[:, None, :]            # (Q, 3, 3)
             atb_c = n * np.sum(n * p, axis=1, keepdims=True)  # (Q, 3)
 
@@ -94,27 +107,30 @@ class DualContouringMesher(FldMesher):
                 np.add.at(count, idxs, 1)
 
         mesh_timer.stop("dc_qef_collect")
-
+        if on_hermite is not None:
+            on_hermite(HermiteData.from_parts(hermite_parts))
         mesh_timer.start("dc_qef_solve")
         cell_verts = np.zeros((M, 3), dtype=np.float64)
         has_count = count > 0
         U, S, Vh = np.linalg.svd(ata)
         max_s = np.max(S, axis=1)
         threshold = 0.1 * max_s
+        mean_crossing = mass_point / np.maximum(count, 1)[:, None]
 
         s_inv = np.where(S > threshold[:, None], 1.0 / np.where(S > 0, S, 1.0), 0.0)  # (M, 3)
         V = np.transpose(Vh, (0, 2, 1))
         pinv = np.einsum('mij,mj,mkj->mik', V, s_inv, U)
-        v = np.einsum('mik,mk->mi', pinv, atb)
+        # Solve for the offset from the mean crossing: whatever the cut drops then stays at
+        # that point, inside the cell, instead of being pulled toward the world origin.
+        atb_local = atb - np.einsum('mij,mj->mi', ata, mean_crossing)
+        v = mean_crossing + np.einsum('mik,mk->mi', pinv, atb_local)
 
         eps = 1e-4
         out_of_bounds = np.any(
             (v < active_origin - eps) | (v > active_origin + cell_size + eps), axis=1
         )
         bad = out_of_bounds | (threshold < 1e-6)
-        safe_count = np.maximum(count, 1)[:, None]
-        fallback = mass_point / safe_count
-        final = np.where(bad[:, None], fallback, v)
+        final = np.where(bad[:, None], mean_crossing, v)
         cell_verts[has_count] = final[has_count]
         self._debug = (active_coords.copy(), cell_verts.copy())
         mesh_timer.stop("dc_qef_solve")

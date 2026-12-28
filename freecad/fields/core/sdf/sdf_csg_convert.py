@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """B-Rep and CSG to SDF converter, public entry points.
 
-Split out of sdf_brep_converter.py (CR-060) -- this is the orchestration half of the
+Split out of sdf_brep_converter.py -- this is the orchestration half of the
 former "B-Rep and CSG to SDF converter": `shape_to_cage_field` (any TopoDS_Shape/solid
 -> SdfField, trying the exact-primitive fast path before falling back to full patch
 decomposition) and `convert_csg_to_sdf` (recursive FreeCAD CSG-tree/PartDesign-feature
@@ -14,6 +14,7 @@ arcs and splines, revolutions, edge fillets and roundovers, quadrics, patterns,
 boolean trees, and imported solids) into Fields SdfField trees.
 """
 import math
+import weakref
 import FreeCAD
 
 from freecad.fields.core import fld_logger
@@ -103,7 +104,45 @@ def _new_planar_faces(shape, base_shape):
     return new_faces
 
 
+SOURCE_OBJECT_ATTR = "_fld_source_object"
+
+# Live fields of Fields objects, as the converter returned them. A passthrough branch (Body,
+# Mirrored, one-child MultiFuse) can hand such a field to its parent's wrapper; the parent must
+# not tag it.
+_FIELDS_OBJECT_RESULTS = weakref.WeakSet()
+
+
+def _is_fields_object(obj):
+    """True when `obj` is a Fields object (its proxy owns a live SdfField)."""
+    proxy = getattr(obj, "Proxy", None)
+    return proxy is not None and (hasattr(proxy, "get_sdf_field") or hasattr(proxy, "SdfField"))
+
+
 def convert_csg_to_sdf(obj, max_depth=50, weld_tol=_DEFAULT_WELD_TOL, sign_mode="winding"):
+    """Recursively convert any FreeCAD CSG tree, PartDesign feature, or B-Rep object into an SdfField.
+
+    The result is tagged with the Name of `obj` in SOURCE_OBJECT_ATTR, unless `obj` is a Fields
+    object (its field is another object's live field) or the result already carries a tag, or the
+    result is a Fields object's live field handed back by a passthrough branch.
+    """
+    result = _convert_csg_to_sdf_impl(obj, max_depth=max_depth, weld_tol=weld_tol, sign_mode=sign_mode)
+    if result is None:
+        return result
+    if _is_fields_object(obj):
+        try:
+            _FIELDS_OBJECT_RESULTS.add(result)
+        except TypeError as exc:
+            fld_logger.debug(f"[sdf_csg_convert] {type(result).__name__} can't be weak-referenced, "
+                             f"so a parent may tag it: {exc}")
+        return result
+    name = getattr(obj, "Name", None)
+    if (name is not None and result not in _FIELDS_OBJECT_RESULTS
+            and not hasattr(result, SOURCE_OBJECT_ATTR)):
+        setattr(result, SOURCE_OBJECT_ATTR, name)
+    return result
+
+
+def _convert_csg_to_sdf_impl(obj, max_depth=50, weld_tol=_DEFAULT_WELD_TOL, sign_mode="winding"):
     """Recursively convert any FreeCAD CSG tree, PartDesign feature, or B-Rep object into an SdfField."""
     if obj is None or max_depth <= 0:
         return None

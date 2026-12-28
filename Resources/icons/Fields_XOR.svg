@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="xorGrad" x1="10" y1="12" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="0.55" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Two Overlapping Circles Filled via evenodd (Transparent Central Lens Cutout) -->
+  <path d="M 8,36 A 16,16 0 1 0 40,36 A 16,16 0 1 0 8,36 Z M 24,26 A 16,16 0 1 0 56,26 A 16,16 0 1 0 24,26 Z" style="fill:url(#xorGrad);fill-rule:evenodd;stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+
+  <!-- 2px Inner Highlights Inside Each Solid Blue Crescent -->
+  <path d="M 36,43.5 A 14,14 0 1 1 22.5,22 A 18,18 0 0 0 36,43.5 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 28,18.5 A 14,14 0 1 1 41.5,40 A 18,18 0 0 0 28,18.5 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round"/>
+</svg>

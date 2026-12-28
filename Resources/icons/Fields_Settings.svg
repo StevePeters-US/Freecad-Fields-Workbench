@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="gearGrad" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="0.55" style="stop-color:#d3d7cf"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+    <linearGradient id="hubOrange" x1="22" y1="22" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </linearGradient>
+  </defs>
+  <!-- 8-Tooth Mechanical Gear with Even-Odd Centre Bore (r=8) -->
+  <path d="M 26.5,13.5 L 27.5,7.5 L 36.5,7.5 L 37.5,13.5 A 19,19 0 0,1 41.5,15.5 L 46.5,11.5 L 52.5,17.5 L 48.5,22.5 A 19,19 0 0,1 50.5,26.5 L 56.5,27.5 L 56.5,36.5 L 50.5,37.5 A 19,19 0 0,1 48.5,41.5 L 52.5,46.5 L 46.5,52.5 L 41.5,48.5 A 19,19 0 0,1 37.5,50.5 L 36.5,56.5 L 27.5,56.5 L 26.5,50.5 A 19,19 0 0,1 22.5,48.5 L 17.5,52.5 L 11.5,46.5 L 15.5,41.5 A 19,19 0 0,1 13.5,37.5 L 7.5,36.5 L 7.5,27.5 L 13.5,26.5 A 19,19 0 0,1 15.5,22.5 L 11.5,17.5 L 17.5,11.5 L 22.5,15.5 A 19,19 0 0,1 26.5,13.5 Z M 40,32 A 8,8 0 1,0 24,32 A 8,8 0 1,0 40,32 Z" style="fill:url(#gearGrad);fill-rule:evenodd;stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight Ring (r=16) -->
+  <circle cx="32" cy="32" r="16" style="fill:none;stroke:#eeeeec;stroke-width:2"/>
+  <!-- Orange Signature Accent Ring Around Hub (r=10..13) -->
+  <path d="M 45,32 A 13,13 0 1,1 19,32 A 13,13 0 1,1 45,32 Z M 42,32 A 10,10 0 1,0 22,32 A 10,10 0 1,0 42,32 Z" style="fill:url(#hubOrange);fill-rule:evenodd;stroke:#321900;stroke-width:2"/>
+</svg>

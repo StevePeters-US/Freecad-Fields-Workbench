@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
-"""The lattice editor's universal gizmo: `LatticeGizmoTarget` and `LatticeGizmoMixin` (INP-181)."""
+"""The lattice editor's universal gizmo: `LatticeGizmoTarget` and `LatticeGizmoMixin`."""
 import FreeCAD
 import numpy as np
 
+from freecad.fields.core.graph.geometry_values import TransformValue, compose_transform
 from freecad.fields.core.input.gizmo.transform import array_map
 from freecad.fields.core.render.field_appearance import DEFAULT_ADDITIVE_COLOR
 from freecad.fields.tools.selection_gizmo import SelectionGizmoMixin, SelectionGizmoTarget
@@ -20,8 +21,10 @@ class LatticeGizmoTarget(SelectionGizmoTarget):
         return self.tool._lattice_field() is not None
 
     def rotation(self):
-        pl = getattr(self.tool._lattice_field(), "placement", None)
-        return FreeCAD.Rotation(pl.Rotation) if pl is not None else FreeCAD.Rotation()
+        f = self.tool._lattice_field()
+        if f is None:
+            return FreeCAD.Rotation()
+        return FreeCAD.Rotation(self.tool._grid_frame(f).rigid_placement().Rotation)
 
     def geometry(self):
         f = self.tool._lattice_field()
@@ -34,9 +37,10 @@ class LatticeGizmoTarget(SelectionGizmoTarget):
             return
         old = snap["displacements"]
         moved = list(snap["selection"]) or list(range(len(old)))
-        world = t._world_points(f, old)
+        frame = t._grid_frame(f)
+        world = t._world_points(f, old, frame)
         world[moved] = array_map(delta)(world[moved])
-        proposed = t._local_points(f, world) - np.asarray(f.grid_local, dtype=np.float64)
+        proposed = t._local_points(f, world, frame) - np.asarray(f.grid_local, dtype=np.float64)
         dtype = np.asarray(f.displacements).dtype
         t._write_displacements(f, f.clamp_displacements(proposed.astype(dtype), old.astype(dtype)))
 
@@ -65,23 +69,26 @@ class LatticeGizmoMixin(SelectionGizmoMixin):
         proxy = getattr(obj, "Proxy", None) if obj is not None else None
         return proxy.get_sdf_field(obj) if proxy is not None else None
 
-    @staticmethod
-    def _world_points(field, displacements):
-        """(N, 3) world positions of `grid_local + displacements`."""
-        local = np.asarray(field.grid_local, dtype=np.float64) + np.asarray(displacements, dtype=np.float64)
+    def _grid_frame(self, field):
+        """The world TransformValue of the lattice's grid: the node's param frame
+        (`param_transform()`) times the lattice's own `placement` (`field.placement`), the frame
+        alone when the lattice has none. The same frame `LatticePlacement` reads."""
+        frame = self._target_obj.param_transform()
         pl = field.placement
         if pl is None:
-            return local
-        return np.array([tuple(pl.multVec(FreeCAD.Vector(*p))) for p in local], dtype=np.float64)
+            return frame
+        return TransformValue(compose_transform(pl, 1.0, frame))
 
     @staticmethod
-    def _local_points(field, world):
-        """(N, 3) lattice-local positions of `world`."""
-        pl = field.placement
-        if pl is None:
-            return np.array(world, dtype=np.float64)
-        inv = pl.inverse()
-        return np.array([tuple(inv.multVec(FreeCAD.Vector(*p))) for p in world], dtype=np.float64)
+    def _world_points(field, displacements, frame):
+        """(N, 3) world positions of `grid_local + displacements` in `frame` (`_grid_frame`)."""
+        local = np.asarray(field.grid_local, dtype=np.float64) + np.asarray(displacements, dtype=np.float64)
+        return np.array([tuple(frame.world_point(p)) for p in local], dtype=np.float64)
+
+    @staticmethod
+    def _local_points(field, world, frame):
+        """(N, 3) lattice-local positions of `world` in `frame` (`_grid_frame`)."""
+        return np.array([tuple(frame.local_point(p)) for p in world], dtype=np.float64)
 
     def _write_displacements(self, field, disps):
         """The old drag's write (`lattice_tool.py:301-312`): field, points, spheres, edges,

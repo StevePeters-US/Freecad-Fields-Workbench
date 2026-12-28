@@ -1,0 +1,273 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/gingerbread_body",
+  "name": "Gingerbread Man Body",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Body"
+  ],
+  "description": "Reusable gingerbread cookie body silhouette assembled from head circle, rounded torso, angled mirrored arms, and spread mirrored legs."
+ },
+ "nodes": [
+  {
+   "id": "in_head_ratio",
+   "type": "graph_input_number",
+   "params": {"name": "head_ratio", "label": "Head Size", "default": 0.22, "min": 0.15, "max": 0.3, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting head_ratio."
+  },
+  {
+   "id": "in_arm_span",
+   "type": "graph_input_number",
+   "params": {"name": "arm_span", "label": "Arm Span", "default": 0.78, "min": 0.5, "max": 1.05, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting arm_span."
+  },
+  {
+   "id": "in_arm_angle",
+   "type": "graph_input_number",
+   "params": {"name": "arm_angle", "label": "Arm Angle (deg)", "default": 12.0, "min": -25.0, "max": 45.0, "step": 2.0, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting arm_angle."
+  },
+  {
+   "id": "in_leg_spread",
+   "type": "graph_input_number",
+   "params": {"name": "leg_spread", "label": "Leg Spread", "default": 0.26, "min": 0.12, "max": 0.42, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Exposed setting leg_spread."
+  },
+  {
+   "id": "in_chubbiness",
+   "type": "graph_input_number",
+   "params": {"name": "chubbiness", "label": "Chubbiness", "default": 1.0, "min": 0.75, "max": 1.35, "step": 0.05, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 480.0],
+   "comment": "Exposed setting chubbiness."
+  },
+  {
+   "id": "head_cy",
+   "type": "math_2d",
+   "params": {"operation": "sub", "a": 0.5},
+   "visible": true,
+   "pos": [-340.0, 0.0],
+   "comment": "Head center Y (0.5 - head_ratio) so head top is at +0.5."
+  },
+  {
+   "id": "head_d",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 2.0},
+   "visible": true,
+   "pos": [-340.0, -80.0],
+   "comment": "Head diameter (2 * head_ratio)."
+  },
+  {
+   "id": "head",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "center_y": 0.28, "width": 0.44, "height": 0.44, "corner_radius": 0.22, "arc_steps": 8, "filled": false},
+   "visible": true,
+   "pos": [-80.0, 0.0],
+   "comment": "Circular cookie head."
+  },
+  {
+   "id": "torso_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.28},
+   "visible": true,
+   "pos": [-340.0, 440.0],
+   "comment": "Torso width (0.28 * chubbiness)."
+  },
+  {
+   "id": "torso_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.08},
+   "visible": true,
+   "pos": [-340.0, 540.0],
+   "comment": "Torso corner radius (0.08 * chubbiness)."
+  },
+  {
+   "id": "torso",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "center_y": -0.02, "height": 0.42, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [-80.0, 460.0],
+   "comment": "Rounded rectangular cookie torso."
+  },
+  {
+   "id": "arm_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-340.0, 120.0],
+   "comment": "Right arm length (0.5 * arm_span)."
+  },
+  {
+   "id": "arm_cx",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.24},
+   "visible": true,
+   "pos": [-340.0, 200.0],
+   "comment": "Right arm center X (0.24 * arm_span)."
+  },
+  {
+   "id": "arm_h",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.16},
+   "visible": true,
+   "pos": [-340.0, 640.0],
+   "comment": "Arm thickness (0.16 * chubbiness)."
+  },
+  {
+   "id": "arm_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.075},
+   "visible": true,
+   "pos": [-340.0, 740.0],
+   "comment": "Arm rounded tip radius (0.075 * chubbiness)."
+  },
+  {
+   "id": "arm_raw",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_y": 0.08, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [-80.0, 180.0],
+   "comment": "Horizontal right arm capsule before rotation."
+  },
+  {
+   "id": "arm_rot",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "ty": 0.0, "scale_x": 1.0, "scale_y": 1.0, "pivot_x": 0.0, "pivot_y": 0.08},
+   "visible": true,
+   "pos": [180.0, 180.0],
+   "comment": "Rotates right arm by arm_angle around shoulder pivot."
+  },
+  {
+   "id": "arms",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [420.0, 180.0],
+   "comment": "Mirrors right arm across X=0."
+  },
+  {
+   "id": "leg_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.17},
+   "visible": true,
+   "pos": [-340.0, 840.0],
+   "comment": "Leg width (0.17 * chubbiness)."
+  },
+  {
+   "id": "leg_cx",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.65},
+   "visible": true,
+   "pos": [-340.0, 340.0],
+   "comment": "Right leg center X (0.65 * leg_spread)."
+  },
+  {
+   "id": "leg_raw",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_y": -0.32, "height": 0.36, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [-80.0, 340.0],
+   "comment": "Right leg capsule."
+  },
+  {
+   "id": "leg_rot",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "ty": 0.0, "angle_deg": 14.0, "scale_x": 1.0, "scale_y": 1.0, "pivot_x": 0.0, "pivot_y": -0.14},
+   "visible": true,
+   "pos": [180.0, 340.0],
+   "comment": "Angles right leg slightly outward."
+  },
+  {
+   "id": "legs",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [420.0, 340.0],
+   "comment": "Mirrors right leg across X=0."
+  },
+  {
+   "id": "u_head_torso",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [420.0, 20.0],
+   "comment": "Unions head and torso."
+  },
+  {
+   "id": "u_upper",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [680.0, 100.0],
+   "comment": "Unions head+torso with both arms."
+  },
+  {
+   "id": "u_body",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [920.0, 200.0],
+   "comment": "Unions upper body with both legs into final silhouette."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Body"]},
+   "visible": true,
+   "pos": [1160.0, 200.0],
+   "comment": "Emits the unified gingerbread cookie silhouette."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "head_cy", "to_socket": "b"},
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "head_d", "to_socket": "a"},
+  {"from_node": "head_d", "from_socket": "Value", "to_node": "head", "to_socket": "width"},
+  {"from_node": "head_d", "from_socket": "Value", "to_node": "head", "to_socket": "height"},
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "head", "to_socket": "corner_radius"},
+  {"from_node": "head_cy", "from_socket": "Value", "to_node": "head", "to_socket": "center_y"},
+
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "torso_w", "to_socket": "a"},
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "torso_r", "to_socket": "a"},
+  {"from_node": "torso_w", "from_socket": "Value", "to_node": "torso", "to_socket": "width"},
+  {"from_node": "torso_r", "from_socket": "Value", "to_node": "torso", "to_socket": "corner_radius"},
+
+  {"from_node": "in_arm_span", "from_socket": "Value", "to_node": "arm_w", "to_socket": "a"},
+  {"from_node": "in_arm_span", "from_socket": "Value", "to_node": "arm_cx", "to_socket": "a"},
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "arm_h", "to_socket": "a"},
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "arm_r", "to_socket": "a"},
+  {"from_node": "arm_w", "from_socket": "Value", "to_node": "arm_raw", "to_socket": "width"},
+  {"from_node": "arm_h", "from_socket": "Value", "to_node": "arm_raw", "to_socket": "height"},
+  {"from_node": "arm_cx", "from_socket": "Value", "to_node": "arm_raw", "to_socket": "center_x"},
+  {"from_node": "arm_r", "from_socket": "Value", "to_node": "arm_raw", "to_socket": "corner_radius"},
+  {"from_node": "arm_raw", "from_socket": "Shape", "to_node": "arm_rot", "to_socket": "Shape"},
+  {"from_node": "in_arm_angle", "from_socket": "Value", "to_node": "arm_rot", "to_socket": "angle_deg"},
+  {"from_node": "arm_rot", "from_socket": "Shape", "to_node": "arms", "to_socket": "Shape"},
+
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "leg_w", "to_socket": "a"},
+  {"from_node": "in_leg_spread", "from_socket": "Value", "to_node": "leg_cx", "to_socket": "a"},
+  {"from_node": "leg_w", "from_socket": "Value", "to_node": "leg_raw", "to_socket": "width"},
+  {"from_node": "leg_cx", "from_socket": "Value", "to_node": "leg_raw", "to_socket": "center_x"},
+  {"from_node": "arm_r", "from_socket": "Value", "to_node": "leg_raw", "to_socket": "corner_radius"},
+  {"from_node": "leg_raw", "from_socket": "Shape", "to_node": "leg_rot", "to_socket": "Shape"},
+  {"from_node": "leg_rot", "from_socket": "Shape", "to_node": "legs", "to_socket": "Shape"},
+
+  {"from_node": "head", "from_socket": "Shape", "to_node": "u_head_torso", "to_socket": "A"},
+  {"from_node": "torso", "from_socket": "Shape", "to_node": "u_head_torso", "to_socket": "B"},
+  {"from_node": "u_head_torso", "from_socket": "Shape", "to_node": "u_upper", "to_socket": "A"},
+  {"from_node": "arms", "from_socket": "Shape", "to_node": "u_upper", "to_socket": "B"},
+  {"from_node": "u_upper", "from_socket": "Shape", "to_node": "u_body", "to_socket": "A"},
+  {"from_node": "legs", "from_socket": "Shape", "to_node": "u_body", "to_socket": "B"},
+  {"from_node": "u_body", "from_socket": "Shape", "to_node": "out", "to_socket": "Body"}
+ ]
+}

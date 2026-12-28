@@ -10,7 +10,7 @@ class CommandFldWorkPlane:
     def GetResources(self):
         return {
             'Pixmap': 'Fields_WorkPlane',
-            'MenuText': 'Set Work Plane',
+            'MenuText': QT_TRANSLATE_NOOP("Fields", 'Set Work Plane'),
             'ToolTip': rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Places a permanent work plane object.")),
             'Accel': 'W'
         }

@@ -54,7 +54,7 @@ if _gl is None:
     )
 
 # --- GL constants not shared with another gl_*.py module; see gl_constants.py
-# for the rest (CR-039) ---
+# for the rest ---
 GL_LINEAR_MIPMAP_NEAREST = 0x2701
 GL_TEXTURE_MAX_LEVEL = 0x813D
 GL_UNPACK_ALIGNMENT = 0x0CF5
@@ -107,6 +107,9 @@ class GLFunctionLoader:
 
 # Global loader instance
 _loader = GLFunctionLoader(_gl)
+
+
+_TEXEL_BYTES = {'r16f': 2, 'r32f': 4, 'rgba32f': 16}      # any other format is rgba8
 
 
 class GLTexture3D:
@@ -164,7 +167,14 @@ class GLTexture3D:
         self._needs_partial = False
 
     def upload(self, width, height, depth, rgba_bytes):
-        """Queue a texture upload. The actual GL call happens in the render callback."""
+        """Queue a texture upload. The actual GL call happens in the render callback.
+
+        ValueError when the data isn't exactly the size of the texture: OpenGL would read past
+        its end."""
+        buf = memoryview(rgba_bytes).cast("B")
+        want = width * height * depth * _TEXEL_BYTES.get(self._fmt, 4)
+        if len(buf) != want:
+            raise ValueError(f"{width}x{height}x{depth} {self._fmt} needs {want} bytes, got {len(buf)}")
         self._width = width
         self._height = height
         self._depth = depth
@@ -172,7 +182,6 @@ class GLTexture3D:
         # handles bytes/bytearray and buffer-protocol objects (e.g. numpy
         # arrays) alike, sized in actual bytes rather than len() (which for a
         # multi-dim array would be just the first-axis count).
-        buf = memoryview(rgba_bytes).cast("B")
         self._data = (ctypes.c_ubyte * len(buf)).from_buffer_copy(buf)
         self._needs_upload = True
         self._needs_allocate = False

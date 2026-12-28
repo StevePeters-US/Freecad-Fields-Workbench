@@ -11,16 +11,23 @@ because `extrusion_creator.py` and `path_extrude_creator.py` override it and cal
 `_finalize_object`. `_on_committed` is `FldBase`'s hook, which creators override;
 the commit code calls it through `self.`. The mixin must precede `FldSdfToolBase`
 in the bases tuple, because `restore_original` exists on `FldBase` too.
+
+The primitive creators commit a node of the SDF part
+(`_commit_node`).
 """
 
+import FreeCAD
 import FreeCADGui
 from PySide import QtCore
 from freecad.fields.core import fld_logger
+from freecad.fields.core.graph.primitive_access import (
+    add_primitive_to_part, node_origin_mode, node_primitive, write_node_edge_blends,
+    write_node_primitive)
 from freecad.fields.core.render.fld_scene_voxel_renderer import FldSceneVoxelRenderer
-from freecad.fields.core.objects.fld_object import create_fld_object
 from freecad.fields.core.objects.fld_object import apply_shaded_display_mode
 from freecad.fields.core.mesh.fld_mesher import mesh_timer
-from freecad.fields.tools.fld_base import ToolState
+from freecad.fields.core.sdf.primitive_sizes import default_sizes
+from freecad.fields.tools.fld_base import ToolState, is_alive, undo_base_of
 
 # Cell size for the preview timer label in `_do_commit`, in mm.
 _PREVIEW_CELL_SIZE = 20.0
@@ -29,75 +36,224 @@ _PREVIEW_CELL_SIZE = 20.0
 class PrimitiveCommitMixin:
     """The commit half of PrimitiveCreatorBase: finalize, commit-and-edit, persist an edit, restore."""
 
+    # ------------------------------------------------------------------
+    # OK before any viewport click
+    # ------------------------------------------------------------------
+
+    # `_pending_origin` (the Position typed before the first click, world, or None) and
+    # `_default_len` (the default length, fixed on first use so the panel and the part agree)
+    # are set in `PrimitiveCreatorBase.__init__`: a mixin carries no state.
+
+    def is_unplaced(self):
+        """True while a creation that starts with a placement click has had no click."""
+        steps = self.CREATION_STEPS
+        return (not getattr(self, "_is_editing", False) and bool(steps)
+                and steps[0] == ToolState.PLACE_ANCHOR and self.state == steps[0])
+
+    def default_parameters(self):
+        """The panel sizes of an unplaced creation: `default_sizes` of this primitive."""
+        if self._default_len is None:
+            self._default_len = self._compute_default_size()
+        return default_sizes(self.get_sdf_type(), self._default_len)
+
+    def unplaced_parameters(self):
+        """What the panel shows before the first click: the defaults, overridden by typed
+        sizes. {} once placed, or for a primitive with no default sizes."""
+        if not self.is_unplaced():
+            return {}
+        params = self.default_parameters()
+        params.update({k: v for k, v in self._locked_params.items() if k in params})
+        return params
+
+    def _default_stage_point(self, state, origin, sizes):
+        """The point accepted for creation stage `state` when nothing was dragged."""
+        u, v, n = self._plane_axes()
+        if state == ToolState.DRAG_XY:
+            if "Length" in sizes:
+                return origin + u * sizes["Length"] + v * sizes["Width"]
+            return origin + u * sizes.get("Radius", sizes.get("Major Radius", 1.0))
+        if state == ToolState.DRAG_Z:
+            base = getattr(self, "_height_drag_base", None) or self._anchor_pt
+            return base + n * sizes.get("Height", 1.0)
+        # The torus' third click: the tube's outer edge.
+        return origin + u * (sizes.get("Major Radius", 1.0) + sizes.get("Tube Radius", 1.0))
+
+    def _place_default(self):
+        """Run the creation stages with no drag: first point at the typed Position (the
+        drawing plane's origin if none), then the default sizes, then the typed sizes."""
+        wp = getattr(self, "working_plane", None)
+        origin = (FreeCAD.Vector(self._pending_origin) if self._pending_origin is not None
+                  else FreeCAD.Vector(wp.Base) if wp is not None else FreeCAD.Vector())
+        sizes = self.unplaced_parameters()
+        steps = self.CREATION_STEPS
+        for i, state in enumerate(steps):
+            pos = origin if i == 0 else self._default_stage_point(state, origin, sizes)
+            self._on_stage_accept(state, pos)
+            if i + 1 < len(steps):
+                self.state = steps[i + 1]
+        self._locked_params.update(sizes)
+        self._apply_param_locks()
+
+    def _undo_session_steps(self):
+        """Cancel: undo the steps this session's drags added, back to the count
+        recorded, so neither the document nor its undo list keeps them.
+        A step the user already undid isn't undone twice, and nothing older is touched.
+        """
+        self._undo_to_base(self._edit_doc())
+
     def restore_original(self):
-        obj = self._preview_obj
-        if not obj or not getattr(self, "_is_editing", False) or not hasattr(self, "_original_props"):
+        self._restore_node()
+
+    def _restore_node(self):
+        """Cancel on an edited node: write the snapshot back (compare-first, so after
+        `_undo_session_steps` it usually writes nothing), rebuild the SDF's branches from
+        FieldGraphJson, which drops the live preview, then recompute. A node the undo
+        removed (Cancel after creation) is not written."""
+        sdf = getattr(self, "_sdf", None)
+        if (sdf is None or not sdf.Document or not getattr(self, "_is_editing", False)
+                or not hasattr(self, "_original_props")):
             return
         props = self._original_props
         try:
-            orig_field = props.get("SdfField")
-            if orig_field is not None and hasattr(obj, "Proxy"):
-                obj.Proxy.SdfField = orig_field
-                label = f"{obj.Document.Name}.{obj.Name}"
-                FldSceneVoxelRenderer.get_instance().update_field(label, orig_field)
-            if "Points" in props and hasattr(obj, "Points"):
-                obj.Points = list(props["Points"])
-            if "Placement" in props:
-                obj.Placement = props["Placement"]
-            if props.get("OriginMode") is not None and hasattr(obj, "OriginMode"):
-                obj.OriginMode = props["OriginMode"]
-            obj.touch()
+            self._write_node_snapshot(props)
+            sdf.Proxy.drop_preview(sdf)
         except Exception as e:
-            fld_logger.debug(f"PrimitiveCreatorBase.restore_original: {e}")
+            fld_logger.debug(f"PrimitiveCreatorBase._restore_node: {e}")
         view = self.view
-        def _deferred_recompute(o=obj, v=view):
+        def _deferred_recompute(o=sdf, v=view):
+            if not is_alive(o):
+                fld_logger.debug("PrimitiveCreatorBase._restore_node: the object has gone")
+                return
             try:
                 if o.Document:
                     o.Document.recompute()
             except Exception as e:
-                fld_logger.debug(f"PrimitiveCreatorBase.restore_original: {e}")
+                fld_logger.debug(f"PrimitiveCreatorBase._restore_node: {e}")
             if v:
                 v.redraw()
         QtCore.QTimer.singleShot(0, _deferred_recompute)
 
-    def _persist_edit(self, obj):
-        """Write an edit session's field, points, origin mode and placement back to `obj`.
+    def _write_node_snapshot(self, props):
+        """Write back snapshot props during cancel / restore."""
+        if self._edited_node_exists():
+            write_node_primitive(self._sdf, self._node_id, points=props.get("Points"),
+                                 origin_mode=props.get("OriginMode"),
+                                 frame=props.get("Placement"), scale=props.get("Scale"))
+            if "EdgeBlends" in props:
+                write_node_edge_blends(self._sdf, self._node_id, props["EdgeBlends"])
 
-        The body of `finish()`'s edit branch; the recompute is deferred
-        (`_commit_edit_deferred`) because Shape assignment is unsafe mid-event.
+    def _edited_node_exists(self) -> bool:
+        """Whether the edited node still exists in the graph."""
+        return node_primitive(self._sdf, self._node_id) is not None
+
+    @staticmethod
+    def _same_placement(a, b, tol=1e-12):
+        """Component-wise Placement equality: base and rotation quaternion (q and -q are
+        the same rotation). Not `Placement.isSame`, which the headless mock lacks."""
+        if (a.Base - b.Base).Length > tol:
+            return False
+        qa, qb = a.Rotation.Q, b.Rotation.Q
+        dot = sum(x * y for x, y in zip(qa, qb))
+        return abs(abs(dot) - 1.0) <= tol
+
+    def _write_node_edit(self) -> bool:
+        """Write the session's points, origin mode and frame to the edited node, compare-
+        first (write_node_primitive), after settling the origin.
+        The caller owns the transaction and the recompute. True if it assigned."""
+        self._rebase_to_origin()
+        points = self._get_final_points()
+        if points is None:
+            return False
+        # A node with no origin_mode reads as the default, so writing the default back
+        # would only turn an untouched node into an edit (and an undo step).
+        mode = self._origin_mode
+        if mode == self.DEFAULT_ORIGIN_MODE and node_origin_mode(self._sdf, self._node_id) is None:
+            mode = None
+        return write_node_primitive(self._sdf, self._node_id, points=points,
+                                    origin_mode=mode,
+                                    frame=self._get_placement(), scale=self._edit_scale)
+
+    def _in_node_session(self):
+        """True while the tool edits an existing node of a live part (the gizmo commit's test)."""
+        sdf = getattr(self, "_sdf", None)
+        return (getattr(self, "_is_editing", False) and getattr(self, "_node_id", None) is not None
+                and sdf is not None and bool(sdf.Document))
+
+    def _record_node_step(self, name):
+        """Write the session's state to the edited node as one `name` undo step
+        (`_write_node_edit`, compare-first: FreeCAD 26.3 drops the step when nothing
+        changed). Aborts on error and re-raises. The recompute and the selection are
+        deferred. The caller checks `_in_node_session()`."""
+        sdf, node_id = self._sdf, self._node_id
+        doc = sdf.Document
+        doc.openTransaction(name)
+        try:
+            self._write_node_edit()
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
+        QtCore.QTimer.singleShot(0, lambda: self._commit_node_deferred(sdf, node_id))
+
+    def _persist_node_edit(self):
+        """Finish's write for a node: one "Edit <Name>" step (`_record_node_step`), empty
+        and so dropped when every edit already recorded its own step.
+        Recorded in a creation session too, since the node's creation is a step of
+        its own."""
+        try:
+            self._record_node_step(f"Edit {self._primitive_name()}")
+        except Exception as e:
+            fld_logger.error(f"finish(): failed to commit the node edit: {e}")
+
+    def _commit_node_deferred(self, sdf, node_id):
+        """After a node edit: recompute the SDF, then select the node."""
+        if not is_alive(sdf):
+            fld_logger.debug("_commit_node_deferred: the object has gone")
+            return
+        try:
+            sdf.touch()
+            sdf.Document.recompute([sdf])
+            self._select_node(sdf, node_id)
+        except Exception as e:
+            fld_logger.error(f"_commit_node_deferred: {e}")
+
+    @staticmethod
+    def _select_node(sdf, node_id):
+        """Make node `node_id` of `sdf` the whole selection (the sub-element form)."""
+        FreeCADGui.Selection.clearSelection()
+        FreeCADGui.Selection.addSelection(sdf.Document.Name, sdf.Name, node_id)
+
+    def _add_node(self, doc, points, placement):
+        """Add the node to a new part. Returns (sdf, node_id)."""
+        return add_primitive_to_part(
+            doc, self.get_sdf_type(), points or [], frame=placement,
+            origin_mode=self._origin_mode)
+
+    def _commit_node(self, points, placement):
+        """Add the drawn primitive to the SDF part as one
+        "Create <Name>" undo step, then recompute the SDF and give it the shaded display
+        mode. The creation preview label is released first. Returns (sdf, node id, the
+        length of UndoNames before the step), the last None when the document keeps no
+        undo list.
+
+        Raises:
+            ValueError: from add_primitive_to_part; the transaction is aborted.
         """
+        doc = getattr(self, "doc", None) or FreeCAD.ActiveDocument
+        self._drop_creation_preview()
+        base = undo_base_of(doc)
+        if placement is None:
+            placement = self._get_placement()
+        doc.openTransaction(f"Create {self._primitive_name()}")
         try:
-            # The shape may have changed since the mode was chosen, so
-            # settle the origin before Points and Placement are frozen.
-            self._rebase_to_origin()
-            field = self._get_edit_preview_field()
-            points = self._get_final_points()
-            if field is not None:
-                obj.Proxy.SdfField = field
-            if points is not None:
-                if not hasattr(obj, "Points"):
-                    obj.addProperty("App::PropertyVectorList", "Points", "Sdf", "Control Points")
-                obj.Points = points
-            self._write_origin_mode(obj)
-            if self.working_plane:
-                if hasattr(self.working_plane, "getGlobalPlacement"):
-                    obj.Placement = self.working_plane.getGlobalPlacement()
-                elif hasattr(self.working_plane, "Placement"):
-                    obj.Placement = self.working_plane.Placement
-                else:
-                    obj.Placement = self.working_plane
-            QtCore.QTimer.singleShot(0, lambda: self._commit_edit_deferred(obj))
-        except Exception as e:
-            fld_logger.error(f"finish(): failed to commit edit: {e}")
-
-    def _commit_edit_deferred(self, obj):
-        """Deferred recompute after editing - required for Shape assignment safety."""
-        try:
-            obj.touch()
-            obj.Document.recompute([obj])
-            self._on_committed(obj)
-        except Exception as e:
-            fld_logger.error(f"_commit_edit_deferred: {e}")
+            sdf, node_id = self._add_node(doc, points, placement)
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
+        sdf.Document.recompute([sdf])
+        apply_shaded_display_mode(sdf)
+        return sdf, node_id, base
 
     def _finalize_object(self, name, terminate=True):
         """Commit the preview object as the final result, upgrading its mesh resolution."""
@@ -113,132 +269,21 @@ class PrimitiveCommitMixin:
             if terminate: self.terminate()
             return
         
-        # We don't set self._finished = True here if we want to repeat, 
-        # because _finished prevents _do_terminate from cleaning up.
-        # But we DO want to sever the preview object.
         QtCore.QTimer.singleShot(0, lambda: self._do_commit(name, field, points, placement))
         if terminate:
-            self._finished = True
             self.terminate()
 
     def _do_commit(self, name, field, points, placement=None):
-        obj = self._preview_obj
-        if obj is None or not obj.Document:
-            # fallback: create fresh
-            obj = create_fld_object(name=name, shape_type="sdf")
-
-        # We must be careful not to trigger recursive recomputes here if we are
-        # already in a recompute loop.
-        fld_logger.debug(f"Committing {name}: {len(points) if points else 0} points, placement={self.working_plane}")
-        self._write_committed_object(obj, name, field, points, placement, "_do_commit")
-        self._on_committed(obj)
-        # Print accumulated timer summary now that the tool is accepted
+        if not is_alive(getattr(self, "doc", None)):
+            fld_logger.debug(f"_do_commit: the document has gone; {name} is not added")
+            return
+        try:
+            sdf, node_id, _base = self._commit_node(points, placement)
+        except Exception as e:
+            fld_logger.error(f"_do_commit: failed to add {name}: {e}")
+            return
+        self._select_node(sdf, node_id)
         primitive_name = type(self).__name__.replace("Creator", "")
         mesh_timer.summary(f"{primitive_name} preview ({_PREVIEW_CELL_SIZE}mm)")
-        self._preview_obj = None  # Severed; the object is now the user's
 
-    def _commit_and_enter_edit(self, name):
-        """Commit creation at full resolution, then immediately enter edit mode on the result."""
-        self._rebase_to_origin()   # obj.Placement lands on the chosen origin
-        field = self._get_final_field()
-        points = self._get_final_points()
-        placement = self._get_placement()   # captured with the points, not re-read later
-        if field is None:
-            self.terminate()
-            return
 
-        # Pre-enter edit state so handle_move doesn't clobber tool vars during async delay
-        self._is_editing = True
-        self.state = ToolState.IDLE
-        self._locked_params.clear()   # typed dims are baked into the committed geometry
-
-        QtCore.QTimer.singleShot(0, lambda: self._do_commit_and_edit(name, field, points, placement))
-
-    def _do_commit_and_edit(self, name, field, points, placement=None):
-        """Async: commit the object at full resolution then switch to edit mode on it."""
-        if getattr(self, "_terminated", False):
-            return
-
-        obj = self._preview_obj
-        if obj is None or not obj.Document:
-            obj = create_fld_object(name=name, shape_type="sdf")
-
-        primitive_name = type(self).__name__.replace("Creator", "")
-        self._write_committed_object(obj, name, field, points, placement, "_do_commit_and_edit")
-        mesh_timer.summary(f"{primitive_name} → edit mode")
-
-        # Clear creation visuals before entering edit mode
-        self._undraw_creation_handles()
-
-        # Enter edit mode on the committed object.
-        # Mark that this edit session began from creation so cancel() knows to delete it.
-        self._came_from_creation = True
-        self.edit_object(obj)
-        FreeCADGui.updateGui()
-        if self.view:
-            self.view.redraw()
-
-    def _write_committed_object(self, obj, name, field, points, placement, log_tag):
-        """Stamp a committed primitive's properties, field and placement, then recompute.
-
-        Shared by the finalize path (`_do_commit`) and the commit-and-edit path
-        (`_do_commit_and_edit`); `log_tag` keeps their log lines distinguishable.
-        """
-        try:
-            obj.Label = name
-        except Exception as e:
-            fld_logger.debug(f"{log_tag}: failed to set Label on object: {e}")
-
-        if points is not None:
-            try:
-                if not hasattr(obj, "Points"):
-                    obj.addProperty("App::PropertyVectorList", "Points", "Sdf", "Control Points")
-                obj.Points = points
-            except Exception as e:
-                fld_logger.error(f"{log_tag}: failed to set Points on '{getattr(obj, 'Label', '?')}': {e}")
-
-        sdf_type = self.get_sdf_type()
-        if sdf_type:
-            try:
-                if not hasattr(obj, "SdfType"):
-                    obj.addProperty("App::PropertyString", "SdfType", "Sdf", "SDF primitive type")
-                obj.SdfType = sdf_type
-            except Exception as e:
-                fld_logger.debug(f"{log_tag}: failed to set SdfType on object: {e}")
-
-        self._write_origin_mode(obj)
-
-        source_curve = self._get_source_curve_link()
-        if source_curve is not None:
-            try:
-                if not hasattr(obj, "SourceCurveLink"):
-                    obj.addProperty("App::PropertyLink", "SourceCurveLink", "Sdf", "Source curve")
-                obj.SourceCurveLink = source_curve
-            except Exception as e:
-                fld_logger.error(f"{log_tag}: failed to set SourceCurveLink: {e}")
-
-        # Store source surface link for surface-based extrusions
-        if hasattr(self, "_surface_obj") and self._surface_obj is not None:
-            try:
-                if not hasattr(obj, "SourceSurfaceLink"):
-                    obj.addProperty("App::PropertyLink", "SourceSurfaceLink", "Sdf", "Source surface")
-                obj.SourceSurfaceLink = self._surface_obj
-            except Exception as e:
-                fld_logger.error(f"{log_tag}: failed to set SourceSurfaceLink: {e}")
-
-        obj.Proxy.SdfField = field
-
-        # Set placement BEFORE calling edit_object so edit_object reads the correct
-        # placement and reconstructs world-space handle positions from local obj.Points.
-        # The frame the points were expressed in -- see _finalize_object and
-        # _commit_and_enter_edit.
-        if placement is None:
-            placement = self._get_placement()
-        if placement is not None:
-            obj.Placement = placement
-
-        obj.touch()
-        obj.Document.recompute([obj])
-        # create_fld_object() no longer sets this -- it needs a computed Shape,
-        # and commit is the first point on this path that has one (IF-016).
-        apply_shaded_display_mode(obj)

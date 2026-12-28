@@ -1,0 +1,296 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:radial/snowflake_arm",
+  "name": "Snowflake Arm",
+  "category": "Radial",
+  "private": true,
+  "outputs": [
+   "Outline",
+   "Score"
+  ],
+  "presets": {},
+  "description": "Snowflake Arm: private part generator producing one snowflake arm with mirrored chevron branches and a centre vein."
+ },
+ "nodes": [
+  {
+   "id": "in_arm_width",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.03,
+    "integer": false,
+    "label": "Arm Width",
+    "max": 0.25,
+    "min": 0.005,
+    "name": "arm_width",
+    "section": "Shape",
+    "step": 0.005,
+    "tooltip": "Arm thickness as a fraction of overall diameter."
+   },
+   "visible": true,
+   "pos": [
+    -300.0,
+    0.0
+   ],
+   "comment": "Exposed setting arm_width."
+  },
+  {
+   "id": "in_branch_angle_deg",
+   "type": "graph_input_number",
+   "params": {
+    "default": 55.0,
+    "integer": false,
+    "label": "Branch Angle",
+    "max": 85.0,
+    "min": 15.0,
+    "name": "branch_angle_deg",
+    "section": "Shape",
+    "step": 1.0,
+    "tooltip": "Branch angle from the main arm in degrees."
+   },
+   "visible": true,
+   "pos": [
+    -300.0,
+    150.0
+   ],
+   "comment": "Exposed setting branch_angle_deg; rotates the chevron branch."
+  },
+  {
+   "id": "in_branch_length_ratio",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.42,
+    "integer": false,
+    "label": "Branch Length",
+    "max": 0.85,
+    "min": 0.1,
+    "name": "branch_length_ratio",
+    "section": "Shape",
+    "step": 0.02,
+    "tooltip": "Secondary branch length ratio relative to radius."
+   },
+   "visible": true,
+   "pos": [
+    -300.0,
+    300.0
+   ],
+   "comment": "Exposed setting branch_length_ratio; scales the chevron branch."
+  },
+  {
+   "id": "stem",
+   "type": "polyline",
+   "params": {
+    "closed": true,
+    "filled": true,
+    "points": [
+     [
+      0.0,
+      -0.022
+     ],
+     [
+      0.44,
+      -0.016
+     ],
+     [
+      0.5,
+      0.0
+     ],
+     [
+      0.44,
+      0.016
+     ],
+     [
+      0.0,
+      0.022
+     ]
+    ]
+   },
+   "visible": true,
+   "pos": [
+    0.0,
+    0.0
+   ],
+   "comment": "Main pointed snowflake arm stem extending along +X to radius 0.5."
+  },
+  {
+   "id": "branch_unit",
+   "type": "polyline",
+   "params": {
+    "closed": true,
+    "filled": true,
+    "points": [
+     [
+      0.0,
+      -0.036
+     ],
+     [
+      0.34,
+      -0.024
+     ],
+     [
+      0.42,
+      0.0
+     ],
+     [
+      0.34,
+      0.024
+     ],
+     [
+      0.0,
+      0.036
+     ]
+    ]
+   },
+   "visible": true,
+   "pos": [
+    0.0,
+    220.0
+   ],
+   "comment": "Unit chevron branch polygon before scaling and rotation."
+  },
+  {
+   "id": "branch_xform",
+   "type": "transform_2d",
+   "params": {
+    "angle_deg": 55.0,
+    "pivot_x": 0.0,
+    "pivot_y": 0.0,
+    "scale_x": 0.42,
+    "scale_y": 0.42,
+    "tx": 0.25,
+    "ty": 0.0
+   },
+   "visible": true,
+   "pos": [
+    260.0,
+    220.0
+   ],
+   "comment": "Scales, rotates, and positions the upper chevron branch along the arm."
+  },
+  {
+   "id": "branches",
+   "type": "mirror_2d",
+   "params": {
+    "axis": "y",
+    "keep_original": true,
+    "union": false
+   },
+   "visible": true,
+   "pos": [
+    520.0,
+    220.0
+   ],
+   "comment": "Mirrors the chevron branch across Y=0 for symmetric left/right branches."
+  },
+  {
+   "id": "arm_outline",
+   "type": "combine_2d",
+   "params": {
+    "operation": "union"
+   },
+   "visible": true,
+   "pos": [
+    780.0,
+    80.0
+   ],
+   "comment": "Unions the main stem and mirrored chevron branches into one arm silhouette."
+  },
+  {
+   "id": "vein",
+   "type": "polyline",
+   "params": {
+    "closed": false,
+    "filled": false,
+    "points": [
+     [
+      0.08,
+      0.0
+     ],
+     [
+      0.45,
+      0.0
+     ]
+    ]
+   },
+   "visible": true,
+   "pos": [
+    520.0,
+    420.0
+   ],
+   "comment": "Centre score vein line along the snowflake arm."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {
+    "outputs": [
+     "Outline",
+     "Score"
+    ]
+   },
+   "visible": true,
+   "pos": [
+    1060.0,
+    180.0
+   ],
+   "comment": "Emits the single snowflake arm Outline and Score."
+  }
+ ],
+ "wires": [
+  {
+   "from_node": "branch_unit",
+   "from_socket": "Shape",
+   "to_node": "branch_xform",
+   "to_socket": "Shape"
+  },
+  {
+   "from_node": "in_branch_angle_deg",
+   "from_socket": "Value",
+   "to_node": "branch_xform",
+   "to_socket": "angle_deg"
+  },
+  {
+   "from_node": "in_branch_length_ratio",
+   "from_socket": "Value",
+   "to_node": "branch_xform",
+   "to_socket": "scale_x"
+  },
+  {
+   "from_node": "in_branch_length_ratio",
+   "from_socket": "Value",
+   "to_node": "branch_xform",
+   "to_socket": "scale_y"
+  },
+  {
+   "from_node": "branch_xform",
+   "from_socket": "Shape",
+   "to_node": "branches",
+   "to_socket": "Shape"
+  },
+  {
+   "from_node": "stem",
+   "from_socket": "Shape",
+   "to_node": "arm_outline",
+   "to_socket": "A"
+  },
+  {
+   "from_node": "branches",
+   "from_socket": "Shape",
+   "to_node": "arm_outline",
+   "to_socket": "B"
+  },
+  {
+   "from_node": "arm_outline",
+   "from_socket": "Shape",
+   "to_node": "out",
+   "to_socket": "Outline"
+  },
+  {
+   "from_node": "vein",
+   "from_socket": "Shape",
+   "to_node": "out",
+   "to_socket": "Score"
+  }
+ ]
+}

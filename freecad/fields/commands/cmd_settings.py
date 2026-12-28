@@ -2,8 +2,7 @@
 """
 Fields Settings Command — configure the SDF meshing algorithm and resolution.
 
-CR-065 split the actual dialog out to core/gui/settings_dialog.py; this file
-now only holds command registration.
+The dialog itself is core/gui/settings_dialog.py; this file only registers the command.
 """
 
 import FreeCADGui
@@ -14,9 +13,12 @@ class CommandFldSettings:
     def GetResources(self):
         from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
         return {
-            'Pixmap':   'preferences-system',
-            'MenuText': 'Fields Settings',
+            'Pixmap':   'Fields_Settings',
+            'MenuText': QT_TRANSLATE_NOOP("Fields", 'Fields Settings'),
             'ToolTip':  rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Opens the Fields settings for display, snapping, rendering and logging.")),
+            # Usable in the middle of a tool: FreeCAD disables every other command
+            # while a task panel is open, and every Fields tool has one.
+            'CmdType':  'ForEdit',
         }
 
     def IsActive(self):

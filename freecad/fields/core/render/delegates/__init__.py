@@ -6,7 +6,7 @@ def add_to_scene(renderer, node):
 
     Every delegate's `setup_coin_overlay` repeated this same
     `if renderer.vis_switch: ... else: renderer.vobj.RootNode.addChild(...)`
-    branch (CR-031) -- `vis_switch` is preferred when present (it gates visibility
+    branch -- `vis_switch` is preferred when present (it gates visibility
     without detaching the node), and `vobj.RootNode` is the fallback for delegates
     set up before a switch exists.
     """

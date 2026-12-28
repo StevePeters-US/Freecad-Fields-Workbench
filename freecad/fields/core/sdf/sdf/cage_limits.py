@@ -6,8 +6,7 @@ result size from the input is the whole point: computing a refined topology
 and then measuring it has already paid the cost the budget exists to avoid.
 """
 
-# Hard cap on faces in a control cage. See CGE-002 -- the "shader cap" this
-# was originally justified by does not appear to exist any more.
+# Hard cap on faces in a control cage.
 MAX_CAGE_FACES = 64
 
 # Hard caps on single-object cage bake resolution and memory (C2S-020, C2S-021).

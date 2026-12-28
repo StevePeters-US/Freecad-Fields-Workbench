@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="commonLens" x1="25" y1="20" x2="39" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="0.55" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Dashed Aluminium Dark Non-Overlapping Input Arcs -->
+  <path d="M 39,42 A 16,16 0 1 1 25,20" style="fill:none;stroke:#888a85;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round"/>
+  <path d="M 25,20 A 16,16 0 1 1 39,42" style="fill:none;stroke:#888a85;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round"/>
+
+  <!-- Solid Blue Modify Intersection Lens -->
+  <path d="M 25,20 A 16,16 0 0 1 39,42 A 16,16 0 0 1 25,20 Z" style="fill:url(#commonLens);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+
+  <!-- 2px Inner Highlight Inside Lens -->
+  <path d="M 26.5,22.5 A 14,14 0 0 1 37.5,39.5 A 14,14 0 0 1 26.5,22.5 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round"/>
+</svg>

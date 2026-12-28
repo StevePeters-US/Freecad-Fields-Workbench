@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """SdfEdgeFilletField -- exact constant-radius fillets/chamfers on B-Rep-derived fields.
 
-Split out of sdf_brep_converter.py (CR-060) into sdf/, alongside this directory's other
+Split out of sdf_brep_converter.py into sdf/, alongside this directory's other
 primitive SdfField subclasses, per that directory's one-class-per-file convention. Fully
 self-contained -- no dependency on the B-Rep decomposition or primitive-detection halves
 of the former converter module; only `convert_csg_to_sdf` (in `sdf_csg_convert.py`)

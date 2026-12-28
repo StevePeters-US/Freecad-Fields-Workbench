@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """Fields user preferences / parameter storage accessors.
 
-Split out of core/objects/fld_object.py (ST-007). Centralizes all ParamGet
+Split out of core/objects/fld_object.py. Centralizes all ParamGet
 calls under `User parameter:BaseApp/Preferences/fields` (fld_prefs.PREFS_PATH).
 """
 import FreeCAD
@@ -57,12 +57,20 @@ def set_perf_profiler_enabled(val):
     except Exception as e:
         fld_logger.debug(f"set_perf_profiler_enabled failed: {e}")
 
+def get_experimental_enabled():
+    """Return whether experimental commands are offered (default False).
+
+    Read live by fld_experimental.is_hidden; toolbars and icons only follow it
+    after a restart.
+    """
+    return FreeCAD.ParamGet(_PARAM_PATH).GetBool("ExperimentalFeatures", False)
+
+def set_experimental_enabled(val):
+    FreeCAD.ParamGet(_PARAM_PATH).SetBool("ExperimentalFeatures", bool(val))
+
 def get_render_debug_mode():
     """Return whether render debug mode is enabled."""
     return FreeCAD.ParamGet(_PARAM_PATH).GetBool("RenderDebugMode", False)
-
-def set_render_debug_mode(val):
-    FreeCAD.ParamGet(_PARAM_PATH).SetBool("RenderDebugMode", bool(val))
 
 
 def get_near_clip_distance():
@@ -109,15 +117,26 @@ def set_slice_preview_planes(val):
     FreeCAD.ParamGet(_PARAM_PATH).SetInt("SlicePreviewPlanes", max(1, int(val)))
 
 def get_voxel_grid_resolution():
-    """Return the scene volume resolution along its longest axis (default 256).
+    """Return the voxels across each part's shortest side (default 256).
 
-    Memory is res^3 * 4 bytes for the distance volume: 128 -> 8 MB, 256 -> 67 MB,
-    384 -> 227 MB. Values above 384 are refused by SceneVolume.ensure().
+    Each part gets its own voxel size from this and its own extent
+    (`field_volumes.part_voxels`); the distance between parts does not change it. Memory grows with surface area, capped by get_voxel_memory_mb().
     """
     return FreeCAD.ParamGet(_PARAM_PATH).GetInt("VoxelGridResolution", 256)
 
 def set_voxel_grid_resolution(val):
     FreeCAD.ParamGet(_PARAM_PATH).SetInt("VoxelGridResolution", int(val))
+
+def get_voxel_memory_mb():
+    """Return the GPU memory the scene volume may use, in MB (default 4096).
+
+    When the bricks near the surfaces would need more, the voxel grows until they fit,
+    and the log says so.
+    """
+    return FreeCAD.ParamGet(_PARAM_PATH).GetInt("VoxelMemoryMB", 4096)
+
+def set_voxel_memory_mb(val):
+    FreeCAD.ParamGet(_PARAM_PATH).SetInt("VoxelMemoryMB", int(val))
 
 def get_voxel_band_voxels():
     """Return the narrow-band half-width in voxels (default 8).
@@ -134,10 +153,13 @@ def set_voxel_band_voxels(val):
 def get_normal_tap_voxels():
     """Return the spacing of the scene bake's normal taps, in scene voxels (default 0.1).
 
-    Each baked normal is a tetrahedron finite difference of the field, taken this far
-    from the voxel centre. The GPU's trilinear filter weights are 8-bit, so taps much
-    closer than ~0.05 voxel differ by only a few weight steps: the normal quantises and
-    smooth surfaces show contour banding. Much wider than ~0.3 rounds sharp edges.
+    This is NOT the voxel size. Each baked normal is a tetrahedron finite difference of
+    the field, taken this far from the voxel centre. The GPU's trilinear filter weights
+    are 8-bit, so taps much closer than ~0.05 voxel differ by only a few weight steps: the
+    normal quantises and smooth surfaces show contour banding. Wider taps average that
+    out and also blur every feature smaller than a few voxels: measured on a 2 mm pocket
+    in a 400 mm plate, 2.0 turned it into a smudge and 0.1 kept
+    it crisp, so 2.0 was tried and reverted. A deformed part's banding needs a narrower fix.
     """
     return FreeCAD.ParamGet(_PARAM_PATH).GetFloat("NormalTapVoxels", 0.1)
 
@@ -201,6 +223,43 @@ def get_drag_tick_rate():
 def set_drag_tick_rate(val):
     FreeCAD.ParamGet(_PARAM_PATH).SetInt("DragTickRate", int(val))
 
+MENU_STYLE_LIST = 0
+MENU_STYLE_RADIAL = 1
+
+def get_menu_style():
+    """How Fields menus open on a right-click: MENU_STYLE_RADIAL (default) or MENU_STYLE_LIST.
+
+    Any stored value other than MENU_STYLE_LIST or MENU_STYLE_RADIAL reads as
+    MENU_STYLE_RADIAL (context_menu rule 1).
+    """
+    val = FreeCAD.ParamGet(_PARAM_PATH).GetInt("MenuStyle", MENU_STYLE_RADIAL)
+    return val if val in (MENU_STYLE_LIST, MENU_STYLE_RADIAL) else MENU_STYLE_RADIAL
+
+def set_menu_style(val):
+    FreeCAD.ParamGet(_PARAM_PATH).SetInt("MenuStyle", int(val))
+
+PIE_RADIUS_DEFAULT = 105   # px from a pie's centre to each button's inner edge
+PIE_RADIUS_MIN = 60
+PIE_RADIUS_MAX = 300
+
+def get_pie_radius():
+    """The radial pie's radius in px: centre to each button's inner edge. A stored value
+    outside PIE_RADIUS_MIN..PIE_RADIUS_MAX reads as the nearest limit."""
+    val = FreeCAD.ParamGet(_PARAM_PATH).GetInt("PieRadius", PIE_RADIUS_DEFAULT)
+    return min(max(val, PIE_RADIUS_MIN), PIE_RADIUS_MAX)
+
+def set_pie_radius(val):
+    FreeCAD.ParamGet(_PARAM_PATH).SetInt("PieRadius", int(val))
+
+RECORDINGS_KEEP_DEFAULT = 20
+
+def get_recordings_keep():
+    """How many session recordings to keep; at least 1."""
+    return max(1, FreeCAD.ParamGet(_PARAM_PATH).GetInt("RecordingsKeep", RECORDINGS_KEEP_DEFAULT))
+
+def set_recordings_keep(val):
+    FreeCAD.ParamGet(_PARAM_PATH).SetInt("RecordingsKeep", max(1, int(val)))
+
 def get_sdf_selection_outline_size():
     """Return the selection outline border size in pixels (default 2, 0 to disable)."""
     return FreeCAD.ParamGet(_PARAM_PATH).GetInt("SdfSelectionOutlineSize", 2)
@@ -219,7 +278,7 @@ def get_hatch_color():
     """Crosshatch line colour (r, g, b in 0-1).
 
     Defaults to field_appearance.DEFAULT_HATCH_COLOR -- the blue that used to be
-    the subtractive body colour before CH-002 made every object orange.
+    the subtractive body colour.
     """
     p = FreeCAD.ParamGet(_PARAM_PATH)
     return (p.GetFloat("HatchColorR", 0.3),
@@ -238,6 +297,56 @@ def get_hatch_strength():
 
 def set_hatch_strength(val):
     FreeCAD.ParamGet(_PARAM_PATH).SetFloat("HatchStrength", max(0.0, min(1.0, float(val))))
+
+def get_ghost_cutters():
+    """Draw a Boolean's cutter as a see-through, clickable ghost where its node asks. Off: no ghost
+    is drawn, and no second volume is allocated."""
+    return FreeCAD.ParamGet(_PARAM_PATH).GetBool("GhostCutters", True)
+
+def set_ghost_cutters(on):
+    FreeCAD.ParamGet(_PARAM_PATH).SetBool("GhostCutters", bool(on))
+
+#: Skies of the lit view, linear light: zenith, horizon, ground, soft key light, sun.
+RENDER_SKIES = {
+    # Each about as bright: a face turned to the sun and the sky shows the color it was given.
+    "Studio": ((0.30, 0.32, 0.35), (0.56, 0.56, 0.56), (0.15, 0.14, 0.13), (2.2, 2.1, 2.0), (1.55, 1.5, 1.4)),
+    "Daylight": ((0.12, 0.22, 0.45), (0.45, 0.52, 0.60), (0.11, 0.10, 0.08), (1.0, 0.95, 0.85), (2.3, 2.1, 1.85)),
+    "Evening": ((0.07, 0.09, 0.19), (0.52, 0.29, 0.17), (0.05, 0.04, 0.04), (1.6, 0.9, 0.45), (2.9, 1.6, 0.7)),
+}
+#: The lit view's settings: name -> default. Angles in degrees.
+RENDER_VIEW_DEFAULTS = {"LitView": False, "RenderSky": "Studio", "RenderSunAngle": 255.0,
+                        "RenderSunHeight": 48.0, "RenderSunStrength": 1.0, "RenderSunSoftness": 4.0,
+                        "RenderExposure": 1.0, "RenderFloor": True, "RenderSamples": 64}
+
+
+def get_render_view(name):
+    """The lit view's setting `name` (a key of RENDER_VIEW_DEFAULTS)."""
+    default = RENDER_VIEW_DEFAULTS[name]
+    p = FreeCAD.ParamGet(_PARAM_PATH)
+    if isinstance(default, bool):
+        return p.GetBool(name, default)
+    if isinstance(default, int):
+        return p.GetInt(name, default)
+    if isinstance(default, float):
+        return p.GetFloat(name, default)
+    value = p.GetString(name, default)
+    return value if value in RENDER_SKIES else default
+
+
+def set_render_view(name, value):
+    default = RENDER_VIEW_DEFAULTS[name]
+    p = FreeCAD.ParamGet(_PARAM_PATH)
+    if isinstance(default, bool):
+        p.SetBool(name, bool(value))
+    elif isinstance(default, int):
+        p.SetInt(name, int(value))
+    elif isinstance(default, float):
+        p.SetFloat(name, float(value))
+    elif value in RENDER_SKIES:
+        p.SetString(name, value)
+    else:
+        raise ValueError(f"unknown sky {value!r}; expected one of {tuple(RENDER_SKIES)}")
+
 
 # Overall rendering quality presets.
 #   interactive_scale: viewport downscale factor during navigation/drag (1 = native res)
@@ -434,8 +543,8 @@ def get_snap_detent_interval():
     """Grid steps between guide detents. 10 draws a dot every tenth snap position.
 
     Detents are landmarks for reading distance, not the snap positions themselves --
-    snapping still quantizes to every step. 1 means a dot per step, which is what the
-    owner rejected as unreadable on 2026-09-09; it stays reachable but is not the default.
+    snapping still quantizes to every step. 1 means a dot per step, which is
+    hard to read; it stays reachable but is not the default.
     """
     return FreeCAD.ParamGet(_PARAM_PATH).GetInt("SnapDetentInterval", 10)
 
@@ -497,8 +606,46 @@ def set_snap_marker_size_px(val):
 
 
 def get_curvature_scale():
-    """Curvature magnitude (1/mm) that saturates the curvature matcap ramp."""
+    """Curvature magnitude (1/mm) that saturates the colours of the curvature view."""
     return FreeCAD.ParamGet(_PARAM_PATH).GetFloat("CurvatureScale", 0.1)
 
 def set_curvature_scale(val):
     FreeCAD.ParamGet(_PARAM_PATH).SetFloat("CurvatureScale", float(val))
+
+
+# ---------------------------------------------------------------------------
+# 2D Design preferences
+# ---------------------------------------------------------------------------
+
+def get_user_library_dir():
+    """Return the user 2D shape library directory override (empty = default)."""
+    return FreeCAD.ParamGet(_PARAM_PATH).GetString("UserLibraryDir", "")
+
+def set_user_library_dir(val):
+    FreeCAD.ParamGet(_PARAM_PATH).SetString("UserLibraryDir", str(val))
+
+def get_svg_stroke_width_mm():
+    """Return the default SVG export stroke width in mm (default 0.2)."""
+    return FreeCAD.ParamGet(_PARAM_PATH).GetFloat("SvgStrokeWidthMm", 0.2)
+
+def set_svg_stroke_width_mm(val):
+    FreeCAD.ParamGet(_PARAM_PATH).SetFloat("SvgStrokeWidthMm", float(val))
+
+
+PREF_PICK_TOLERANCE_PX = "PickTolerancePx"
+DEFAULT_PICK_TOLERANCE_PX = 16
+MIN_PICK_TOLERANCE_PX = 4
+MAX_PICK_TOLERANCE_PX = 48
+
+
+def pick_tolerance_px() -> int:
+    """Return the 3D/2D pick tolerance in screen pixels (clamped 4..48, default 16)."""
+    val = FreeCAD.ParamGet(_PARAM_PATH).GetInt(PREF_PICK_TOLERANCE_PX, DEFAULT_PICK_TOLERANCE_PX)
+    return max(MIN_PICK_TOLERANCE_PX, min(MAX_PICK_TOLERANCE_PX, int(val)))
+
+
+def set_pick_tolerance_px(px: int) -> int:
+    """Set the 3D/2D pick tolerance in screen pixels (clamped 4..48) and return it."""
+    clamped = max(MIN_PICK_TOLERANCE_PX, min(MAX_PICK_TOLERANCE_PX, int(px)))
+    FreeCAD.ParamGet(_PARAM_PATH).SetInt(PREF_PICK_TOLERANCE_PX, clamped)
+    return clamped

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="pieGrey" x1="8" y1="16" x2="44" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="0.55" style="stop-color:#d3d7cf"/>
+      <stop offset="1" style="stop-color:#babdb6"/>
+    </linearGradient>
+    <linearGradient id="pieOrange" x1="26" y1="16" x2="44" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="1" style="stop-color:#f57900"/>
+    </linearGradient>
+    <linearGradient id="pencilBody" x1="38" y1="30" x2="56" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="0.55" style="stop-color:#edd400"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+  </defs>
+  <!-- Miniature Radial Pie Ring at (26,34), outer r=18, inner r=7 -->
+  <path d="M 8 34 A 18 18 0 0 1 26 16 V 27 A 7 7 0 0 0 19 34 Z" style="fill:url(#pieGrey);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 26 52 A 18 18 0 0 1 8 34 H 19 A 7 7 0 0 0 26 41 Z" style="fill:url(#pieGrey);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 44 34 A 18 18 0 0 1 26 52 V 41 A 7 7 0 0 0 33 34 Z" style="fill:url(#pieGrey);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 26 16 A 18 18 0 0 1 44 34 H 33 A 7 7 0 0 0 26 27 Z" style="fill:url(#pieOrange);stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Highlight arcs -->
+  <path d="M 10 32 A 16 16 0 0 1 24 18" style="fill:none;stroke:#eeeeec;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 28 18 A 16 16 0 0 1 42 32" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <!-- Compact Angled Pencil at Bottom-Right (strictly inside 4..60) -->
+  <polygon points="34,26 44,30 38,36" style="fill:#eeeeec;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="38,36 44,30 56,42 50,48" style="fill:url(#pencilBody);stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <line x1="42" y1="33" x2="52" y2="43" style="stroke:#fce94f;stroke-width:2;stroke-linecap:round"/>
+</svg>

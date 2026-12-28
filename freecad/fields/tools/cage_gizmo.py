@@ -12,8 +12,7 @@ from freecad.fields.core.input.gizmo.models import (
     world_axes,
 )
 from freecad.fields.core.input.gizmo.transform import array_map
-from freecad.fields.core.sdf.sdf.cage import HandleType
-from freecad.fields.core.sdf.sdf.cage_deform import SdfCageDeformField
+from freecad.fields.core.sdf.sdf import cage_edit
 from freecad.fields.tools.cage_picking import pick_handle
 from freecad.fields.tools.selection_gizmo import SelectionGizmoMixin, SelectionGizmoTarget
 
@@ -51,7 +50,7 @@ class CageGizmoTarget(SelectionGizmoTarget):
         t._commit_changes(final=True)
 
     def gizmo_commit(self):
-        self.tool._commit_changes(final=True)
+        self.tool._commit_changes(final=True, detach=True)
 
 
 class CageGizmoMixin(SelectionGizmoMixin):
@@ -78,14 +77,22 @@ class CageGizmoMixin(SelectionGizmoMixin):
             self._last_clicked_vertex = key
         else:
             self._last_clicked_edge = (key - self._n_verts) // 2
+        self._last_clicked_face = None
+        self._refresh_panel()
+
+    def _press_missed(self, event_dict):
+        """A press on no control point: remember the face under it, for the panel's buttons."""
+        self._last_clicked_face = self._get_face_under_mouse(event_dict)
+        self._refresh_panel()
+        return super()._press_missed(event_dict)
 
     def _selection_changed(self):
         self._sync_control_point_visuals()
+        self._refresh_panel()
 
     def _cage_field(self):
         """The target's cage field, or None when it is not one we may mutate."""
-        proxy = getattr(self._target_obj, "Proxy", None)
-        field = getattr(proxy, "SdfField", None) if proxy else None
+        field = self._live_field()
         if field is None or not self._target_is_cage_field():
             return None
         return field
@@ -96,22 +103,7 @@ class CageGizmoMixin(SelectionGizmoMixin):
         field = self._cage_field()
         if field is None:
             return
-        field.vertices[:] = verts
-        field.handles[:] = handles
-        for vi in align:
-            field.project_aligned_handles(vi)
-        for hi in range(len(field.handles)):
-            field._handle_offsets[hi] = field.handles[hi] - field.vertices[field.handle_owner(hi)]
-        # Mirror what each field's own move_vertex does: SdfCageField rebuilds
-        # its topology from the moved vertices, while the deform field's
-        # topology lives in the rest frame and must not be rebuilt from the
-        # deformed ones.
-        if not isinstance(field, SdfCageDeformField):
-            topo = getattr(field, "topology", None)
-            if topo is not None and hasattr(topo, "rebuild_from_geometry"):
-                topo.rebuild_from_geometry(field.vertices)
-        field.recompute_face_aabbs()
-        field.geometry_version = getattr(field, "geometry_version", 0) + 1
+        cage_edit.set_control_points(field, verts, handles, align=align)
         self.points = ([FreeCAD.Vector(p[0], p[1], p[2]) for p in field.vertices]
                        + [FreeCAD.Vector(p[0], p[1], p[2]) for p in field.handles])
         self._sync_control_point_visuals()
@@ -137,45 +129,11 @@ class CageGizmoMixin(SelectionGizmoMixin):
             straight[:] = snap["straight"]
 
     def _map_control_points(self, snap, f):
-        """Write `f` of the snapshot for the moved set (Round 14 design).
-
-        The moved set is the selection (every control point when none is selected) plus each
-        selected vertex's non-FREE handles, which ride with it as `move_vertex` carries them.
-        A handle moved without its vertex turns LINKED into FREE and un-straightens its edge,
-        and an ALIGNED one re-projects its vertex's handles. A
-        straight edge's handles stay at its thirds.
-        """
+        """Write `f` of the snapshot for the moved set (Round 14 design;
+        `cage_edit.transform_control_points` says which points move)."""
         field = self._cage_field()
         if field is None:
             return
-        n = self._n_verts
         self._restore_types(field, snap)
-        sel = snap["selection"] or tuple(range(n + len(snap["handles"])))
-        sel_v = sorted(i for i in sel if i < n)
-        own = {i - n for i in sel if i >= n}
-        attached = {hi for vi in sel_v for hi in field._vert_handles.get(vi, ())}
-        riding = {hi for hi in attached if field._handle_types[hi] != HandleType.FREE}
-        loose = sorted(own - attached)
-        moved_h = sorted(own | riding)
-
-        verts = snap["vertices"].copy()
-        handles = snap["handles"].copy()
-        if sel_v:
-            verts[sel_v] = f(verts[sel_v])
-        if moved_h:
-            handles[moved_h] = f(handles[moved_h])
-        straight = getattr(field, "_edge_straight", None)
-        for hi in loose:
-            if field._handle_types[hi] == HandleType.LINKED:
-                field._handle_types[hi] = HandleType.FREE
-            if straight and straight[hi // 2]:
-                straight[hi // 2] = False
-        if straight:
-            for ei, is_straight in enumerate(straight):
-                if is_straight:
-                    va, vb = field._edges[ei]
-                    handles[2 * ei] = verts[va] + (verts[vb] - verts[va]) / 3.0
-                    handles[2 * ei + 1] = verts[va] + 2.0 * (verts[vb] - verts[va]) / 3.0
-        align = sorted({field.handle_owner(hi) for hi in loose
-                        if field._handle_types[hi] == HandleType.ALIGNED})
+        verts, handles, align = cage_edit.transform_control_points(field, snap, f)
         self._set_all_control_points(verts, handles, align=align)

@@ -1,68 +1,176 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
+import json
 import FreeCAD
 import FreeCADGui
 from PySide import QtCore
 from freecad.fields.core import fld_logger
 from freecad.fields.core.objects import fld_object
+from freecad.fields.core.graph.cage_access import (
+    cage_params_from_field, node_cage_curves, write_node_cage_curves, add_cage_to_part)
 from freecad.fields.core.sdf.sdf.cage import SdfCageField
-from freecad.fields.core.objects.fld_curve_fill_geometry import _surface_to_patch_spec, _find_curve_loops
-import numpy as np
+from freecad.fields.core.objects.fld_curve_fill_geometry import (
+    patch_specs_from_splines, is_cage_member)
+from freecad.fields.commands.cmd_cage import _refuse
 
-def add_to_assembly(cage_obj, objects):
-    """Safely adds member patches or curves to an existing assembled cage."""
-    doc = cage_obj.Document
+
+_WHAT_TO_SELECT = ("Select Fills, closed curves of 3 or 4 segments, or open curves "
+                   "that join end to end.")
+
+
+def cage_members(sel=None, skip=None):
+    """(curves, fills) from the current selection: the curves a cage takes, and the Fills whose
+    curves are among them, as [(SDF part, node id)]. Each Fill is usually a part of its own, so
+    they may span parts, and a part picked whole counts when it holds nothing but Fills. The
+    selected node `skip`, a (part, node id), is passed over: it neither raises nor counts.
+    Raises:
+        ValueError: when selection holds a non-Fill node, a Fill with gone curve,
+            or an object that is not a curve (excluding SDF part).
+    """
+    from freecad.fields.core.input.fld_tool_manager import selected_nodes_by_part, selected_parts
+    from freecad.fields.core.graph.fill_access import node_fill, node_fill_curve
+    from freecad.fields.core.graph.modifier_access import is_graph_object
+
+    curves = []
+    fills = []
+
+    hits = selected_nodes_by_part() + [
+        (p, ids) for p in selected_parts() for ids in [_only_fills(p)] if ids]
+    for sdf, node_ids in hits:
+        for nid in node_ids:
+            if skip is not None and sdf is skip[0] and nid == skip[1]:
+                continue
+            if node_fill(sdf, nid) is None:
+                raise ValueError(f"selected node '{nid}' is not a Fill")
+            c = node_fill_curve(sdf, nid)
+            if c is None:
+                raise ValueError(f"Fill node '{nid}' has no curve")
+            if not any(getattr(c, "Name", None) == getattr(existing, "Name", None) for existing in curves):
+                curves.append(c)
+            if (sdf, nid) not in fills:
+                fills.append((sdf, nid))
+
+    selection = FreeCADGui.Selection.getSelection() if sel is None else sel
+    for obj in (selection or []):
+        if is_graph_object(obj):
+            continue
+        if not is_cage_member(obj):
+            raise ValueError(f"selected object '{getattr(obj, 'Label', obj)}' is not a curve")
+        if not any(getattr(obj, "Name", None) == getattr(existing, "Name", None) for existing in curves):
+            curves.append(obj)
+
+    return curves, fills
+
+
+def _only_fills(part):
+    """The Fill ids of `part` when every branch of it is a bare Fill, else []."""
+    from freecad.fields.core.graph.branch_graph import root_branches
+    from freecad.fields.core.graph.fill_access import node_fill
+    ids = root_branches(json.loads(part.FieldGraphJson or "{}")) or []
+    return ids if all(node_fill(part, i) is not None for i in ids) else []
+
+
+def _refuse_fills(fills):
+    """True, and the user is told why, when one of `fills` can't be taken out of its part."""
+    from freecad.fields.core.graph.branch_graph import remove_branch
+    graphs = {}
+    for sdf, fid in fills:
+        try:
+            graphs[sdf.Name] = remove_branch(graphs.get(sdf.Name) or json.loads(sdf.FieldGraphJson), fid)
+        except ValueError as e:
+            _refuse(f"cannot remove Fill node '{fid}': {e}")
+            return True
+    return False
+
+
+def _take_fills(fills, keep, delete_empty=True):
+    """Remove `fills` from their parts, then, with `delete_empty`, each part other than `keep`
+    that this left empty. The caller owns the transaction."""
+    from freecad.fields import api
+    from freecad.fields.core.graph.branch_graph import remove_branch, root_branches
+    from freecad.fields.core.graph.sdf_parts import remove_part
+    parts = []
+    for sdf, fid in fills:
+        api._write_graph(sdf, remove_branch(json.loads(sdf.FieldGraphJson), fid))
+        if sdf not in parts:
+            parts.append(sdf)
+    for sdf in parts:
+        if delete_empty and sdf is not keep and root_branches(json.loads(sdf.FieldGraphJson)) == []:
+            remove_part(sdf)
+
+
+def _set_visible(objects, on):
+    """Set Visibility on each object that has a ViewObject."""
+    for obj in objects:
+        vo = getattr(obj, "ViewObject", None)
+        if vo:
+            vo.Visibility = on
+
+
+def _hide_inputs(curves):
+    """Hide the `curves` a cage reads, unless cage X-ray is on.
+
+    With X-ray on the cage net draws through its inputs, so they are left
+    visible.
+    """
+    from freecad.fields.core.fld_settings import get_cage_xray
+    if not get_cage_xray():
+        _set_visible(list(curves), False)
+
+
+def add_to_cage(sdf, cage_id, curves, fills=()):
+    """Safely adds member curves and removes the consumed `fills`, [(part, node id)], in one
+    transaction."""
+    doc = getattr(sdf, "Document", None)
     if not doc:
         return
 
     def action():
+        if _refuse_fills(fills):
+            return
         try:
-            doc.openTransaction("Add to Assembly")
-            current_members = list(cage_obj.Members)
-            for obj in objects:
-                if obj not in current_members:
-                    current_members.append(obj)
-            cage_obj.Members = current_members
-            
-            # Hide the newly added objects
-            for obj in objects:
-                if hasattr(obj, "ViewObject") and obj.ViewObject:
-                    obj.ViewObject.Visibility = False
-                    
+            doc.openTransaction("Add to Cage")
+            current = node_cage_curves(sdf, cage_id)
+            current_names = {getattr(c, "Name", None) for c in current}
+            new_curves = [c for c in curves if getattr(c, "Name", None) not in current_names]
+            all_curves = list(current) + new_curves
+            write_node_cage_curves(sdf, cage_id, all_curves)
+
+            _take_fills(fills, keep=sdf)
+            _hide_inputs(new_curves)
             doc.commitTransaction()
             doc.recompute()
         except Exception as e:
             doc.abortTransaction()
-            fld_logger.error(f"Add to Assembly failed: {e}")
-            
+            fld_logger.error(f"Add to Cage failed: {e}")
+
     QtCore.QTimer.singleShot(0, action)
 
-def remove_from_assembly(cage_obj, objects):
-    """Safely removes member patches or curves from an existing assembled cage."""
-    doc = cage_obj.Document
+
+def remove_from_cage(sdf, cage_id, curves):
+    """Safely removes member curves from an existing cage node."""
+    doc = getattr(sdf, "Document", None)
     if not doc:
         return
 
     def action():
+        current = node_cage_curves(sdf, cage_id)
+        gone_names = {getattr(c, "Name", None) for c in curves}
+        remaining = [c for c in current if getattr(c, "Name", None) not in gone_names]
+        if not remaining:
+            _refuse("cannot remove every curve: a Cage needs at least one")
+            return
         try:
-            doc.openTransaction("Remove from Assembly")
-            current_members = list(cage_obj.Members)
-            for obj in objects:
-                if obj in current_members:
-                    current_members.remove(obj)
-            cage_obj.Members = current_members
-            
-            # Show the removed objects again
-            for obj in objects:
-                if hasattr(obj, "ViewObject") and obj.ViewObject:
-                    obj.ViewObject.Visibility = True
-                    
+            doc.openTransaction("Remove from Cage")
+            write_node_cage_curves(sdf, cage_id, remaining)
+            _set_visible(curves, True)
             doc.commitTransaction()
             doc.recompute()
         except Exception as e:
             doc.abortTransaction()
-            fld_logger.error(f"Remove from Assembly failed: {e}")
-            
+            fld_logger.error(f"Remove from Cage failed: {e}")
+
     QtCore.QTimer.singleShot(0, action)
+
 
 class CommandFldCageFromSurfaces:
     """Command to build a cage from selected surface patches and curve loops."""
@@ -71,142 +179,107 @@ class CommandFldCageFromSurfaces:
         from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
         return {
             'Pixmap': 'SDF_Cage', # Reuse the cage icon
-            'MenuText': 'Cage from Surfaces',
-            'ToolTip': rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Builds an editable cage from the selected surface patches and curve loops.\nSelect surface patches or closed curve loops.")),
+            'MenuText': QT_TRANSLATE_NOOP("Fields", 'Cage from Surfaces'),
+            'ToolTip': rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Builds an editable cage from the selected Fills and curves.\nSelect Fills, closed curves (3 or 4 segments) or open curves that join end to end.\nA Fill's tension is not carried: each face is a Coons patch of the boundary.")),
         }
 
     def IsActive(self):
         if FreeCAD.ActiveDocument is None:
             return False
-        sel = FreeCADGui.Selection.getSelection()
-        if not sel:
+        try:
+            return len(cage_members()[0]) >= 1
+        except Exception:
             return False
-        # Active if all selected objects are surface or curve shape type
-        return all(getattr(obj, "ShapeType", None) in ("surface", "curve") for obj in sel)
 
     def Activated(self):
-        sel = FreeCADGui.Selection.getSelection()
-        if not sel:
+        try:
+            curves, fills = cage_members()
+        except ValueError as e:
+            _refuse(f"Cage from Surfaces: {e}. Select only Fills and curves.",
+                    "Cage from Surfaces")
             return
+        if not curves:
+            return
+
+        target = fills[0][0] if fills else None   # the first Fill's part becomes the cage's
 
         def action():
             doc = FreeCAD.activeDocument()
             if not doc:
                 return
-            transaction_open = False
+
+            from freecad.fields.core.graph.curve_access import curve_spline
+            if _refuse_fills(fills):      # before anything is written
+                return
+
             try:
-                # 1. Build initial field from members
-                patch_specs = []
-                surfaces = [m for m in sel if getattr(m, "ShapeType", None) == "surface"]
-                curves = [m for m in sel if getattr(m, "ShapeType", None) == "curve"]
-                
-                for surf in surfaces:
-                    spec = _surface_to_patch_spec(surf)
-                    if spec:
-                        patch_specs.append(spec)
-                        
-                loops = _find_curve_loops(curves)
-                for chained in loops:
-                    corners = []
-                    patch_handles = []
-                    for curve, is_reversed in chained:
-                        c_start = curve.value(1.0) if is_reversed else curve.value(0.0)
-                        h0 = curve.value(2.0/3.0) if is_reversed else curve.value(1.0/3.0)
-                        h1 = curve.value(1.0/3.0) if is_reversed else curve.value(2.0/3.0)
-                        pl = curve.Placement
-                        if pl:
-                            c_start = pl.multVec(c_start)
-                            h0 = pl.multVec(h0)
-                            h1 = pl.multVec(h1)
-                        corners.append([c_start.x, c_start.y, c_start.z])
-                        patch_handles.append([h0.x, h0.y, h0.z])
-                        patch_handles.append([h1.x, h1.y, h1.z])
-                    spec = {
-                        "corners": np.array(corners, dtype=np.float64),
-                        "handles": np.array(patch_handles, dtype=np.float64)
-                    }
-                    patch_specs.append(spec)
-                    
+                # 1. Build initial field from the curves
+                patch_specs = patch_specs_from_splines([curve_spline(c) for c in curves])
                 if not patch_specs:
-                    fld_logger.error("Assemble Solid: No valid patches or curve loops could be extracted.")
+                    _refuse("Cage from Surfaces: no face could be made. " + _WHAT_TO_SELECT,
+                            "Cage from Surfaces")
                     return
 
                 # Build welded cage field
                 cage = SdfCageField.from_patches(patch_specs, sign_mode="winding")
-                
+            except Exception as e:
+                _refuse(f"Cage from Surfaces: {e}. " + _WHAT_TO_SELECT, "Cage from Surfaces")
+                return
+
+            transaction_open = False
+            # Cancel in the editor this opens undoes back to here: the cage, the new part when
+            # there was none, and the consumed Fills (None when the document keeps no undo).
+            from freecad.fields.tools.fld_base import undo_base_of, restore_without_undo
+            undo_base = undo_base_of(doc)
+            touched = []
+            for p, _fid in fills:
+                if p not in touched:
+                    touched.append(p)
+            restore_graph = [restore_without_undo(doc, p) for p in (touched or [None])]
+            shown = [c for c in curves if getattr(c, "ViewObject", None) and c.ViewObject.Visibility]
+
+            def restore():
+                for put_back in restore_graph:
+                    put_back()
+                _set_visible(shown, True)
+
+            try:
                 doc.openTransaction("Cage from Surfaces")
                 transaction_open = True
 
-                # 2. Create the cage Fields object
-                obj = fld_object.create_fld_object(name="FldCage", shape_type="sdf")
-                
-                # Add cage properties
-                if not hasattr(obj, "SdfType"):
-                    obj.addProperty("App::PropertyString", "SdfType", "Sdf", "SDF primitive type")
-                obj.SdfType = "cage"
-                
-                if not hasattr(obj, "FaceVertices"):
-                    obj.addProperty("App::PropertyIntegerList", "FaceVertices", "Sdf", "Flattened face vertex indices")
-                if not hasattr(obj, "FaceSizes"):
-                    obj.addProperty("App::PropertyIntegerList", "FaceSizes", "Sdf", "Vertex count per face")
-                if not hasattr(obj, "EdgeVertices"):
-                    obj.addProperty("App::PropertyIntegerList", "EdgeVertices", "Sdf", "Edge endpoint indices")
-                if not hasattr(obj, "HandleTypes"):
-                    obj.addProperty("App::PropertyIntegerList", "HandleTypes", "Sdf", "Handle type per handle")
-                if not hasattr(obj, "EdgeStraight"):
-                    obj.addProperty("App::PropertyIntegerList", "EdgeStraight", "Sdf", "Straight edge flags")
-                if not hasattr(obj, "EdgeSharpness"):
-                    obj.addProperty("App::PropertyFloatList", "EdgeSharpness", "Sdf", "Edge sharpness values")
-                if not hasattr(obj, "SignMode"):
-                    obj.addProperty("App::PropertyEnumeration", "SignMode", "Sdf", "Inside/Outside sign mode")
-                    obj.SignMode = ["closest", "winding"]
-                    obj.SignMode = "winding"
-                if not hasattr(obj, "Members"):
-                    obj.addProperty("App::PropertyLinkList", "Members", "Sdf", "Assembly member patches/curves")
-                
-                # Hide original member objects
-                for m in sel:
-                    if hasattr(m, "ViewObject") and m.ViewObject:
-                        m.ViewObject.Visibility = False
-                
-                obj.Members = list(sel)
-                
-                # Store vertices and handles
-                all_pts = list(cage.vertices) + list(cage.handles)
-                obj.Points = [FreeCAD.Vector(float(p[0]), float(p[1]), float(p[2])) for p in all_pts]
-                obj.FaceVertices = [v for face in cage._face_verts for v in face]
-                obj.FaceSizes = [len(face) for face in cage._face_verts]
-                obj.EdgeVertices = [v for edge in cage._edges for v in edge]
-                obj.HandleTypes = list(cage._handle_types)
-                obj.EdgeStraight = [1 if es else 0 for es in getattr(cage, "_edge_straight", [])]
-                obj.EdgeSharpness = [float(s) for s in getattr(cage, "_edge_sharpness", [])]
-                obj.Placement = FreeCAD.Placement() # world space coordinates
-                
-                obj.Proxy.SdfField = cage
-                
+                params = cage_params_from_field(cage)
+                params["sign_mode"] = "winding"
+                target_sdf, cid = add_cage_to_part(doc, params, curves, part=target)
+
+                # With no undo a deleted part could not come back on Cancel: it stays, empty.
+                _take_fills(fills, keep=target_sdf, delete_empty=undo_base is not None)
+
+                _hide_inputs(curves)
                 doc.commitTransaction()
-                
-                # Recompute and open the edit tool
-                label = f"{obj.Document.Name}.{obj.Name}"
-                from freecad.fields.core.render.fld_scene_voxel_renderer import FldSceneVoxelRenderer
-                FldSceneVoxelRenderer.get_instance().update_field(label, cage)
-                obj.touch()
-                
+                transaction_open = False
+
+                target_sdf.Document.recompute([target_sdf])
+                from freecad.fields.core.objects.fld_object import apply_shaded_display_mode
+                apply_shaded_display_mode(target_sdf)
+
+                FreeCADGui.Selection.clearSelection()
+                FreeCADGui.Selection.addSelection(doc.Name, target_sdf.Name, cid)
+
                 def start_edit():
-                    obj.Document.recompute([obj])
-                    fld_object.apply_shaded_display_mode(obj)
-                    from freecad.fields.tools import edit_tool
-                    FreeCADGui.Selection.clearSelection()
-                    FreeCADGui.Selection.addSelection(obj)
-                    edit_tool.activate()
-                
+                    from freecad.fields.tools.cage_tool import CageEditTool
+                    tool = CageEditTool()
+                    tool._undo_fallback = restore if undo_base is None else None
+                    tool.edit_object(target_sdf, node_id=cid, select_node=cid,
+                                     undo_base=undo_base)
+
                 QtCore.QTimer.singleShot(0, start_edit)
-                
+
             except Exception as e:
                 if transaction_open:
                     doc.abortTransaction()
                 fld_logger.error(f"Assemble Solid error: {e}")
-                
+
         QtCore.QTimer.singleShot(0, action)
+
 
 FreeCADGui.addCommand('Fields_CageFromSurfaces', CommandFldCageFromSurfaces())

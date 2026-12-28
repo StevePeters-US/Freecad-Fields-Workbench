@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="cardGrey" x1="6" y1="8" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="1" style="stop-color:#babdb6"/>
+    </linearGradient>
+    <linearGradient id="cardOrange" x1="36" y1="22" x2="58" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </linearGradient>
+  </defs>
+  <!-- Bezier Graph Wires (2px Outline + 2px Highlight) -->
+  <path d="M 26,18 C 32,18 30,30 38,30 M 26,46 C 32,46 30,34 38,34" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 26,18 C 32,18 30,30 38,30 M 26,46 C 32,46 30,34 38,34" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <!-- Input Node Card 1 (Top Left) -->
+  <rect x="6" y="8" width="20" height="18" rx="3" style="fill:url(#cardGrey);stroke:#2e3436;stroke-width:2"/>
+  <rect x="8" y="10" width="16" height="14" rx="2" style="fill:none;stroke:#eeeeec;stroke-width:2"/>
+  <!-- Input Node Card 2 (Bottom Left) -->
+  <rect x="6" y="38" width="20" height="18" rx="3" style="fill:url(#cardGrey);stroke:#2e3436;stroke-width:2"/>
+  <rect x="8" y="40" width="16" height="14" rx="2" style="fill:none;stroke:#eeeeec;stroke-width:2"/>
+  <!-- Output Field Card (Right, Orange Signature) -->
+  <rect x="38" y="20" width="20" height="24" rx="3" style="fill:url(#cardOrange);stroke:#321900;stroke-width:2"/>
+  <rect x="40" y="22" width="16" height="20" rx="2" style="fill:none;stroke:#fcaf3e;stroke-width:2"/>
+  <!-- Node Sockets -->
+  <circle cx="26" cy="18" r="3" style="fill:#fce94f;stroke:#302b00;stroke-width:2"/>
+  <circle cx="26" cy="46" r="3" style="fill:#729fcf;stroke:#0b1521;stroke-width:2"/>
+  <circle cx="38" cy="32" r="3" style="fill:#fcaf3e;stroke:#321900;stroke-width:2"/>
+</svg>

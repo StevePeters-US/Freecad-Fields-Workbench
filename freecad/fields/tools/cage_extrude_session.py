@@ -9,8 +9,23 @@ from freecad.fields.core import fld_logger
 from freecad.fields.core import fld_perf
 from freecad.fields.core.sdf.sdf_face_extrude import newell_normal
 from freecad.fields.core.objects.fld_face_extrude_objects import ring_handles, ring_rest_handles, carry_ring_handles_to_cap
-from freecad.fields.core.objects.fld_deform_objects import push_extrusion, set_last_extrusion_top, pop_extrusion
+from freecad.fields.core.graph.cage_access import DeformBuild, params_to_local
 from freecad.fields.core.sdf.sdf.cage import CageTopology
+
+
+def _rows(arr):
+    """An (n,3) array as plain [x, y, z] lists, the node's record format."""
+    return [[float(p[0]), float(p[1]), float(p[2])] for p in np.asarray(arr, dtype=np.float64)]
+
+
+def _local_record(placement, base_ring, top_ring, base_handles):
+    """One extrusion record from world-space rings, in the node's local frame."""
+    rec = {
+        "base_ring": _rows(base_ring),
+        "top_ring": _rows(top_ring),
+        "base_handles": _rows(base_handles) if base_handles is not None else None,
+    }
+    return params_to_local({"extrusions": [rec]}, placement)["extrusions"][0]
 
 
 class CageExtrudeSession:
@@ -27,6 +42,10 @@ class CageExtrudeSession:
         self.plane_origin = None
         self.world_start = None
         self.gizmo = None
+        self.build = None     # DeformBuild: the node's params and input field, taken once
+        self.records = None   # the node's extrusion records plus the pending one; memory only,
+                              # LOCAL frame (the node's); everything else here is world space
+        self.top_ring = None  # the pending record's top ring, world space
 
     def dispose(self):
         """Clear and drop the extrude gizmo."""
@@ -70,8 +89,14 @@ class CageExtrudeSession:
             place_on_geometry=False,
         ) or self.plane_origin
 
-        with fld_perf.phase(f"push extrusion record (face {fi})", category="cage"):
-            push_extrusion(tool._target_obj, base_ring, base_ring, base_handles)
+        # The record list lives here for the life of this one extrusion. Nothing is
+        # written to the node until commit().
+        with fld_perf.phase(f"begin extrusion record (face {fi})", category="cage"):
+            self.build = DeformBuild(tool._target_obj, node_id=tool._node_id)
+            self.records = list(self.build.params.get("extrusions") or [])
+            self.top_ring = np.array(base_ring, dtype=np.float64)
+            self.records.append(_local_record(
+                tool._frame, base_ring, base_ring, base_handles))
         self.active = True
 
     def update_drag(self):
@@ -101,22 +126,24 @@ class CageExtrudeSession:
         # Only the analytic E is rebuilt per tick. The topology grows once, at
         # commit -- rebuilding the cage every tick is the 17 ms/tick regression.
         t0 = time.perf_counter()
-        new_field = set_last_extrusion_top(
-            tool._target_obj, self.base_ring + sweep)
+        self.top_ring = self.base_ring + sweep
+        self.records[-1]["top_ring"] = _local_record(
+            tool._frame, self.base_ring, self.top_ring, None)["top_ring"]
+        new_field = self.build.field(extrusions=self.records)
+        if new_field is not None:
+            tool._set_live_field(new_field)
         if metrics is not None:
             metrics["mutate_cage"] = metrics.get("mutate_cage", 0.0) + (time.perf_counter() - t0)
         if new_field is not None:
             t0 = time.perf_counter()
-            from freecad.fields.core.render.fld_scene_voxel_renderer import FldSceneVoxelRenderer
-            label = f"{tool._target_obj.Document.Name}.{tool._target_obj.Name}"
-            FldSceneVoxelRenderer.get_instance().update_field(label, new_field)
+            tool._show(new_field)
             if metrics is not None:
                 metrics["commit_field"] = metrics.get("commit_field", 0.0) + (time.perf_counter() - t0)
 
         if tool.points_root:
             if self.gizmo is None:
                 self.gizmo = ExtrudeGizmo(tool.points_root)
-            field = getattr(getattr(tool._target_obj, "Proxy", None), "SdfField", None)
+            field = tool._live_field()
             if field is not None and self.face is not None:
                 ring = list(field._face_verts[self.face])
                 # The gizmo is drawn, so every point of it must be in the CURRENT
@@ -163,17 +190,16 @@ class CageExtrudeSession:
         from freecad.fields.core.sdf.sdf.cage_deform import SdfCageDeformField
         obj = tool._target_obj
         fi = self.face
-        field = getattr(getattr(obj, "Proxy", None), "SdfField", None)
+        field = tool._live_field()
         if fi is None or not isinstance(field, SdfCageDeformField):
             return
 
         base_ring = self.base_ring
         base_handles = self.base_handles
-        from freecad.fields.core.objects.fld_deform_objects import FldDeformCageProxy
-        records = FldDeformCageProxy._extrusion_records(obj)
+        records = self.records
         if not records:
             return
-        top_ring = records[-1][1]
+        top_ring = np.array(self.top_ring, dtype=np.float64)
         sweep = top_ring - base_ring
         k = len(base_ring)
         ring = list(field._face_verts[fi])
@@ -195,7 +221,7 @@ class CageExtrudeSession:
         cap_curr = {n0 + i: field.vertices[ring[i]] + sweep[i] for i in range(k)}
 
         new_field = tool._rebuild_cage_from_topology(
-            topo, vertex_map=v_map, vertex_overrides=cap_curr)
+            topo, vertex_map=v_map, vertex_overrides=cap_curr, extrusions=records)
 
         # Cap curvature: the cap ring inherits the source face's arc handles, carried
         # along the sweep. Same transform build_extrusion_cage uses -- one helper.
@@ -211,18 +237,36 @@ class CageExtrudeSession:
         self.face = None
         self.base_ring = None
         self.base_handles = None
+        self.records = None
+        self.top_ring = None
+        self.build = None
+        if new_field is None:
+            # The rebuild was refused (face budget): nothing was written, so put
+            # back what the node says rather than leave the drag's field showing.
+            self._restore_field_from_node()
+
+    def _restore_field_from_node(self):
+        """Put back what the node says and draw it: the tool's field is the deform node's
+        again and the SDF redraws from FieldGraphJson (drop_preview)."""
+        tool = self.tool
+        obj = tool._target_obj
+        proxy = getattr(obj, "Proxy", None)
+        if proxy is None:
+            return
+        from freecad.fields.core.graph.cage_access import deform_node_field
+        tool._set_live_field(deform_node_field(obj, tool._node_id))
+        proxy.drop_preview(obj)
 
     def cancel(self):
-        """Discard the pending extrusion record and restore the pre-extrude field."""
+        """Drop the in-memory record and restore the field from the node. Writes nothing."""
         tool = self.tool
         obj = tool._target_obj
         if obj is not None and self.face is not None:
-            new_field = pop_extrusion(obj)
             self.face = None
-            if new_field is not None:
-                from freecad.fields.core.render.fld_scene_voxel_renderer import FldSceneVoxelRenderer
-                label = f"{obj.Document.Name}.{obj.Name}"
-                FldSceneVoxelRenderer.get_instance().update_field(label, new_field)
+            self.records = None
+            self.top_ring = None
+            self.build = None
+            self._restore_field_from_node()
         if self.gizmo:
             self.gizmo.clear()
         if tool.view:

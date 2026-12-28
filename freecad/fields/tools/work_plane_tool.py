@@ -2,7 +2,7 @@
 import FreeCAD
 import FreeCADGui
 from PySide import QtCore
-from .fld_base import FldBase
+from .fld_base import FldBase, recompute_later
 from freecad.fields.tools.gizmo_driver import GizmoDriverMixin
 from freecad.fields.core.objects.fld_workplane import create_fld_workplane
 from freecad.fields.core import fld_logger
@@ -11,6 +11,7 @@ import math
 from pivy import coin
 from freecad.fields.core.input.gizmo.models import GizmoFrame, HandleId, Kind, handle_set
 from freecad.fields.core.input.gizmo.transform import delta_rotation
+from freecad.fields.ui_helpers import show_task_panel
 
 class WorkPlaneTaskPanel:
     """Task panel for the Work Plane tool to ensure proper cleanup."""
@@ -56,8 +57,8 @@ class WorkPlaneGizmoTarget(SelectionGizmoTarget):
     Length/Width. World offers only the moves: a world ring would tilt the plane and world
     cubes don't line up with Length/Width. With a corner selected (Round 10b) the frame sits
     on that corner and an arrow or square moves it: the in-plane parts resize the plane with
-    the opposite corner held, the normal part moves the whole plane. The ring and the cubes
-    still act about the centre. Every apply is a total from the snapshot. The centre box is
+    the opposite corner held, the normal part moves the whole plane. The ring still
+    acts about the centre; a cube moves its own side, or both with Mirrored Scaling. Every apply is a total from the snapshot. The centre box is
     uniform scale only (Length and Width together), in both spaces: its plain press belongs to
     the centre sphere, which drops the plane onto a surface (`WorkPlaneCreator._tool_press`)."""
 
@@ -76,6 +77,11 @@ class WorkPlaneGizmoTarget(SelectionGizmoTarget):
     def pivot(self, centre):
         obj = self.tool._plane_obj()
         return FreeCAD.Vector(obj.Placement.Base) if obj is not None else centre
+
+    def scale_points(self):
+        obj = self.tool._plane_obj()
+        return [obj.Placement.multVec(_corner_local(_mm(obj.Length), _mm(obj.Width), k))
+                for k in range(4)]
 
     def offered(self):
         return self.WORLD if self.tool._gizmo_space == "world" else self.LOCAL
@@ -100,8 +106,15 @@ class WorkPlaneGizmoTarget(SelectionGizmoTarget):
             pl.Rotation = delta_rotation(delta).multiply(pl0.Rotation)
             obj.Placement = pl
         elif kind is Kind.SCALE:
-            obj.Length = max(self.MIN_SIZE, l0 * delta.scale["x"])
-            obj.Width = max(self.MIN_SIZE, w0 * delta.scale["y"])
+            length = max(self.MIN_SIZE, l0 * delta.scale["x"])
+            width = max(self.MIN_SIZE, w0 * delta.scale["y"])
+            obj.Length, obj.Width = length, width
+            # The pivot stays where it is on the plane: a side, or the centre.
+            off = pl0.inverse().multVec(delta.pivot)
+            pl = FreeCAD.Placement(pl0)
+            pl.Base = pl0.multVec(FreeCAD.Vector(off.x * (1.0 - length / l0),
+                                                 off.y * (1.0 - width / w0), 0))
+            obj.Placement = pl
         else:
             pl = FreeCAD.Placement(pl0)
             if corner is None:
@@ -137,12 +150,13 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
     Document mutation happens on the drag tick (`_drag_update`), the same as
     every other interactive tool -- FldBase already mixes in DragTimerMixin, this
     tool simply never used it. It used to mutate and recompute directly in
-    `handle_move`, on every motion event (IF-016); `handle_move` now does hover
+    `handle_move`, on every motion event; `handle_move` now does hover
     feedback only.
     """
     
     GIZMO_TARGET = WorkPlaneGizmoTarget
     MULTI_SELECT = False
+    _plane_tx_doc = None   # the document holding the open "Create Work Plane" step, if any
 
     CORNER_COLOR   = (1.0, 0.5, 0.0)    # orange at rest
     CENTRE_COLOR   = (1.0, 1.0, 0.0)    # yellow
@@ -223,9 +237,7 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
         self._is_new = True
         # Create preview object
         try:
-            self._preview_obj = create_fld_workplane(name="Fld_WorkPlane_Preview")
-            if self._preview_obj:
-                self._preview_obj.Label = "Work Plane Preview"
+            self._preview_obj = self._new_preview()
         except Exception as e:
             fld_logger.error(f"WorkPlaneCreator preview creation error: {e}")
 
@@ -264,7 +276,10 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
         # Show Task Panel to manage lifecycle
         self.task_panel = WorkPlaneTaskPanel(self)
         gui_doc = FreeCADGui.getDocument(self.doc.Name)
-        FreeCADGui.Control.showDialog(self.task_panel, gui_doc)
+        if not show_task_panel(self.task_panel, gui_doc):
+            self.task_panel = None
+            self.terminate()
+            return
         self._dialog_open = True
 
         self.update_handles()
@@ -272,6 +287,56 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
 
     def get_handled_types(self):
         return ["FldWorkPlane"]
+
+    # --- the "Create Work Plane" undo step: preview creation to Accept --------------------
+
+    def _new_preview(self):
+        """Open the "Create Work Plane" step and create the preview plane inside it. Nothing
+        else may open a transaction until it is committed or aborted (a nested openTransaction
+        commits it early; the gizmo's drags join it, `_gizmo_in_open_step`). None, with no
+        step open, when there is no document."""
+        doc = FreeCAD.activeDocument()
+        if doc is None:
+            return None
+        doc.openTransaction("Create Work Plane")
+        self._plane_tx_doc = doc
+        try:
+            obj = create_fld_workplane(name="Fld_WorkPlane_Preview")
+        except Exception:
+            self._abort_plane_transaction()
+            raise
+        obj.Label = "Work Plane Preview"
+        return obj
+
+    def _gizmo_in_open_step(self):
+        return self._plane_tx_doc is not None
+
+    def _commit_plane_transaction(self):
+        """Close the step, keeping the accepted plane."""
+        doc, self._plane_tx_doc = self._plane_tx_doc, None
+        if doc is not None:
+            doc.commitTransaction()
+
+    def _abort_plane_transaction(self):
+        """Abort the open step (if any): the preview plane is removed and the undo list is as
+        it was. The tool forgets the preview."""
+        doc, self._plane_tx_doc = self._plane_tx_doc, None
+        if doc is None:
+            return
+        doc.abortTransaction()
+        self._preview_obj = None
+        self._active_obj = None
+
+    def _forget_document(self):
+        self._plane_tx_doc = None       # the open step goes with the document
+        super()._forget_document()
+
+    def terminate(self):
+        """A tool that ends without accepting its plane (Esc, a tool switch, Accept before a
+        click) aborts its step at once, not on the deferred cleanup: no other transaction may
+        open meanwhile and commit it early."""
+        self._abort_plane_transaction()
+        super().terminate()
 
     def edit_object(self, obj):
         """Load an existing workplane into the tool for editing."""
@@ -281,15 +346,9 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
         self.state = 1
         self._sync_drag_timer()   # hover-only state; no preview to follow the cursor
         self._is_new = False
-        # Remove the preview if we are editing
-        if self._preview_obj:
-            try:
-                # Targeted doc cleanup instead of full _do_terminate()
-                if self.doc and self.doc.getObject(self._preview_obj.Name):
-                    self.doc.removeObject(self._preview_obj.Name)
-            except Exception as e:
-                fld_logger.debug(f"WorkPlaneCreator.edit_object: Failed to remove preview: {e}")
-            self._preview_obj = None
+        # Editing an existing plane: the preview and its step go (the abort removes the preview).
+        self._abort_plane_transaction()
+        self._preview_obj = None
 
         self.update_handles()
         self._init_gizmo()
@@ -319,7 +378,6 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
         self._dispose_gizmo(commit=True)
         # Stop ticking before committing; reset_state() restarts it if we repeat.
         self._stop_drag_timer()
-        self._finished = True
         obj = self._active_obj or self._preview_obj or self._editing_obj
         is_new_creation = self._is_new
         
@@ -327,11 +385,13 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
             if is_new_creation:
                 obj.Label = "Work Plane"
                 fld_logger.info(f"WorkPlane accepted: {obj.Label}")
+                if self._plane_tx_doc is not None:
+                    self._plane_tx_doc.recompute()
+                self._commit_plane_transaction()
             else:
                 fld_logger.info(f"WorkPlane edit finished: {obj.Label}")
             
             if self.autorepeat and is_new_creation:
-                self._finished = False # Reset for next one if we repeat
                 self._active_obj = None
                 self._preview_obj = None
                 self._editing_obj = None
@@ -340,14 +400,12 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
                 
                 # Create fresh preview for the next one (Accept & Repeat)
                 try:
-                    self._preview_obj = create_fld_workplane(name="Fld_WorkPlane_Preview")
-                    self._preview_obj.Label = "Work Plane Preview"
+                    self._preview_obj = self._new_preview()
                     self._is_new = True
                 except Exception as e:
                     fld_logger.error(f"WorkPlaneCreator repeat preview error: {e}")
             else:
                 # If we were editing, or autorepeat is False, we are DONE. Terminate the tool.
-                self._finished = True
                 self.terminate()
             
             if FreeCAD.ActiveDocument:
@@ -544,7 +602,7 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
 
     def on_button1_down(self, event_dict):
         """No gizmo yet (state 0): the click drops the plane. Otherwise the driver: TYPED
-        commits (D-49), then the spheres, then the gizmo. A click on nothing in state 1
+        commits, then the spheres, then the gizmo. A click on nothing in state 1
         deselects and is consumed."""
         if self.gizmo_controller is None:
             return self.handle_click(event_dict)
@@ -597,8 +655,7 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
                     # state 1 stops the tick timer that would otherwise pick it up.
                     obj = self._active_obj
                     if obj is not None:
-                        QtCore.QTimer.singleShot(
-                            0, lambda o=obj: o.Document.recompute([o]))
+                        recompute_later(self.doc, [obj])
 
                     self.state = 1
                     self._sync_drag_timer()
@@ -642,17 +699,12 @@ class WorkPlaneCreator(SelectionGizmoMixin, FldBase):
 
     def _tool_press(self, event_dict):
         """State 1: a corner is selected (the gizmo edits it); the centre deselects and
-        starts the move onto the surface under the cursor (state 3). With Shift held the
-        centre is left to the gizmo's box under it (uniform scale, D-59); Shift is the
-        gizmo host's, the one the controller reads at the same press. False on a miss."""
+        starts the move onto the surface under the cursor (state 3). False on a miss."""
         if self.state != 1:
             return False
         ray_p, ray_d = self._get_ray(event_dict)
         if ray_p is not None and ray_d is not None:
             hit_idx, _ = self._hit_test(ray_p, ray_d)
-            ctl = self.gizmo_controller
-            if hit_idx == 4 and ctl is not None and ctl.host.shift_held():
-                return False
             if hit_idx == 4:
                 self._select_corner(None)
                 self.state = 3

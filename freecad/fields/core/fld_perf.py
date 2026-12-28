@@ -24,7 +24,7 @@ from freecad.fields.core import fld_logger
 
 
 @contextmanager
-def phase(name, category="freecad.fields.tools", min_ms=0.0, sink=None):
+def phase(name, category="tools", min_ms=0.0, sink=None):
     """Time a block and log it with its SDF-evaluation share.
 
     Args:
@@ -38,8 +38,7 @@ def phase(name, category="freecad.fields.tools", min_ms=0.0, sink=None):
             whether its parent will clear `min_ms`, so it hands the line up and
             the parent decides. Without this, a parent at `min_ms=20` and
             children at `min_ms=0` produce orphan child lines with no parent to
-            attribute them to -- which is exactly what CW-001's first pass did,
-            775 lines of `0.0ms` and not one parent. Flush with `flush(sink)`.
+            attribute them to. Flush with `flush(sink)`.
 
     Yields:
         A dict that gains "seconds" on exit, for a caller that wants the number
@@ -68,7 +67,7 @@ def phase(name, category="freecad.fields.tools", min_ms=0.0, sink=None):
                 sink.append(line)
 
 
-def flush(sink, category="freecad.fields.tools"):
+def flush(sink, category="tools"):
     """Log every line a `sink` collected, then empty it."""
     for line in sink:
         fld_logger.debug(line, category=category)

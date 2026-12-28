@@ -6,7 +6,7 @@ Public entry point for the meshing pipeline: mesher selection (`get_active_meshe
 plus re-exports of the pieces the rest of the codebase imports by name
 (`FldMesher`, the three concrete meshers, `MeshTimer`/`mesh_timer`, and the
 post-processing functions). The implementations themselves live split across
-sibling modules — see fld_mesher_architecture skill for the map:
+sibling modules:
 
   mesh_base.py             - FldMesher abstract base (octree build/cache pipeline)
   mesh_shared.py           - vectorized helpers shared by >1 mesher

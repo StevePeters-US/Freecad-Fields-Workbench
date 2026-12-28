@@ -10,14 +10,18 @@ class SdfTwistField(SdfField):
     """Twist deformation wrapping a source SDF field.
 
     Rotates points around the chosen axis by (angle_per_unit * position_along_axis) degrees
-    before sampling the source field.  CPU evaluate() and GPU to_glsl() are stubs.
+    before sampling the source field. The axis passes through `pivot` (a point, in the field
+    frame), and the position along it is measured from `pivot`, so a part twists in place
+    wherever it sits. evaluate(), evaluate_grid() and to_glsl() all do this.
     """
 
-    def __init__(self, source: SdfField, axis: str = "Z", angle_per_unit: float = 1.0):
+    def __init__(self, source: SdfField, axis: str = "Z", angle_per_unit: float = 1.0,
+                 pivot=(0.0, 0.0, 0.0)):
         super().__init__()
         self.source = source
         self.axis = axis          # "X", "Y", or "Z"
         self.angle_per_unit = angle_per_unit  # degrees per mm along axis
+        self.pivot = (float(pivot[0]), float(pivot[1]), float(pivot[2]))  # a point on the axis, mm
 
     # ------------------------------------------------------------------
     # SdfField interface
@@ -42,10 +46,11 @@ class SdfTwistField(SdfField):
         axis_i = AXES.get(self.axis, 2)
 
         rate = sign * math.radians(self.angle_per_unit)
-        lo_t = (bb_min.x, bb_min.y, bb_min.z)[axis_i]
-        hi_t = (bb_max.x, bb_max.y, bb_max.z)[axis_i]
+        lo_t = (bb_min.x, bb_min.y, bb_min.z)[axis_i] - self.pivot[axis_i]
+        hi_t = (bb_max.x, bb_max.y, bb_max.z)[axis_i] - self.pivot[axis_i]
         u_min, u_max, v_min, v_max = swept_rotation_bounds(
-            bb_min, bb_max, axis_u, axis_v, 0.0, 0.0, rate * lo_t, rate * hi_t)
+            bb_min, bb_max, axis_u, axis_v, self.pivot[axis_u], self.pivot[axis_v],
+            rate * lo_t, rate * hi_t)
 
         lo = [bb_min.x, bb_min.y, bb_min.z]
         hi = [bb_max.x, bb_max.y, bb_max.z]
@@ -73,7 +78,9 @@ class SdfTwistField(SdfField):
         ]
         
         r_max = 0.0
+        px, py, pz = self.pivot
         for x, y, z in corners:
+            x, y, z = x - px, y - py, z - pz
             if self.axis == "X":
                 r = math.sqrt(y*y + z*z)
             elif self.axis == "Y":
@@ -88,56 +95,58 @@ class SdfTwistField(SdfField):
     def evaluate(self, point: FreeCAD.Vector) -> float:
         import math
         rate = math.radians(self.angle_per_unit)
-        x, y, z = point.x, point.y, point.z
-        
+        px, py, pz = self.pivot
+        x, y, z = point.x - px, point.y - py, point.z - pz
+
         if self.axis == "X":
             theta = x * rate
             c = math.cos(theta)
             s = math.sin(theta)
-            p_rot = FreeCAD.Vector(x, c * y + s * z, -s * y + c * z)
+            p_rot = FreeCAD.Vector(x + px, c * y + s * z + py, -s * y + c * z + pz)
         elif self.axis == "Y":
             theta = y * rate
             c = math.cos(theta)
             s = math.sin(theta)
-            p_rot = FreeCAD.Vector(c * x - s * z, y, s * x + c * z)
+            p_rot = FreeCAD.Vector(c * x - s * z + px, y + py, s * x + c * z + pz)
         else: # "Z"
             theta = z * rate
             c = math.cos(theta)
             s = math.sin(theta)
-            p_rot = FreeCAD.Vector(c * x + s * y, -s * x + c * y, z)
-            
+            p_rot = FreeCAD.Vector(c * x + s * y + px, -s * x + c * y + py, z + pz)
+
         return self.source.evaluate(p_rot)
 
     def evaluate_grid(self, points: np.ndarray) -> np.ndarray:
         rate = np.radians(self.angle_per_unit)
-        x = points[:, 0]
-        y = points[:, 1]
-        z = points[:, 2]
-        
+        px, py, pz = self.pivot
+        x = points[:, 0] - px
+        y = points[:, 1] - py
+        z = points[:, 2] - pz
+
         pts_rot = np.empty_like(points)
-        
+
         if self.axis == "X":
             theta = x * rate
             c = np.cos(theta)
             s = np.sin(theta)
-            pts_rot[:, 0] = x
-            pts_rot[:, 1] = c * y + s * z
-            pts_rot[:, 2] = -s * y + c * z
+            pts_rot[:, 0] = x + px
+            pts_rot[:, 1] = c * y + s * z + py
+            pts_rot[:, 2] = -s * y + c * z + pz
         elif self.axis == "Y":
             theta = y * rate
             c = np.cos(theta)
             s = np.sin(theta)
-            pts_rot[:, 0] = c * x - s * z
-            pts_rot[:, 1] = y
-            pts_rot[:, 2] = s * x + c * z
+            pts_rot[:, 0] = c * x - s * z + px
+            pts_rot[:, 1] = y + py
+            pts_rot[:, 2] = s * x + c * z + pz
         else: # "Z"
             theta = z * rate
             c = np.cos(theta)
             s = np.sin(theta)
-            pts_rot[:, 0] = c * x + s * y
-            pts_rot[:, 1] = -s * x + c * y
-            pts_rot[:, 2] = z
-            
+            pts_rot[:, 0] = c * x + s * y + px
+            pts_rot[:, 1] = -s * x + c * y + py
+            pts_rot[:, 2] = z + pz
+
         return self.source.evaluate_grid(pts_rot).astype(np.float32)
 
     def _deformed_var(self, ctx, point_var="p") -> str:
@@ -147,19 +156,31 @@ class SdfTwistField(SdfField):
         
         if self.axis == "X":
             ctx.add_custom_helper("twist_x", _GLSL_TWIST_X)
-            return f"twist_x({point_var}, {rate_u})"
+            helper = "twist_x"
         elif self.axis == "Y":
             ctx.add_custom_helper("twist_y", _GLSL_TWIST_Y)
-            return f"twist_y({point_var}, {rate_u})"
+            helper = "twist_y"
         else: # Z
             ctx.add_custom_helper("twist_z", _GLSL_TWIST_Z)
-            return f"twist_z({point_var}, {rate_u})"
+            helper = "twist_z"
+        if self.pivot == (0.0, 0.0, 0.0):
+            return f"{helper}({point_var}, {rate_u})"
+        pivot_u = ctx.uniform("vec3", list(self.pivot))
+        return f"({helper}(({point_var}) - {pivot_u}, {rate_u}) + {pivot_u})"
 
     def to_glsl(self, ctx, point_var="p"):
-        return self.source.to_glsl(ctx, self._deformed_var(ctx, point_var))
+        deformed = self._deformed_var(ctx, point_var)
+        body = self.source.to_glsl(ctx, "p")
+        fn = ctx.get_unique_name("fld_twist_eval")
+        ctx.add_custom_helper(fn, f"float {fn}(vec3 p) {{\n    return {body};\n}}")
+        return f"{fn}({deformed})"
 
     def to_glsl_sample(self, ctx, point_var="p"):
-        return self.source.to_glsl_sample(ctx, self._deformed_var(ctx, point_var))
+        deformed = self._deformed_var(ctx, point_var)
+        body = self.source.to_glsl_sample(ctx, "p")
+        fn = ctx.get_unique_name("fld_twist_sample")
+        ctx.add_custom_helper(fn, f"FldSample {fn}(vec3 p) {{\n    return {body};\n}}")
+        return f"{fn}({deformed})"
 
 
 _GLSL_TWIST_X = """

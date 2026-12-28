@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="banner2d" x1="14" y1="18" x2="50" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="1" style="stop-color:#edd400"/>
+    </linearGradient>
+  </defs>
+  <!-- Darker Swallowtail Back Folds -->
+  <polygon points="6,26 18,26 18,46 6,46 12,36" style="fill:#c4a000;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="58,26 46,26 46,46 58,46 52,36" style="fill:#c4a000;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="14,40 18,37 18,46" style="fill:#302b00;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="50,40 46,37 46,46" style="fill:#302b00;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Arched Front Ribbon -->
+  <path d="M 14,22 Q 32,14 50,22 L 50,40 Q 32,32 14,40 Z" style="fill:url(#banner2d);stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight -->
+  <path d="M 16,24 Q 32,16 48,24 L 48,38 Q 32,30 16,38 Z" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linejoin:round"/>
+</svg>

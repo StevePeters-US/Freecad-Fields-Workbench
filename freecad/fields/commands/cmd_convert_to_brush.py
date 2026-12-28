@@ -19,7 +19,7 @@ class CommandFldConvertToBrush:
         from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
         return {
             "Pixmap": "Fields_ConvertToBrush",
-            "MenuText": "Convert to Brush",
+            "MenuText": QT_TRANSLATE_NOOP("Fields", "Convert to Brush"),
             "ToolTip": rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Saves the selected SDF object as a brush in the sculpt brush library.\nSelect one SDF object.")),
         }
 
@@ -57,13 +57,10 @@ class CommandFldConvertToBrush:
         name = name.strip()
 
         if name in list_brushes():
-            reply = QtWidgets.QMessageBox.question(
-                None, "Overwrite Brush?",
-                f"A brush named '{name}' already exists in the library. Overwrite?",
-                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
-                QtWidgets.QMessageBox.No
-            )
-            if reply != QtWidgets.QMessageBox.Yes:
+            from freecad.fields.ui_helpers import show_question_dialog
+            if not show_question_dialog(
+                    None, "Overwrite Brush?",
+                    f"A brush named '{name}' already exists in the library. Overwrite?"):
                 return
 
         brush = SculptBrush.from_field(field, name, resolution=32)

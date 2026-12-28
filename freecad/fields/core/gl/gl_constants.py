@@ -2,10 +2,9 @@
 """One definition for the GL enum literals independently redefined (as module
 constants, and in `gpu_field_eval.py`'s case retyped inside several
 method-local scopes) across `gl_texture3d.py`, `gl_framebuffer.py`,
-`gl_program.py` and `gpu_field_eval.py` (CR-039).
+`gl_program.py` and `gpu_field_eval.py`.
 
-These are raw ctypes-level OpenGL API constants, not GLSL shader source --
-outside this todo file's GLSL-generation exclusion. Only names that were
+These are raw ctypes-level OpenGL API constants, not GLSL shader source. Only names that were
 genuinely duplicated somewhere are centralized here; a constant used by just
 one file (e.g. `gl_framebuffer.py`'s `GL_FRAMEBUFFER`, or
 `gpu_field_eval.py`'s `GL_SHADER_STORAGE_BUFFER`) stays defined where it's used.

@@ -1,0 +1,182 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/candy_cane_stripes",
+  "name": "Candy Cane Stripes",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Stripes"
+  ],
+  "description": "Reusable diagonal candy cane stripe bands arrayed along the shaft and gated by stripe_count > 0."
+ },
+ "nodes": [
+  {
+   "id": "in_cane_thickness",
+   "type": "graph_input_number",
+   "params": {"name": "cane_thickness", "label": "Thickness", "default": 0.16, "min": 0.08, "max": 0.26, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting cane_thickness."
+  },
+  {
+   "id": "in_hook_radius",
+   "type": "graph_input_number",
+   "params": {"name": "hook_radius", "label": "Hook Radius", "default": 0.17, "min": 0.1, "max": 0.28, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting hook_radius."
+  },
+  {
+   "id": "in_shaft_length",
+   "type": "graph_input_number",
+   "params": {"name": "shaft_length", "label": "Shaft Length", "default": 0.62, "min": 0.3, "max": 0.85, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting shaft_length."
+  },
+  {
+   "id": "in_stripe_count",
+   "type": "graph_input_number",
+   "params": {"name": "stripe_count", "label": "Stripes", "default": 8, "min": 0, "max": 16, "step": 1, "integer": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Exposed setting stripe_count."
+  },
+  {
+   "id": "min_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.58},
+   "visible": true,
+   "pos": [-340.0, 40.0],
+   "comment": "Minimum hook radius."
+  },
+  {
+   "id": "r",
+   "type": "math_2d",
+   "params": {"operation": "max"},
+   "visible": true,
+   "pos": [-140.0, 80.0],
+   "comment": "Effective hook centerline radius."
+  },
+  {
+   "id": "safe_count",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 1.0},
+   "visible": true,
+   "pos": [-340.0, 360.0],
+   "comment": "Clamped stripe count (>= 1) for linear array."
+  },
+  {
+   "id": "span_h",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-140.0, 200.0],
+   "comment": "Vertical span of stripes (shaft_length + r)."
+  },
+  {
+   "id": "spacing_y",
+   "type": "math_2d",
+   "params": {"operation": "div"},
+   "visible": true,
+   "pos": [60.0, 240.0],
+   "comment": "Vertical spacing between stripes."
+  },
+  {
+   "id": "band_h",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.32},
+   "visible": true,
+   "pos": [240.0, 240.0],
+   "comment": "Height of each diagonal stripe band."
+  },
+  {
+   "id": "band_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 4.0},
+   "visible": true,
+   "pos": [60.0, 80.0],
+   "comment": "Wide stripe bar width spanning across the cane."
+  },
+  {
+   "id": "start_y",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": -0.45},
+   "visible": true,
+   "pos": [60.0, 360.0],
+   "comment": "Starting Y near the bottom of the shaft."
+  },
+  {
+   "id": "band_rect",
+   "type": "rectangle",
+   "params": {"center_x": 0.0, "center_y": 0.0, "filled": true},
+   "visible": true,
+   "pos": [460.0, 140.0],
+   "comment": "Single horizontal stripe bar (filled face so combine_2d common clips each band cleanly)."
+  },
+  {
+   "id": "band_tilt",
+   "type": "transform_2d",
+   "params": {"angle_deg": 28.0, "tx": 0.0, "ty": 0.0, "scale_x": 1.0, "scale_y": 1.0},
+   "visible": true,
+   "pos": [700.0, 140.0],
+   "comment": "Tilts the stripe bar diagonally."
+  },
+  {
+   "id": "band_array",
+   "type": "linear_array_2d",
+   "params": {"count_x": 1, "count_y": 8, "spacing_x": 0.0, "spacing_y": 0.1, "angle_deg": 0.0, "row_stagger": 0.0},
+   "visible": true,
+   "pos": [940.0, 200.0],
+   "comment": "Arrays diagonal stripe bars vertically along the cane."
+  },
+  {
+   "id": "band_shift",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "angle_deg": 0.0, "scale_x": 1.0, "scale_y": 1.0},
+   "visible": true,
+   "pos": [1180.0, 200.0],
+   "comment": "Shifts stripe array to cover the full cane height."
+  },
+  {
+   "id": "stripes_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [1420.0, 240.0],
+   "comment": "Gates stripes off when stripe_count == 0."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Stripes"]},
+   "visible": true,
+   "pos": [1660.0, 240.0],
+   "comment": "Emits the diagonal stripe bands."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "min_r", "to_socket": "a"},
+  {"from_node": "min_r", "from_socket": "Value", "to_node": "r", "to_socket": "a"},
+  {"from_node": "in_hook_radius", "from_socket": "Value", "to_node": "r", "to_socket": "b"},
+  {"from_node": "in_stripe_count", "from_socket": "Value", "to_node": "safe_count", "to_socket": "a"},
+  {"from_node": "in_shaft_length", "from_socket": "Value", "to_node": "span_h", "to_socket": "a"},
+  {"from_node": "r", "from_socket": "Value", "to_node": "span_h", "to_socket": "b"},
+  {"from_node": "span_h", "from_socket": "Value", "to_node": "spacing_y", "to_socket": "a"},
+  {"from_node": "safe_count", "from_socket": "Value", "to_node": "spacing_y", "to_socket": "b"},
+  {"from_node": "spacing_y", "from_socket": "Value", "to_node": "band_h", "to_socket": "a"},
+  {"from_node": "r", "from_socket": "Value", "to_node": "band_w", "to_socket": "a"},
+  {"from_node": "in_shaft_length", "from_socket": "Value", "to_node": "start_y", "to_socket": "a"},
+  {"from_node": "band_w", "from_socket": "Value", "to_node": "band_rect", "to_socket": "width"},
+  {"from_node": "band_h", "from_socket": "Value", "to_node": "band_rect", "to_socket": "height"},
+  {"from_node": "band_rect", "from_socket": "Shape", "to_node": "band_tilt", "to_socket": "Shape"},
+  {"from_node": "band_tilt", "from_socket": "Shape", "to_node": "band_array", "to_socket": "Shape"},
+  {"from_node": "band_array", "from_socket": "Shape", "to_node": "band_shift", "to_socket": "Shape"},
+  {"from_node": "start_y", "from_socket": "Value", "to_node": "band_shift", "to_socket": "ty"},
+  {"from_node": "band_shift", "from_socket": "Shape", "to_node": "stripes_switch", "to_socket": "Shape"},
+  {"from_node": "in_stripe_count", "from_socket": "Value", "to_node": "stripes_switch", "to_socket": "enabled"},
+  {"from_node": "stripes_switch", "from_socket": "Shape", "to_node": "out", "to_socket": "Stripes"}
+ ]
+}

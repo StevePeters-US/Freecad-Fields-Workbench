@@ -3,7 +3,7 @@
 core/mesh/mesh_base.py
 
 `FldMesher`, the abstract base every Fields SDF mesher extends. Implements the
-shared octree-build / cache / timing / post-processing pipeline (Template
+shared octree-build / timing / post-processing pipeline (Template
 Method pattern); subclasses provide the isosurface extraction logic via
 `_extract_mesh_geometry`.
 """
@@ -25,43 +25,10 @@ class FldMesher:
         from freecad.fields.core.sdf.sdf_octree import SdfOctreeCache
         mesh_timer.tick()
 
-        proxy = kwargs.get("proxy", None)
-        octree = None
-
-        if proxy is not None:
-            cached_octree = getattr(proxy, "_octree_cache", None)
-            if cached_octree is not None and abs(cached_octree.leaf_size - cell_size) < 1e-6:
-                from freecad.fields.core.sdf.sdf.cage import SdfCageField
-                if isinstance(field, SdfCageField):
-                    current_sig = (len(field.vertices), tuple(tuple(f) for f in field._face_verts))
-                else:
-                    current_sig = None
-
-                cached_sig = getattr(proxy, "_octree_topo_sig", None)
-                if cached_sig == current_sig:
-                    octree = cached_octree
-                    octree.field = field
-                    if bounds is not None:
-                        mesh_timer.start("field_eval")
-                        octree.update_region(bounds)
-                        mesh_timer.stop("field_eval")
-                    else:
-                        mesh_timer.start("field_eval")
-                        octree.build()
-                        mesh_timer.stop("field_eval")
-
-        if octree is None:
-            octree = SdfOctreeCache(field, leaf_size=cell_size)
-            mesh_timer.start("field_eval")
-            octree.build(bounds=bounds)
-            mesh_timer.stop("field_eval")
-            if proxy is not None:
-                proxy._octree_cache = octree
-                from freecad.fields.core.sdf.sdf.cage import SdfCageField
-                if isinstance(field, SdfCageField):
-                    proxy._octree_topo_sig = (len(field.vertices), tuple(tuple(f) for f in field._face_verts))
-                else:
-                    proxy._octree_topo_sig = None
+        octree = SdfOctreeCache(field, leaf_size=cell_size)
+        mesh_timer.start("field_eval")
+        octree.build(bounds=bounds)
+        mesh_timer.stop("field_eval")
 
         if not octree._leaves:
             return np.zeros((0, 3), dtype=np.float32), np.zeros(0, dtype=np.int32)

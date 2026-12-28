@@ -65,7 +65,7 @@ class ViewProjector:
                         d.normalize()
                         return (b, d)
 
-            # 2. Support view.getPoint fallback (used by WorkPlaneManager)
+            # 2. Support view.getPoint fallback (a view that offers no ray)
             # We synthesize a ray direction from camera to focus point if getPoint is used
             scene_pt = None
             try: scene_pt = view.getPoint(x_phys, y_phys)
@@ -129,8 +129,7 @@ class ViewProjector:
         camera position/orientation quaternion -> forward/up/right, and the
         same perspective heightAngle / ortho height + viewport-size math, run
         forward instead of backward). Do NOT use view.getPointOnScreen() here
-        -- it returns coordinates outside the viewport in this FreeCAD build
-        (see feedback_verify_by_clicking memory / OG-015).
+        -- it returns coordinates outside the viewport in this FreeCAD build.
 
         Returns None for a point behind the camera in perspective mode, where
         screen position is undefined.
@@ -214,12 +213,14 @@ class ViewProjector:
                     half_world_h = 100.0
             else:
                 half_world_h = 100.0
-        except Exception:
+        except Exception as e:
+            fld_logger.debug_throttled("px_per_world", f"ViewProjector.px_per_world: camera not read, 100 mm stands in: {e}", category="input")
             half_world_h = 100.0
 
         try:
             val = float(half_world_h)
-        except Exception:
+        except Exception as e:
+            fld_logger.debug_throttled("px_per_world.value", f"ViewProjector.px_per_world: view height is no number, 100 mm stands in: {e}", category="input")
             val = 100.0
 
         return (vp_h / 2.0) / max(val, 1e-6)
@@ -711,7 +712,7 @@ class ViewProjector:
         pt_cam = self.get_mouse_world_pos(event_dict, n_cam, o_cam)
 
         # Orient the fallback plane to be square to the screen -- same basis
-        # construction as FldInputManager.get_view_transform() (CR-034): Z = view
+        # construction as FldInputManager.get_view_transform(): Z = view
         # normal (towards viewer), Y = view up, X = screen right (Up x Z). No
         # circular-import obstacle: this module already imports FldInputManager
         # at the top, and input_manager only reaches back into ViewProjector via
@@ -809,58 +810,121 @@ class ViewProjector:
         Ray-march against all visible SDF SDF objects in the scene.
         Returns (hit_point, hit_normal, obj) for the closest hit, or None.
         """
+        hits = self.get_sdf_hits(event_dict, skip_objects)
+        return hits[0] if hits else None
+
+    def _visible_sdf_objects(self, doc, skip_names):
+        """[(obj, field)] for every object of `doc` not in `skip_names` that has an SDF field
+        (Proxy.SdfField, else Proxy.get_sdf_field(obj); one that raises is left out) and is
+        not hidden."""
+        sdf_objs = []
+        for obj in doc.Objects:
+            if obj.Name in skip_names:
+                continue
+            proxy = getattr(obj, "Proxy", None)
+            if proxy is None:
+                continue
+            field = getattr(proxy, "SdfField", None)
+            if field is None and hasattr(proxy, "get_sdf_field"):
+                try:
+                    field = proxy.get_sdf_field(obj)
+                except Exception as e:
+                    fld_logger.error(f"ViewProjector.get_sdf_hit: get_sdf_field failed for {obj.Name}: {e}")
+                    field = None
+            if field is None:
+                continue
+
+            try:
+                if hasattr(obj, "ViewObject") and obj.ViewObject and not obj.ViewObject.Visibility:
+                    continue
+            except Exception as e:
+                fld_logger.error(f"ViewProjector.get_sdf_hit: ViewObject.Visibility check failed for {obj.Name}: {e}")
+            sdf_objs.append((obj, field))
+        return sdf_objs
+
+    def _depth_origin(self, rp):
+        """The point hit depths are measured from: the camera position (an orthographic ray's
+        origin `rp` sits mid-scene, so a distance to it ranks hits by |depth - offset|)."""
+        try:
+            return self._get_cam_pos() or rp
+        except Exception as e:
+            fld_logger.debug(f"ViewProjector._depth_origin: camera position failed: {e}")
+            return rp
+
+    def get_sdf_hits(self, event_dict, skip_objects=None):
+        """
+        Ray-march against all visible SDF objects in the scene.
+        Returns every (hit_point, hit_normal, obj), nearest first; [] on any miss or error.
+        """
         if not self.view:
-            return None
+            return []
         doc = FreeCAD.ActiveDocument
         if not doc:
-            return None
+            return []
         skip_names = {o.Name for o in skip_objects} if skip_objects else set()
         try:
             # Use the clean, standardized Qt-native ray from FldInputManager.
             rp, rd = self.get_ray(event_dict)
             if not rp or not rd:
-                return None
+                return []
 
             rd_n = FreeCAD.Vector(rd)
             rd_n.normalize()
 
-            # Collect visible SDF objects.
-            sdf_objs = []
-            for obj in doc.Objects:
-                if obj.Name in skip_names:
-                    continue
-                proxy = getattr(obj, "Proxy", None)
-                if proxy is None:
-                    continue
-                field = getattr(proxy, "SdfField", None)
-                if field is None and hasattr(proxy, "get_sdf_field"):
-                    try:
-                        field = proxy.get_sdf_field(obj)
-                    except Exception as e:
-                        fld_logger.debug(f"ViewProjector.get_sdf_hit: get_sdf_field failed for {obj.Name}: {e}")
-                        field = None
-                if field is None:
-                    continue
+            sdf_objs = self._visible_sdf_objects(doc, skip_names)
 
-                try:
-                    if hasattr(obj, "ViewObject") and obj.ViewObject and not obj.ViewObject.Visibility:
-                        continue
-                except Exception as e:
-                    fld_logger.debug(f"ViewProjector.get_sdf_hit: ViewObject.Visibility check failed for {obj.Name}: {e}")
-                sdf_objs.append((obj, field))
-
-            # Ray-march and find closest hit.
-            best_t = float('inf')
-            best = None
+            # Ray-march every object; nearest to the camera along the view direction first.
+            cam = self._depth_origin(rp)
+            found = []
             for obj, field in sdf_objs:
                 result = field.ray_march(rp, rd_n)
                 if result:
                     hit_pt, hit_normal = result
-                    t = (hit_pt - rp).Length
-                    if t < best_t:
-                        best_t = t
-                        best = (hit_pt, hit_normal, obj)
-            return best
+                    found.append(((hit_pt - cam).dot(rd_n), (hit_pt, hit_normal, obj)))
+            found.sort(key=lambda f: f[0])
+            return [hit for _t, hit in found]
         except Exception as e:
-            fld_logger.debug(f"get_sdf_hit failed: {e}")
-            return None
+            fld_logger.error(f"get_sdf_hits failed: {e}")
+            return []
+
+    def get_branch_hits(self, event_dict, skip_objects=None):
+        """Like get_sdf_hits, but a part with two or more pick fields
+        (Proxy.pick_fields(obj): a branch's plain-union leaves) is marched field by
+        field. Returns every (hit_point, hit_normal, obj, branch_id, field), nearest first;
+        branch_id is the part's one pick-field id when it has exactly one, and None for an
+        object with no pick_fields or none built. [] on any miss or error."""
+        if not self.view:
+            return []
+        doc = FreeCAD.ActiveDocument
+        if not doc:
+            return []
+        skip_names = {o.Name for o in skip_objects} if skip_objects else set()
+        try:
+            rp, rd = self.get_ray(event_dict)
+            if not rp or not rd:
+                return []
+
+            rd_n = FreeCAD.Vector(rd)
+            rd_n.normalize()
+
+            cam = self._depth_origin(rp)
+            found = []
+            for obj, field in self._visible_sdf_objects(doc, skip_names):
+                getter = getattr(obj.Proxy, "pick_fields", None)
+                branches = getter(obj) if callable(getter) else {}
+                if len(branches) >= 2:
+                    targets = list(branches.items())
+                elif len(branches) == 1:
+                    targets = [(next(iter(branches)), field)]
+                else:
+                    targets = [(None, field)]
+                for bid, f in targets:
+                    result = f.ray_march(rp, rd_n)
+                    if result:
+                        hit_pt, hit_normal = result
+                        found.append(((hit_pt - cam).dot(rd_n), (hit_pt, hit_normal, obj, bid, f)))
+            found.sort(key=lambda f: f[0])
+            return [hit for _t, hit in found]
+        except Exception as e:
+            fld_logger.error(f"get_branch_hits failed: {e}")
+            return []

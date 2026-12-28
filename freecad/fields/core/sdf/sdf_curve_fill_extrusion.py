@@ -94,7 +94,7 @@ def _ring_points(bx, by):
 
     The ring is closed by wrap-around everywhere in this module, so a point list
     that already repeats its first point at the end -- which is exactly what
-    `curve_sampler.sample_curve_world_pts` returns for a closed curve -- has to
+    `curve_sampler.spline_world_pts` returns for a closed curve -- has to
     have that duplicate dropped. Leaving it in puts a zero-length segment on the
     ring and leaves segments 0 and n-2 sharing the vertex p0, which any
     crossing test reads as a self-intersection.
@@ -117,7 +117,7 @@ def _ring_points(bx, by):
 def _polyline_self_intersects(bx, by):
     """True when the closed polygon through (bx, by) properly crosses itself.
 
-    UX-008: `solve_boundary_height_field` models the patch as h(x, y), which is
+    `solve_boundary_height_field` models the patch as h(x, y), which is
     only defined while the boundary projects to a SIMPLE closed curve. Where it
     crosses, the Dirichlet ring pins two different z in one cell and the fill
     flattens towards their mean while still passing every test.
@@ -169,7 +169,7 @@ def _placement_from_axes(base, ex, ey, ez):
 def simple_projection_placement(world_pts, plane, label=None):
     """`plane`, or a rotation of it that the boundary projects simply onto.
 
-    UX-008 step 2. The best-fit plane minimises out-of-plane deviation, which is
+    The best-fit plane minimises out-of-plane deviation, which is
     not the same as being a valid projection direction, so when the boundary
     crosses itself on the best fit the other two PCA axes are tried in turn.
     Returns None when none of the three works: that curve is knotted and is not
@@ -229,14 +229,13 @@ def simple_projection_placement(world_pts, plane, label=None):
     return None
 
 
-def solve_boundary_height_field(curve_obj, curve_plane, control_grid=None, resolution=None,
-                                tension=1.0):
+def solve_boundary_height_field(boundary, curve_plane, resolution=None, tension=1.0):
     """
     Solves the boundary height field directly on a 2D heightmap grid via relaxation.
 
     1. Samples boundary curve points and projects into local space of curve_plane -> (x, y, z).
     2. Rasterizes the closed 2D boundary polygon to an interior mask on a resolution^2 grid.
-    3. Imposes Dirichlet boundary conditions along the boundary cells (and any interior control points).
+    3. Imposes Dirichlet boundary conditions along the boundary cells.
     4. Relaxes the free cells via red-black SOR: h = 0.25 * (h_left + h_right + h_up + h_down).
     5. Blends towards a thin-plate spline through the same points, per `tension`.
 
@@ -258,18 +257,12 @@ def solve_boundary_height_field(curve_obj, curve_plane, control_grid=None, resol
             resolution = 256
 
     world_pts = []
-    if curve_obj is not None:
-        if isinstance(curve_obj, (list, tuple, np.ndarray)):
-            world_pts = list(curve_obj)
+    if boundary is not None:
+        if isinstance(boundary, (list, tuple, np.ndarray)):
+            world_pts = list(boundary)
         else:
-            from freecad.fields.core.sdf.curve_sampler import sample_curve_world_pts
-            try:
-                world_pts = sample_curve_world_pts(curve_obj, n_samples=128)
-            except Exception:
-                world_pts = [
-                    curve_obj.Placement.multVec(p)
-                    for p in list(getattr(curve_obj, "Points", []))
-                ]
+            from freecad.fields.core.sdf.curve_sampler import spline_world_pts
+            world_pts = spline_world_pts(boundary, n_samples=128)
 
     if not world_pts:
         raise ValueError("solve_boundary_height_field: no boundary points provided or extracted.")
@@ -284,7 +277,7 @@ def solve_boundary_height_field(curve_obj, curve_plane, control_grid=None, resol
     by = np.array([p.y for p in lp_pts], dtype=np.float64)
     bz = np.array([p.z for p in lp_pts], dtype=np.float64)
 
-    # UX-008 steps 1 and 3. Choosing WHICH axis to project along is not this
+    # Choosing WHICH axis to project along is not this
     # function's job -- it belongs to whoever picks `curve_plane`, because the
     # walls and the picking mesh are built in that same frame (see
     # `simple_projection_placement`). All this can do is refuse to solve a
@@ -338,17 +331,7 @@ def solve_boundary_height_field(curve_obj, curve_plane, control_grid=None, resol
         is_dirichlet[iy, ix] = True
         h[iy, ix] = z_val
 
-    control_pts = []
-    if control_grid:
-        for p in control_grid:
-            p_vec = FreeCAD.Vector(*p) if not isinstance(p, FreeCAD.Vector) else p
-            lp = m_inv.multVec(p_vec) if hasattr(curve_plane, "inverse") else p_vec
-            ix_c = int(round((lp.x - min_x) / dx))
-            iy_c = int(round((lp.y - min_y) / dy))
-            if 0 <= ix_c < res_x and 0 <= iy_c < res_y:
-                is_dirichlet[iy_c, ix_c] = True
-                h[iy_c, ix_c] = lp.z
-                control_pts.append((lp.x, lp.y, lp.z))
+    control_pts = None
 
     # 3. Nearest boundary fill as initial seed
     from scipy.interpolate import griddata
@@ -414,52 +397,41 @@ class SdfCurveFillExtrusionField(SdfField):
     Delegates to SdfPrismExtrusionField with SdfProfilePrismField walls and heightmap/plane caps.
     """
 
-    def __init__(self, source_surface, height: float = 0.1, placement: FreeCAD.Placement = None):
+    def __init__(self, spline, tension: float = 1.0, height: float = 0.1,
+                 placement: FreeCAD.Placement = None, centred: bool = False):
         super().__init__()
-        self.source_surface = source_surface
+        self.tension = float(tension)
         self._height = float(height)
+        self.centred = bool(centred)
         self.placement = placement
         self.inv_matrix = self._compute_inv_matrix(self.placement)
 
-        # Retrieve boundary curve
-        self.source_curve = None
+        # The boundary: a world-space Spline value
+        self.spline = spline
         self.profile = None
         self.curve_plane = None
 
-        if self.source_surface is not None:
-            if hasattr(self.source_surface, "SourceCurve") and self.source_surface.SourceCurve is not None:
-                self.source_curve = self.source_surface.SourceCurve
-            else:
-                self.source_curve = self.source_surface
-
-        if self.source_curve is not None:
+        if self.spline is not None:
             from freecad.fields.core.sdf.curve_sampler import (
-                sample_curve_world_pts, compute_best_fit_placement,
-                extract_bezier_segments_in_placement,
+                spline_world_pts, compute_best_fit_placement,
+                spline_segments_in_placement,
             )
             from freecad.fields.core.sdf.sdf2d.bezier_curve import Sdf2dBezierCurve
 
-            try:
-                world_pts = sample_curve_world_pts(self.source_curve, n_samples=64)
-            except Exception:
-                world_pts = [
-                    self.source_curve.Placement.multVec(p)
-                    for p in list(getattr(self.source_curve, "Points", []))
-                ]
+            world_pts = spline_world_pts(self.spline, n_samples=64)
 
-            best_fit = compute_best_fit_placement(world_pts, fallback_placement=getattr(self.source_curve, "Placement", FreeCAD.Placement()))
-            self.curve_plane = best_fit if best_fit is not None else getattr(self.source_curve, "Placement", FreeCAD.Placement())
+            best_fit = compute_best_fit_placement(world_pts, fallback_placement=FreeCAD.Placement())
+            self.curve_plane = best_fit if best_fit is not None else FreeCAD.Placement()
 
-            # UX-008: settle the projection direction before anything is built in
+            # Settle the projection direction before anything is built in
             # this frame -- the walls, both caps and the picking mesh all read it.
             simple = simple_projection_placement(
-                world_pts, self.curve_plane,
-                label=getattr(self.source_curve, "Name", None))
+                world_pts, self.curve_plane, label=self.spline.label or None)
             self.projection_is_simple = simple is not None
             if simple is not None:
                 self.curve_plane = simple
 
-            segs = extract_bezier_segments_in_placement(self.source_curve, self.curve_plane)
+            segs = spline_segments_in_placement(self.spline, self.curve_plane)
             if segs:
                 self.profile = Sdf2dBezierCurve(segs)
 
@@ -478,14 +450,11 @@ class SdfCurveFillExtrusionField(SdfField):
 
         walls = SdfProfilePrismField(self.profile, origin, e1, e2)
 
-        # Check planar fast path (EX-009)
+        # Check planar fast path
         m_inv = self.curve_plane.inverse()
-        if self.source_curve is not None:
-            try:
-                from freecad.fields.core.sdf.curve_sampler import sample_curve_world_pts
-                pts_w = sample_curve_world_pts(self.source_curve, n_samples=64)
-            except Exception:
-                pts_w = [self.source_curve.Placement.multVec(p) for p in list(getattr(self.source_curve, "Points", []))]
+        if self.spline is not None:
+            from freecad.fields.core.sdf.curve_sampler import spline_world_pts
+            pts_w = spline_world_pts(self.spline, n_samples=64)
         else:
             pts_w = []
 
@@ -493,7 +462,7 @@ class SdfCurveFillExtrusionField(SdfField):
         from freecad.fields.core.objects.fld_curve_fill_geometry import fill_is_planar
         is_planar = fill_is_planar(lp_pts)
 
-        # UX-008: a knotted boundary is not a height field on any plane, so there
+        # A knotted boundary is not a height field on any plane, so there
         # is nothing to solve. `simple_projection_placement` has already named the
         # object in the log; take the planar fill rather than a flattened patch.
         if not getattr(self, "projection_is_simple", True):
@@ -506,24 +475,11 @@ class SdfCurveFillExtrusionField(SdfField):
 
         grid = bounds = None
         if not is_planar:
-            proxy = getattr(self.source_surface, "Proxy", None) if self.source_surface is not None else None
-            if proxy and hasattr(proxy, "get_or_solve_height_field"):
-                # Already returns (None, None, True) when the solve had no answer.
-                grid, bounds, _ = proxy.get_or_solve_height_field(self.source_surface)
-            else:
-                control_grid = getattr(self.source_surface, "ControlGrid", None) if self.source_surface is not None else None
-                tension = float(getattr(self.source_surface, "Tension", 1.0)) if self.source_surface is not None else 1.0
-                try:
-                    grid, bounds = solve_boundary_height_field(
-                        self.source_curve, self.curve_plane,
-                        control_grid=control_grid, tension=tension,
-                    )
-                    fld_logger.info(f"SDF face: solved height field grid {grid.shape}")
-                except ValueError as e:
-                    # UX-008 step 3: name it and take the planar fill.
-                    fld_logger.warn(f"SDF face: no height field, using the planar fill -- {e}")
+            from freecad.fields.core.objects.fld_curve_fill_geometry import solve_height_field
+            # Already returns (None, None, True) when the solve had no answer.
+            grid, bounds, _ = solve_height_field(self.spline, self.tension)
 
-            # UX-008: no grid means no cap to build. Falling through with grid=None
+            # No grid means no cap to build. Falling through with grid=None
             # would hand SdfHeightmapCap a None array and fail far from the cause.
             if grid is None or bounds is None:
                 is_planar = True
@@ -531,13 +487,15 @@ class SdfCurveFillExtrusionField(SdfField):
 
         if is_planar:
             fld_logger.info("SDF face: planar fast path")
-            bottom = SdfPlaneCap(origin, -axis, offset=0.0)
-            top = SdfPlaneCap(origin, axis, offset=self._height)
+            bottom = SdfPlaneCap(origin, -axis, offset=self._bottom_offset(planar=True))
+            top = SdfPlaneCap(origin, axis, offset=self._top_offset())
             h_lo, h_hi = 0.0, 0.0
         else:
             self.hmap_bounds = bounds
-            bottom = SdfHeightmapCap(grid, bounds, origin, e1, e2, axis=axis, offset=0.0, sign=-1.0)
-            top = SdfHeightmapCap(grid, bounds, origin, e1, e2, axis=axis, offset=self._height, sign=1.0)
+            bottom = SdfHeightmapCap(grid, bounds, origin, e1, e2, axis=axis,
+                                     offset=self._bottom_offset(planar=False), sign=-1.0)
+            top = SdfHeightmapCap(grid, bounds, origin, e1, e2, axis=axis,
+                                  offset=self._top_offset(), sign=1.0)
             h_lo, h_hi = float(np.min(grid)), float(np.max(grid))
 
         # Kept for bounding_box: the frame the caps live in, plus the range the height
@@ -545,8 +503,22 @@ class SdfCurveFillExtrusionField(SdfField):
         self._frame = (origin, e1, e2, axis)
         self._h_range = (h_lo, h_hi)
         self._top_cap = top
+        self._bottom_cap = bottom
+        self._planar_caps = bool(is_planar)
 
         self._prism = SdfPrismExtrusionField(walls, bottom, top, exact_corner=False)
+
+    def _top_offset(self):
+        """The top cap's offset along the plane normal: `height`, or `height/2` when centred."""
+        return self._height / 2.0 if self.centred else self._height
+
+    def _bottom_offset(self, planar):
+        """The bottom cap's offset. The plane cap faces -axis and the heightmap cap carries
+        sign -1, so a centred bottom at -height/2 is +height/2 on one and -height/2 on the
+        other; one-sided, both sit at 0."""
+        if not self.centred:
+            return 0.0
+        return self._height / 2.0 if planar else -self._height / 2.0
 
     @property
     def height(self):
@@ -563,7 +535,8 @@ class SdfCurveFillExtrusionField(SdfField):
         warnings on every extrude drag, and the culled render that goes with them.
         """
         self._height = float(value)
-        self._top_cap.offset = self._height
+        self._top_cap.offset = self._top_offset()
+        self._bottom_cap.offset = self._bottom_offset(self._planar_caps)
 
     def evaluate(self, point: FreeCAD.Vector) -> float:
         return self._prism.evaluate(point)
@@ -590,8 +563,11 @@ class SdfCurveFillExtrusionField(SdfField):
         h_lo, h_hi = self._h_range
         # The solid lies between h(x, y) and h(x, y) + height, so along the axis it spans
         # [min h, max h + height]; ordering survives a negative height.
-        z_lo = min(h_lo, h_lo + self.height)
-        z_hi = max(h_hi, h_hi + self.height)
+        # Centred, the slab spans -height/2 .. +height/2 about the patch instead of 0 .. height.
+        lo_off, hi_off = ((-self.height / 2.0, self.height / 2.0) if self.centred
+                          else (0.0, self.height))
+        z_lo = min(h_lo + lo_off, h_lo + hi_off)
+        z_hi = max(h_hi + lo_off, h_hi + hi_off)
 
         corners = np.array([
             origin + e1 * x + e2 * y + axis * z

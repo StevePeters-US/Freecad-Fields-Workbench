@@ -7,12 +7,12 @@ Reuses _loader from gl_texture3d.py.
 import ctypes
 from freecad.fields.core.gl.gl_texture3d import _loader
 from freecad.fields.core.gl.gl_constants import (
-    GL_TEXTURE_2D, GL_RGBA32F, GL_RGBA16F, GL_R16F, GL_RGBA, GL_RED, GL_FLOAT,
+    GL_TEXTURE_2D, GL_RGBA32F, GL_RGBA16F, GL_R16F, GL_R32F, GL_RGBA, GL_RED, GL_FLOAT,
     GL_NEAREST, GL_LINEAR, GL_CLAMP_TO_EDGE,
     GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
 )
 
-# Not shared with another gl_*.py module; see gl_constants.py for the rest (CR-039)
+# Not shared with another gl_*.py module; see gl_constants.py for the rest
 GL_FRAMEBUFFER          = 0x8D40
 GL_COLOR_ATTACHMENT0    = 0x8CE0
 GL_DEPTH_ATTACHMENT     = 0x8D00
@@ -28,6 +28,7 @@ _FMT = {
     'rgba16f': (GL_RGBA16F,          GL_RGBA,           GL_FLOAT,       False),
     'rgb16f':  (GL_RGB16F,           GL_RGB,            GL_FLOAT,       False),
     'r16f':    (GL_R16F,             GL_RED,            GL_FLOAT,       False),
+    'r32f':    (GL_R32F,             GL_RED,            GL_FLOAT,       False),
     'depth24': (GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, True),
 }
 
@@ -124,12 +125,8 @@ class GLFramebuffer:
         the wrong FBO. `pick_surface_at` needs the name so it can bind
         GL_READ_FRAMEBUFFER alone.
 
-        This property did not exist until 2026-08-28, and both of
-        `pick_surface_at`'s uses of it were written against it anyway. The guard
-        spelled it `getattr(fbo, "id", 0)`, which does not raise -- it just
-        returns 0 -- so TR-009's GPU pick reported "no g-buffer" on every click
-        from the day it was written and silently fell back to the CPU
-        projector. Same shape as audit finding 4, one layer down.
+        Read it as `fbo.id`, never `getattr(fbo, "id", 0)`: a 0 there reads as "no
+        g-buffer" and the pick silently falls back to the CPU projector.
         """
         return self._fbo_id
 

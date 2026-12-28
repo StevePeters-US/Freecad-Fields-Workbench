@@ -1,0 +1,542 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:library/static_svg",
+  "name": "Static SVG Shape",
+  "category": "Library",
+  "private": true,
+  "outputs": [
+   "Outline",
+   "Border"
+  ],
+  "default_layers": {
+   "Outline": [
+    1,
+    "Cut"
+   ],
+   "Border": [
+    2,
+    "Cut"
+   ]
+  },
+  "presets": {},
+  "description": "Static SVG Shape: embedded SVG outline, scaling, placement, noise and miter border as one generator subgraph."
+ },
+ "nodes": [
+  {
+   "id": "in_svg_content",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": [],
+    "default": "",
+    "label": "SVG Content",
+    "name": "svg_content",
+    "section": "Shape",
+    "tooltip": "Embedded SVG XML for the static shape."
+   },
+   "visible": true,
+   "pos": [
+    -260.0,
+    0.0
+   ],
+   "comment": "Exposed setting 'SVG Content' (saved key svg_content); drives SVG Import."
+  },
+  {
+   "id": "in_source_path",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": [],
+    "default": "",
+    "label": "Source Path",
+    "name": "source_path",
+    "section": "Advanced",
+    "tooltip": "Optional SVG source file path metadata."
+   },
+   "visible": true,
+   "pos": [
+    -260.0,
+    150.0
+   ],
+   "comment": "Exposed setting 'Source Path' (saved key source_path); drives SVG Import."
+  },
+  {
+   "id": "in_scale",
+   "type": "graph_input_number",
+   "params": {
+    "default": 1.0,
+    "integer": false,
+    "label": "Scale",
+    "max": 1000000.0,
+    "min": 0.0001,
+    "name": "scale",
+    "section": "Placement",
+    "step": 0.1,
+    "tooltip": "Uniform scale factor applied to the imported SVG geometry."
+   },
+   "visible": true,
+   "pos": [
+    -260.0,
+    300.0
+   ],
+   "comment": "Exposed setting 'Scale' (saved key scale); drives SVG Import."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Angle",
+    "max": 1000000.0,
+    "min": -1000000.0,
+    "name": "angle_deg",
+    "section": "Placement",
+    "step": 5.0,
+    "tooltip": "Rotation in degrees."
+   },
+   "visible": true,
+   "pos": [
+    260.0,
+    0.0
+   ],
+   "comment": "Exposed setting 'Angle' (saved key angle_deg); drives Place."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Position X",
+    "max": 1000000.0,
+    "min": -1000000.0,
+    "name": "pos_x",
+    "section": "Placement",
+    "step": 1.0,
+    "tooltip": "Move along X in mm."
+   },
+   "visible": true,
+   "pos": [
+    260.0,
+    150.0
+   ],
+   "comment": "Exposed setting 'Position X' (saved key pos_x); drives Place."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Position Y",
+    "max": 1000000.0,
+    "min": -1000000.0,
+    "name": "pos_y",
+    "section": "Placement",
+    "step": 1.0,
+    "tooltip": "Move along Y in mm."
+   },
+   "visible": true,
+   "pos": [
+    260.0,
+    300.0
+   ],
+   "comment": "Exposed setting 'Position Y' (saved key pos_y); drives Place."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {
+    "default": false,
+    "label": "Flip X",
+    "name": "flip_x",
+    "section": "Advanced",
+    "tooltip": "Mirror left to right."
+   },
+   "visible": true,
+   "pos": [
+    260.0,
+    450.0
+   ],
+   "comment": "Exposed setting 'Flip X' (saved key flip_x); drives Place."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {
+    "default": false,
+    "label": "Flip Y",
+    "name": "flip_y",
+    "section": "Advanced",
+    "tooltip": "Mirror top to bottom."
+   },
+   "visible": true,
+   "pos": [
+    260.0,
+    600.0
+   ],
+   "comment": "Exposed setting 'Flip Y' (saved key flip_y); drives Place."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": [
+     "none",
+     "perlin",
+     "smooth_value",
+     "organic_wave"
+    ],
+    "default": "none",
+    "label": "Noise type",
+    "name": "noise_type",
+    "section": "Advanced",
+    "tooltip": "Roughens the outline with this noise; none leaves it clean."
+   },
+   "visible": true,
+   "pos": [
+    780.0,
+    0.0
+   ],
+   "comment": "Exposed setting 'Noise type' (saved key noise_type); drives Noise."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Strength",
+    "max": 50.0,
+    "min": 0.0,
+    "name": "noise_strength",
+    "section": "Advanced",
+    "step": 0.5,
+    "tooltip": "Maximum displacement distance in mm."
+   },
+   "visible": true,
+   "pos": [
+    780.0,
+    150.0
+   ],
+   "comment": "Exposed setting 'Strength' (saved key noise_strength); drives Noise."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {
+    "default": 20.0,
+    "integer": false,
+    "label": "Scale",
+    "max": 200.0,
+    "min": 0.1,
+    "name": "noise_scale",
+    "section": "Advanced",
+    "step": 5.0,
+    "tooltip": "Size of the noise features in mm (smaller is tighter)."
+   },
+   "visible": true,
+   "pos": [
+    780.0,
+    300.0
+   ],
+   "comment": "Exposed setting 'Scale' (saved key noise_scale); drives Noise."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0,
+    "integer": true,
+    "label": "Seed",
+    "max": 2147483647,
+    "min": 0,
+    "name": "noise_seed",
+    "section": "Advanced",
+    "step": 1,
+    "tooltip": "Different seeds give different wobbles."
+   },
+   "visible": true,
+   "pos": [
+    780.0,
+    450.0
+   ],
+   "comment": "Exposed setting 'Seed' (saved key noise_seed); drives Noise."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {
+    "default": 1,
+    "integer": true,
+    "label": "Octaves",
+    "max": 4,
+    "min": 1,
+    "name": "noise_octaves",
+    "section": "Advanced",
+    "step": 1,
+    "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."
+   },
+   "visible": true,
+   "pos": [
+    780.0,
+    600.0
+   ],
+   "comment": "Exposed setting 'Octaves' (saved key noise_octaves); drives Noise."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.5,
+    "integer": false,
+    "label": "Roughness",
+    "max": 0.9,
+    "min": 0.1,
+    "name": "noise_roughness",
+    "section": "Advanced",
+    "step": 0.1,
+    "tooltip": "How much each finer layer adds."
+   },
+   "visible": true,
+   "pos": [
+    780.0,
+    750.0
+   ],
+   "comment": "Exposed setting 'Roughness' (saved key noise_roughness); drives Noise."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.0,
+    "integer": false,
+    "label": "Border offset",
+    "max": 1000000.0,
+    "min": -1000000.0,
+    "name": "border_offset_mm",
+    "section": "Advanced",
+    "step": 0.5,
+    "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."
+   },
+   "visible": true,
+   "pos": [
+    1300.0,
+    0.0
+   ],
+   "comment": "Exposed setting 'Border offset' (saved key border_offset_mm); drives Border."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {
+    "choices": [
+     "round",
+     "miter"
+    ],
+    "default": "miter",
+    "label": "Border join",
+    "name": "border_join",
+    "section": "Advanced",
+    "tooltip": "Corner style of the border offset: round or miter (squared)."
+   },
+   "visible": true,
+   "pos": [
+    1300.0,
+    150.0
+   ],
+   "comment": "Exposed setting 'Border join' (saved key border_join); drives Border."
+  },
+  {
+   "id": "svg_import",
+   "type": "svg_import",
+   "params": {},
+   "visible": true,
+   "pos": [
+    0.0,
+    0.0
+   ],
+   "comment": "Static SVG source: parses embedded SVG XML at Scale into 2D Z=0 wires."
+  },
+  {
+   "id": "place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [
+    520.0,
+    0.0
+   ],
+   "comment": "Flips, rotates about the origin, then moves into position (Flip, Angle, Position)."
+  },
+  {
+   "id": "noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [
+    1040.0,
+    0.0
+   ],
+   "comment": "Organic wobble on every line, in mm (Noise settings)."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {
+    "border_join": "miter"
+   },
+   "visible": true,
+   "pos": [
+    1560.0,
+    0.0
+   ],
+   "comment": "Miter-cornered offset outline around the SVG cut line (Border offset, Border join)."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {
+    "outputs": [
+     "Outline",
+     "Border"
+    ]
+   },
+   "visible": true,
+   "pos": [
+    2080.0,
+    0.0
+   ],
+   "comment": "Result handed back to the layer graph as Outline and Border."
+  }
+ ],
+ "wires": [
+  {
+   "from_node": "svg_import",
+   "from_socket": "Shape",
+   "to_node": "place",
+   "to_socket": "Layers"
+  },
+  {
+   "from_node": "place",
+   "from_socket": "Layers",
+   "to_node": "noise",
+   "to_socket": "Layers"
+  },
+  {
+   "from_node": "noise",
+   "from_socket": "Layers",
+   "to_node": "border",
+   "to_socket": "Layers"
+  },
+  {
+   "from_node": "noise",
+   "from_socket": "Cut",
+   "to_node": "out",
+   "to_socket": "Outline"
+  },
+  {
+   "from_node": "border",
+   "from_socket": "Cut",
+   "to_node": "out",
+   "to_socket": "Border"
+  },
+  {
+   "from_node": "in_svg_content",
+   "from_socket": "Value",
+   "to_node": "svg_import",
+   "to_socket": "svg_content"
+  },
+  {
+   "from_node": "in_source_path",
+   "from_socket": "Value",
+   "to_node": "svg_import",
+   "to_socket": "source_path"
+  },
+  {
+   "from_node": "in_scale",
+   "from_socket": "Value",
+   "to_node": "svg_import",
+   "to_socket": "scale"
+  },
+  {
+   "from_node": "in_angle_deg",
+   "from_socket": "Value",
+   "to_node": "place",
+   "to_socket": "angle_deg"
+  },
+  {
+   "from_node": "in_pos_x",
+   "from_socket": "Value",
+   "to_node": "place",
+   "to_socket": "pos_x"
+  },
+  {
+   "from_node": "in_pos_y",
+   "from_socket": "Value",
+   "to_node": "place",
+   "to_socket": "pos_y"
+  },
+  {
+   "from_node": "in_flip_x",
+   "from_socket": "Value",
+   "to_node": "place",
+   "to_socket": "flip_x"
+  },
+  {
+   "from_node": "in_flip_y",
+   "from_socket": "Value",
+   "to_node": "place",
+   "to_socket": "flip_y"
+  },
+  {
+   "from_node": "in_noise_type",
+   "from_socket": "Value",
+   "to_node": "noise",
+   "to_socket": "noise_type"
+  },
+  {
+   "from_node": "in_noise_strength",
+   "from_socket": "Value",
+   "to_node": "noise",
+   "to_socket": "noise_strength"
+  },
+  {
+   "from_node": "in_noise_scale",
+   "from_socket": "Value",
+   "to_node": "noise",
+   "to_socket": "noise_scale"
+  },
+  {
+   "from_node": "in_noise_seed",
+   "from_socket": "Value",
+   "to_node": "noise",
+   "to_socket": "noise_seed"
+  },
+  {
+   "from_node": "in_noise_octaves",
+   "from_socket": "Value",
+   "to_node": "noise",
+   "to_socket": "noise_octaves"
+  },
+  {
+   "from_node": "in_noise_roughness",
+   "from_socket": "Value",
+   "to_node": "noise",
+   "to_socket": "noise_roughness"
+  },
+  {
+   "from_node": "in_border_offset_mm",
+   "from_socket": "Value",
+   "to_node": "border",
+   "to_socket": "border_offset_mm"
+  },
+  {
+   "from_node": "in_border_join",
+   "from_socket": "Value",
+   "to_node": "border",
+   "to_socket": "border_join"
+  }
+ ]
+}

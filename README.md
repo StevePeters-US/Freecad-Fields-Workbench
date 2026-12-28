@@ -5,143 +5,196 @@
 > [!WARNING]
 > **Active Development:** This workbench is an experimental work in progress. Tools, underlying data structures, and file storage formats are subject to change. **Backwards compatibility is not guaranteed** across updates.
 
-The **Fields Workbench** is an implicit modeling workbench for FreeCAD, built on Signed Distance Fields (SDF). Traditional CAD tools work on boundary representations (B-Rep) and polygon meshes. Fields evaluates shapes as continuous 3D volumetric fields instead. This allows real-time volumetric booleans, procedural surface displacement with noise, and spatial deformations directly in FreeCAD, with tools to extract native 2D curves or polygon meshes for downstream workflows.
+**Fields** is an implicit modeling workbench for FreeCAD based on Signed Distance Fields (SDF). Where FreeCAD's standard workbenches store parts as boundary faces and edges (`Part.Shape`) or triangle meshes, Fields stores each part as a node graph that evaluates signed distance in 3D space and renders it on the GPU. That representation handles operations where boundary representations struggle — blended booleans across tangent seams, surface displacement from noise or heightmaps, spatial warps (twist, bend, lattice, deform cages), and 3D brush sculpting — while **SDF Slice** extracts cross-sections back to standard FreeCAD `BSplineCurve` geometry.
 
-![A vase built from a sphere, cylinders and a torus joined with a smooth blend, with a carved opening](docs/images/hero.png)
+![A jeweled hammered-brass goblet on a lapis lazuli tile, shown in Lit View](docs/images/hero.png)
 
 ## Tools
 
-### Point
+### Work Planes & Layer Stack
 
-Places a point in the view. Shortcut: `P`.
-
-![Six points placed at different positions in 3D space](docs/images/tools_point.png)
-
-### Curve
-
-Creates a curve through the points you click in the view. Supports 2D and 3D curves.
-
-![A 3D curve passing through five control points in space](docs/images/tools_curve.png)
-
-### Work Plane
-
-Places a permanent work plane object. New geometry is created on a visible work plane. Shortcut: `W`.
+**Set Work Plane** (`W`) places a construction plane in 3D space or aligned to a clicked surface. **Workplane Layer Stack** manages Z-offset planes for multi-layer 2.5D layouts, and **Toggle 2.5D Lock** turns the view to face the active plane and stops it turning so drawing stays flat.
 
 ![A work plane placed on the surface of a sphere](docs/images/tools_work_plane.png)
 
-### Fill Curve
+### Points, Curves & 2D Shapes
 
-Creates an SDF face that fills a closed curve. Select the closed curve first. Shortcut: `Ctrl+F`.
+Place 3D **Points** (`P`), draw 2D or 3D Bezier **Curves**, or open FreeCAD's **Sketcher** (`S, K`) aligned to the selected work plane (or the camera plane when none is selected). **2D Shapes** draw **Rectangle**, **Rounded Rectangle**, **Circle**, **Ellipse**, **Polygon**, **Star**, **Text** (outline or single-line Hershey fonts), **Banner**, and **Vine** profiles on a work plane or a clicked 3D surface, with **2D Offset**, **2D Fillet**, **2D Trim**, **2D Fit Curves**, and **Convert to Curve** for editing paths. **Import SVG…** loads each SVG layer as a 2D shape, and **Export SVG…** writes selected shapes to a file.
+
+![Parametric 2D shapes on a work plane: an offset rounded rectangle, a 6-point star, a ribbon banner, outline text reading FIELDS, and an ivy vine](docs/images/tools_2d_shapes.png)
+
+![Six points placed at different positions in 3D space](docs/images/tools_point.png)
+
+![A 3D curve passing through five control points in space](docs/images/tools_curve.png)
+
+### Curves & 2D Shapes to 3D
+
+Build 3D SDF solids from Bezier curves or 2D shapes:
+- **Fill Curve** (`Ctrl+F`): Fills a closed loop with a flat slab or domed SDF surface of adjustable thickness and tension.
+- **Extrude**: Extrudes a closed profile straight to either side of its plane, or sweeps a profile (or another solid's cross-section) along a 3D path curve with mitered corners, scale, and twist.
+- **Revolve**: Spins a closed profile around an axis in its plane.
+- **Pipe (3D Curve)**: Sweeps a round tube along an open or closed curve or 2D shape.
+- **Loft**: Connects two or more closed curves or 2D shapes in selection order into one solid.
+
+![Curves and 2D shapes turned into 3D solids: an extruded brass star, a revolved oak ring, a bent steel pipe, and a jade loft that changes section from bottom to top](docs/images/tools_curves_to_3d.png)
 
 ![A closed curve filled with a flat SDF face on a work plane](docs/images/tools_fill_curve.png)
 
-### Extrude
+### 3D Primitives & Booleans
 
-Extrudes an SDF face into a solid. Select the face, then drag in the view to set the depth.
-
-![The filled face extruded upward into a solid](docs/images/tools_extrude.png)
-
-### Primitives
-
-Creates box, sphere, cylinder, and torus SDF objects with interactive dimensions and positioning. Objects can be combined with Add, Subtract, and Intersection booleans. These are evaluated on the distance field, so they don't rely on edge-intersection solvers, and a join can be given a smooth blend radius.
+Create **Box**, **Sphere**, **Cylinder**, and **Torus** SDF parts by dragging in the 3D view or typing dimensions, and combine shapes with **Fuse**, **Cut**, **Common**, and **XOR**:
+- **Blend radius (`k` in mm):** Rounds Fuse, Cut, and Common seams by a radius in millimeters. On a Cut, `k` fillets the inside of the cavity while keeping the outer rim sharp; XOR seams stay sharp.
+- **Branches and live cutters:** Combining two branches inside one part adds a Boolean node to that part's graph. Cutting one part with another links the second part as a hidden **live cutter**; double-click a cut wall or run **Edit Cutter** to show it as a hatched ghost, move or scale it, or add modifiers to it. Fusing separate parts places the sources in a `Subgraphs` folder and references them as instances (**Copy Subgraph** makes a standalone copy).
 
 ![Analytical SDF primitives: box, sphere, cylinder, and torus](docs/images/tools_primitives.png)
 
-### Noise
+![Editing a live cutter on a brushed-steel block: the hidden compound cutter appears as a hatched ghost with the universal transform gizmo while filleting the cut live](docs/images/tools_live_cutter.png)
 
-Pushes the surface of an SDF object in and out along a direction you set with the gizmo. Choose from Waves, Square, Sawtooth, Perlin and Voronoi patterns, in 2D or 3D. The 2D patterns affect the side of the object facing the direction arrow. The 3D patterns wrap around every face. Amplitude and wavelength update in real time, and custom patterns can be built in the node graph editor.
+### Edge Blends
 
-![The vase with wave noise adding horizontal ribs around its body](docs/images/tools_noise.png)
+Fillets or bevels individual edges of a box or cylinder, each with its own mode and radius. Open **Edit Object** (or double-click the shape), select one or more edges (`Shift`-click to add), and choose **Right-click → Edge Blend → Fillet**, **Bevel**, or **Clear Blend**, or drag the blend arrow.
 
-### Twist
+![A box in Edit Object showing filleted top edges and the red drag arrow for sizing an edge blend](docs/images/tools_edge_blends.png)
 
-Twists an SDF object about an axis. 
+### Surface Displacement: Noise & Heightmap
+
+- **Add Noise Modifier:** Offsets a surface by a 2D or 3D noise function (Perlin, Ridged, Hybrid, Hetero, Simplex, Value, Voronoi, or Wave), oriented with the gizmo and wired in the graph as `Noise 2D` / `Noise 3D`, `Clamp`, and `Displace` nodes.
+- **Add Heightmap Modifier:** Offsets a surface along an axis from a grayscale image (image paths are stored relative to the `.FCStd` folder on save).
+
+![A vase with wave noise adding horizontal ribs around its body](docs/images/tools_noise.png)
+
+### Spatial Deformers & Pattern Modifiers
+
+Modifiers apply either to a selected branch (clicked in the 3D view) or to the whole part (selected in the Model Tree):
+- **Twist** and **Bend**: Rotate or arc a solid along an axis.
+- **Gravity Well**: Pull or push a surface around a 3D point within a falloff radius.
+- **Lattice**: Warp a solid inside a 3D grid of control points.
+- **Array**: Repeat a shape in a 3D linear grid or a polar ring.
+- **Panel**: Divide a solid into parallel flat boards of a set thickness and gap.
 
 ![A square-bodied vase twisted about its vertical axis so its faces spiral](docs/images/tools_twist.png)
 
-### Bend
-
-Bends an SDF object about an axis. Choose the axis (X, Y, or Z), the bend angle, and where along the axis the bend is centred.
-
-![The vase bent 40 degrees, seen in profile, so its neck leans well to one side](docs/images/tools_bend.png)
-
-### Lattice
-
-Encloses a solid in a lattice of control points. Moving the points deforms the solid smoothly, which suits tapering, flaring, and shearing a form without changing the original.
+![A vase bent 40 degrees, seen in profile, so its neck leans to one side](docs/images/tools_bend.png)
 
 ![A sphere inside its lattice of control points, with one corner point pulled out so the sphere stretches toward it](docs/images/tools_lattice.png)
 
-### Cage Deform
-
-Encloses any SDF solid within an interactive 3D control cage. Extrude faces, insert edge loops, and move cage vertices to deform the underlying volume.
-
-![A sphere with one top face of its deform cage extruded outward, and a cage vertex selected on the right with the transform gizmo on it](docs/images/tools_cage.png)
-
-### Panel
-
-Cuts a solid into flat boards stacked along an axis. 
+![A brass gear built with polar arrays of teeth and spokes around a hub, cut live by a keyed bore and mounted on a steel shaft](docs/images/tools_array.png)
 
 ![A sphere divided into seven stacked flat boards with gaps between them](docs/images/tools_panel.png)
 
-### Voxel Sculpt
+### Control Cages
 
-Converts an SDF solid into an editable voxel volume that you can add and carve using 3D brushes. Use it for freeform digital clay sculpting with adjustable brush radius, strength, and falloff.
+**Convert to Deform Cage** wraps an SDF shape in a 3D control cage that deforms the enclosed solid; **Cage from Surfaces** builds a patch cage from filled faces and boundary curves. **Edit Cage** supports face extrude (`E`), inset (`I`), loop cut (`Ctrl+R`), edge dissolve (`Del`), vertex merge (`M`), and subdivision (`Ctrl+D`).
 
-![The vase sculpted with the voxel brush: a raised ridge built up on one side and a scoop carved out of the other](docs/images/tools_sculpt.png)
+![A sphere with one top face of its deform cage extruded outward, and a cage vertex selected on the right with the transform gizmo on it](docs/images/tools_cage.png)
 
-### Matcap Shading
+### Voxel Fields & 3D Sculpting
 
-Sets how a Fields object is shaded in the viewport. A matcap is a captured material that is looked up by surface angle, so an object keeps the same look from any viewing direction. The built-in set includes clay, studio, metal, and gold, plus diagnostic views such as zebra stripes and curvature.
+**Create SDF Field** makes an empty voxel grid, and **Convert to SDF Field** bakes an analytic part into one. **Sculpt Brush** (`[` / `]` to resize) adds, carves, or smooths material (**Deposit**, **Carve**, **Smooth**) with optional surface-normal alignment and a **Depth** setting in mm. Built-in brushes evaluate strokes analytically (Sphere, Cube, Cylinder, Torus, Clay Strip, Crease, Flatten, Rock, Bark, Scale, Leaf, Stud), and **Convert to Brush** saves any SDF part as a custom brush.
 
-![The same vase shaded four ways, from left to right: standard shading, clay, metal, and zebra stripes](docs/images/tools_matcap.png)
+![A vase sculpted with the voxel brush: a raised ridge built up on one side and a scoop carved out of the other](docs/images/tools_sculpt.png)
 
-### SDF to Shape
+### Materials & Lit View
 
-Creates a Part solid from implicit fields using Surface Nets, Marching Cubes, or Dual Contouring. Use FreeCAD's standard export to save STL/OBJ files for 3D printing or downstream solid modeling.
+**Materials** and **New Material** assign viewport presets, custom node-graph materials, or 63 library materials (including Oak, Brushed Steel, Clear Glass, Jade, and Lava). Material graphs include **Image Texture** and **Mapping** nodes (box, flat, cylindrical, and spherical projection) as well as **Subsurface**, **Transmission**, and **Emission**. **Lit View** and **Light Settings** enable sky lighting, sun shadows, reflections, caustics, and refraction.
 
-![The vase after SDF to Shape: a Part solid made of triangles, with the triangle edges drawn](docs/images/tools_sdf_to_mesh.png)
+![Three glass potion bottles on a wooden tray in Lit View, showing green and amber liquid refraction, glowing pink emission, leather and linen wraps, wax seals, and soft shadows](docs/images/tools_lit_view.png)
+
+### Node Graph & Driven Expressions
+
+**Edit Graph** opens the node graph of an SDF part, curve, point, 2D shape, or material, and can dock beside an open tool. Nodes can be grouped into foldable frames, wired by dragging sockets (`Ctrl+Right-drag` cuts wires), and double-clicked to open their 3D viewport tool. Numeric fields on primitives, Boolean blend radius (`k`), modifiers, and offsets accept FreeCAD `VarSet` expressions (for example `=VarSet.wall * 2`, marked `ƒx`), and **Color** nodes drive tint and transparency (`alpha < 0.95`).
+
+![The node graph editor showing Box and Sphere Primitive cards with material selectors feeding a Cut Boolean node, Twist modifier, root Fuse Boolean, and Field Output](docs/images/tools_edit_graph.png)
 
 ### Slice SDF
 
-Cuts an SDF object with a plane and creates the cross-section as native FreeCAD BSplineCurves. A single plane or an array of parallel planes can be sliced at once, set by count or by spacing. The curves are suited to profile extraction, laser cutting, and CNC toolpaths, and can be used in Sketcher and Part workflows.
+**SDF Slice** intersects a part with a single plane or a stack of parallel planes (or uses a **Panel** modifier's board planes) and outputs FreeCAD `BSplineCurve` cross-sections for use in Sketcher, Part, DXF/SVG export, or CAM.
 
-![Fourteen horizontal slices through the vase, shown as stacked cross-section curves with the inner ring of the opening included](docs/images/tools_sdf_slice.png)
+![Fourteen horizontal slices through a vase, shown as stacked cross-section curves with the inner ring of the opening included](docs/images/tools_sdf_slice.png)
 
 ## Requirements
 
-- FreeCAD 26.3 or newer
+- **FreeCAD:** 26.3 or newer (Python 3.11+)
+- **Graphics:** OpenGL 4.3+ GPU (Linux and Windows supported; macOS is not supported because Apple caps OpenGL at 4.1 without compute shaders)
+- **Laptops with two graphics cards:** FreeCAD usually starts on the slower built-in one. Fields works there, but the NVIDIA or AMD card is several times faster on large models. To use it:
+  - **Fields → About Fields…** shows which card FreeCAD is running on.
+  - **Linux:** right-click FreeCAD in the applications menu and choose **Run with NVIDIA GPU** (Cinnamon) or **Launch using Dedicated Graphics Card** (GNOME). To make it permanent, add the line `PrefersNonDefaultGPU=true` to FreeCAD's `.desktop` file.
+  - **Windows:** in **Settings → System → Display → Graphics**, add FreeCAD and set it to **High performance**.
+- **Python packages:** `scipy` and `shapely` (`numpy` is bundled with FreeCAD). If `shapely` is missing on first launch, Fields displays setup instructions for FreeCAD's Python environment.
 
 ## Installation
 
-**Manual:** Clone or download https://github.com/StevePeters-US/Freecad-Fields-Workbench into the `Mod` folder of your FreeCAD user data directory (the Python console prints it: `App.getUserAppDataDir()`). Name the folder `Fields`, then restart FreeCAD.
+### Addon Manager (recommended)
 
+1. Open FreeCAD and go to **Tools → Addon Manager**.
+2. Search for **Fields** and click **Install**.
+3. Restart FreeCAD, then select **Fields** from the workbench selector.
 
-### Mouse and keyboard
+### Manual install
 
-1. **Editing:** double-click an object in the 3D viewport to edit it; `Enter` accepts and commits changes, `Esc` cancels.
-2. **Right-click:** opens the active tool's context menu. Every tool shortcut is listed on its menu item, with its key shown.
-3. **Gizmo:**
-   - Drag a handle to move, rotate, or scale.
-   - Hold `Ctrl` while dragging to snap to increments.
-   - `Ctrl + Wheel` changes the snap step increment.
-   - Type digits (`0`–`9`, `.`, `-`) to enter an exact value, `Tab` for the next value component, `Enter` to accept, and `Esc` to step back.
-4. **Creating:** the same numeric keys type an exact size while dragging out a primitive shape.
-5. **Command keys:**
-   - `P`: Point
-   - `W`: Work Plane
-   - `Ctrl+F`: Fill Curve
-   - `S, K`: Sketcher
-6. **Tool-specific shortcuts:**
-   - **Cage Editor:** `E` (Extrude Face), `Ctrl+R` (Insert Edge Loop), `Ctrl+D` (Subdivide), `M` (Weld), `Alt+Z` (Toggle X-ray), `Return` (Commit Extrusion), `Esc` (Cancel Extrusion)
-   - **Sculpt Brush:** `[` (Smaller Brush), `]` (Larger Brush)
-   - **Curve Editor:** `Del` (Delete selected points)
-   - **Selection:** `Shift+A` (Select All)
+1. Clone or download https://github.com/StevePeters-US/Freecad-Fields-Workbench into the `Mod` folder of your FreeCAD user data directory (run `App.getUserAppDataDir()` in FreeCAD's Python console to find it).
+2. Name the folder `Fields` and restart FreeCAD.
+
+## Quick start
+
+Example scenes are included in `Resources/examples/` inside your Fields installation folder. Open any `.FCStd` file and switch to the **Fields** workbench (each folder holds the document and a preview image):
+
+- **Fields:** one part for each of the main tools; start here.
+- **gear** and **barrel:** arrays and live cutters.
+- **chalice**, **potions** and **fountain:** glass, water and glow; turn on **Lit View**.
+- **dragon:** cages and 3D sculpting.
+- **materials:** every material in the library.
+
+Double-click any model in the 3D view to edit it.
+
+![The five parts of the Fields example: a brass box with a smooth cut, a marble block with waves, a jade pinwheel made by an array, an oak sphere sliced into panels, and a terracotta sphere stretched by a cage](docs/images/quickstart_example.png)
+
+To build your first part:
+
+1. Create a new document (`Ctrl+N`) and switch to the **Fields** workbench.
+2. Click **Create Box**, click once in the 3D view to place its base, drag out the footprint (or type `40` and press `Tab` to enter exact mm dimensions), click, and drag up the height (`Enter` to accept).
+3. Click **Create Sphere**, place an overlapping sphere on one corner of the box, and press `Enter`.
+4. Select the Box first and `Shift`-click the Sphere second, then click **Cut** (or **Fuse**). Set **Global Cutter Radius (mm)** (or **Global Blend Radius (mm)** for Fuse) to `4 mm` in the task panel to round the seam, then press `Enter`.
+5. **Interact in the 3D view:**
+   - **Double-click** a shape (or a cut wall) to edit it or its live cutter; `Enter` commits, `Esc` cancels.
+   - **Right-click** to open the **Radial Pie** menu (drag-and-release toward a slice, or click); active tool shortcuts are shown on its entries.
+   - **Hold left-click still (400 ms)** over overlapping shapes or handles to open the **Pick Pie** selector.
+   - **Drag the gizmo** to move, rotate, or scale (`Hold S` + drag center box for uniform scale; `Hold Ctrl` to snap; `Ctrl + Wheel` to change the snap step; type digits `0`–`9` mid-drag for exact values).
+
+For the full keyboard, mouse, command, node-editor, and settings reference, see [docs/USER_GUIDE.md](docs/USER_GUIDE.md). To build parts from Python, see the [Python API reference](docs/API.md).
 
 ## Known issues
 
 - Active development: tools, underlying data structures, and file formats may change between releases. Backwards compatibility is not guaranteed across updates.
-- Lattice and Cage Deform, Voxel Sculpt, and SDF to Shape are experimental.
-- To report a bug, open an issue at https://github.com/StevePeters-US/Freecad-Fields-Workbench/issues and include your FreeCAD version (Help → About FreeCAD → Copy to clipboard), the steps to reproduce it, the relevant lines from `Fields.log` (in your FreeCAD user data directory), and a small `.FCStd` file that shows it.
+- **SDF CNC Toolpath**, **SDF to Shape**, **Convert B-Rep / CSG to SDF**, and **Sketch Tool Menu…** are experimental and hidden by default. Enable them in **Fields Settings → Diagnostics → Enable Experimental Features** and restart FreeCAD (experimental icons appear with a red frame).
+- macOS is unsupported due to the OpenGL 4.3 compute shader requirement.
+- To report a bug, see [Reporting a bug](#reporting-a-bug).
+
+## Reporting a bug
+
+Open an issue at https://github.com/StevePeters-US/Freecad-Fields-Workbench/issues. A recording shows exactly what happened, so it is the most useful thing to attach:
+
+1. Press **Record Session** (the red button on the Session toolbar, or **Fields → Session**). The status bar shows **● Recording**.
+2. Repeat the problem. Press `F9` at the moment it goes wrong to add a note and a screenshot.
+3. Press **Record Session** again to stop.
+4. Open **Fields → Session → Recordings…**, select the recording and press **Open Folder**.
+5. Zip that folder and drag the ZIP into the issue.
+
+Also paste the text from **Fields → About Fields… → Copy**, which names your versions and graphics card.
+
+A recording stays on your computer until you attach it, but an issue is public, so know what is in it:
+
+- **A copy of your document** as it was when you pressed the button, and each change you made to its node graph.
+- **A picture of the whole FreeCAD window** for each note, with anything lying over it.
+- Your mouse and key input in the 3D view, the menus and panel values you used, and the text you typed into notes and panels.
+- Undo steps, warnings and errors. These can hold **file paths, which often contain your user name**.
+- The names of your other open documents.
+
+If your model is private, close your other documents and record in a small new one. Look through the folder before you attach it.
+
+If you can't record it, describe the steps and attach the relevant lines of `Fields.log` (in your FreeCAD user data directory) and a small `.FCStd` file. The log can hold file paths too.
+
+Replay only recordings from people you trust, as you would open their documents.
 
 ## Support
 
@@ -151,6 +204,6 @@ If you find this workbench useful, consider supporting its development on [Patre
 
 CC BY-NC-SA 4.0 — see [LICENSE](LICENSE).
 
-## Attributions
+Foundational signed-distance primitive and smooth-boolean formulations draw on the published work of **Inigo Quilez** ([iquilezles.org](https://iquilezles.org/)).
 
-- **Inigo Quilez** ([iquilezles.org](https://iquilezles.org/)) — Foundational mathematical formulations for distance primitives, GLSL raymarching algorithms, and smooth boolean operators (`smoothMin`/`smoothMax`).
+The single-line engraving fonts are in the style of the **Hershey fonts**, created by Dr. A. V. Hershey at the U.S. National Bureau of Standards.

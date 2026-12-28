@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
+import FreeCAD
 import numpy as np
 import time
 import weakref
 from freecad.fields.core.fld_settings import get_gpu_field_eval
 from freecad.fields.core.sdf.gpu_field_eval import GpuFieldEvaluator
+from freecad.fields.core.sdf.sdf_field import SdfField
 
 _gpu_evaluators = weakref.WeakKeyDictionary()
 _GPU_FAILED = "gpu_failed"  # sentinel: don't retry shader compile for this field
@@ -99,3 +101,58 @@ def eval_grid(field, points_np) -> np.ndarray:
     out = field.evaluate_grid(points_np)
     _tally(field, n_points, t0)
     return out
+
+
+class FastField(SdfField):
+    """`field` as it is now, its batches evaluated on the GPU (`eval_grid` when that fails). Its
+    values are float32 shader values: good for searching and fitting, while what is kept from
+    such a search is checked against `field` itself (the CPU is the exact side)."""
+
+    differenced_gradient = True
+    #: mm. Float32 values are good to about 1e-5 to 1e-4 mm here, so a difference over less than
+    #: this measures the rounding.
+    gradient_step = 1e-2
+
+    def __init__(self, field):
+        super().__init__()
+        self.field = field
+        try:
+            self._gpu = GpuFieldEvaluator(field).freeze()
+        except Exception:
+            self._gpu = None            # eval_grid says why, once, and uses the CPU
+
+    @staticmethod
+    def helps():
+        """True when a batch would go to the GPU now."""
+        return bool(get_gpu_field_eval() and GpuFieldEvaluator.is_available())
+
+    def evaluate(self, point):
+        return self.field.evaluate(point)
+
+    def evaluate_grid(self, points):
+        points = np.asarray(points)
+        if self._gpu is None or len(points) == 0:
+            return eval_grid(self.field, points)
+        try:
+            return self._gpu.evaluate(points)
+        except Exception as e:
+            # Compiled, but refused at run time (a texture or a buffer over the GPU's limit).
+            from freecad.fields.core import fld_logger
+            fld_logger.warn(f"FastField: {type(self.field).__name__} failed on the GPU, "
+                            f"using the CPU: {e}")
+            self._gpu = None
+            return eval_grid(self.field, points)
+
+    def gradient_grid(self, points, h: float = gradient_step):
+        return super().gradient_grid(np.asarray(points, dtype=np.float64), h=h)
+
+    def bounding_box(self):
+        return self.field.bounding_box()
+
+    def gradient(self, point, h: float = 1e-4):
+        # One batch: a shape under many strokes takes the processor 30 ms a point, and this is six.
+        g = self.gradient_grid([[point.x, point.y, point.z]], max(h, self.gradient_step))[0]
+        return FreeCAD.Vector(*(float(c) for c in g))
+
+    def lipschitz(self):
+        return self.field.lipschitz()

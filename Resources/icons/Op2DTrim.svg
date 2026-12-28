@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <!-- Trimmed Middle Segment Ghost Line -->
+  <line x1="18" y1="38" x2="46" y2="38" style="fill:none;stroke:#ce5c00;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round"/>
+  <!-- Intersecting 2D Paths in Bold Blue Modify (6px Outline + 2px Inner) -->
+  <line x1="8" y1="38" x2="18" y2="38" style="fill:none;stroke:#0b1521;stroke-width:6;stroke-linecap:round"/>
+  <line x1="46" y1="38" x2="56" y2="38" style="fill:none;stroke:#0b1521;stroke-width:6;stroke-linecap:round"/>
+  <path d="M 16,52 C 16,12 48,12 48,52" style="fill:none;stroke:#0b1521;stroke-width:6;stroke-linecap:round"/>
+  <line x1="8" y1="38" x2="18" y2="38" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <line x1="46" y1="38" x2="56" y2="38" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 16,52 C 16,12 48,12 48,52" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <!-- Red X Cut Badge (4px Outline + 2px Highlight) -->
+  <line x1="26" y1="32" x2="38" y2="44" style="fill:none;stroke:#280000;stroke-width:4;stroke-linecap:round"/>
+  <line x1="38" y1="32" x2="26" y2="44" style="fill:none;stroke:#280000;stroke-width:4;stroke-linecap:round"/>
+  <line x1="26" y1="32" x2="38" y2="44" style="fill:none;stroke:#ef2929;stroke-width:2;stroke-linecap:round"/>
+  <line x1="38" y1="32" x2="26" y2="44" style="fill:none;stroke:#ef2929;stroke-width:2;stroke-linecap:round"/>
+</svg>

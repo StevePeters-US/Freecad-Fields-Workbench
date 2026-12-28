@@ -1,31 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <radialGradient id="latticeGrad" cx="30%" cy="30%" r="70%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#e0e0e0"/>
-        </radialGradient>
-    </defs>
-    <!-- Deformed shape inside -->
-    <path d="M 22 22 C 22 22, 32 14, 42 22 C 42 22, 50 32, 42 42 C 42 42, 32 50, 22 42 C 22 42, 14 32, 22 22 Z" style="fill:url(#latticeGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    
-    <!-- Lattice lines (grid) enclosing/deforming the shape -->
-    <!-- Outer frame -->
-    <path d="M 12 12 C 32 8, 32 8, 52 12 C 56 32, 56 32, 52 52 C 32 56, 32 56, 12 52 C 8 32, 8 32, 12 12 Z" style="fill:none;stroke:#ffaa00;stroke-width:1.5;stroke-dasharray:2,2"/>
-    
-    <!-- Interior grid lines -->
-    <path d="M 25 10 C 27 30, 27 30, 25 54" style="fill:none;stroke:#ffaa00;stroke-width:1"/>
-    <path d="M 39 10 C 37 30, 37 30, 39 54" style="fill:none;stroke:#ffaa00;stroke-width:1"/>
-    <path d="M 10 25 C 30 27, 30 27, 54 25" style="fill:none;stroke:#ffaa00;stroke-width:1"/>
-    <path d="M 10 39 C 30 37, 30 37, 54 39" style="fill:none;stroke:#ffaa00;stroke-width:1"/>
-    
-    <!-- Control points (small circles at grid intersections) -->
-    <circle cx="12" cy="12" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="32" cy="10" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="52" cy="12" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="10" cy="32" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="32" cy="32" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="54" cy="32" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="12" cy="52" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="32" cy="54" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="52" cy="52" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="coonsGrad" x1="14" y1="12" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="0.55" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+    <linearGradient id="tangentNode" x1="28" y1="26" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="1" style="stop-color:#f57900"/>
+    </linearGradient>
+  </defs>
+  <!-- Sculpted 3D Curved Coons Quad Surface Patch -->
+  <path d="M 16,16 C 26,8 40,18 50,12 C 56,24 44,36 48,48 C 36,56 24,46 12,46 C 6,36 18,26 16,16 Z" style="fill:url(#coonsGrad);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight Inside Coons Patch -->
+  <path d="M 18,18 C 27,11 39,20 48,15 C 53,25 42,36 46,46 C 35,53 24,44 14,44 C 9,35 19,27 18,18 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 4 Arched Orange Signature Cubic Bezier Boundary Curves -->
+  <path d="M 16,16 C 26,8 40,18 50,12 C 56,24 44,36 48,48 C 36,56 24,46 12,46 C 6,36 18,26 16,16 Z" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round;stroke-linejoin:round"/>
+  <path d="M 16,16 C 26,8 40,18 50,12 C 56,24 44,36 48,48 C 36,56 24,46 12,46 C 6,36 18,26 16,16 Z" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Central Tangent Handle Bar & Sphere -->
+  <path d="M 22,35 L 42,25" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 22,35 L 42,25" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <circle cx="22" cy="35" r="2.5" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="42" cy="25" r="2.5" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="32" cy="30" r="4.5" style="fill:url(#tangentNode);stroke:#321900;stroke-width:2"/>
+  <circle cx="31" cy="29" r="1.5" style="fill:#ffffff;stroke:none"/>
+  <!-- 4 Corner Control Spheres -->
+  <circle cx="16" cy="16" r="4" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="50" cy="12" r="4" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="48" cy="48" r="4" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="12" cy="46" r="4" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
 </svg>

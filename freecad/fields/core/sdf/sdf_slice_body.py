@@ -105,7 +105,11 @@ def build_slice_shape(polys, normal, thickness=0.0):
                                               + [FreeCAD.Vector(hp[0])]))
             face = Part.Face(wires) if len(wires) > 1 else Part.Face(wires[0])
             if thickness > 0.0:
-                face.translate(normal * (-0.5 * thickness))
+                # copy=True rewrites the geometry; translate() would only set a location,
+                # which a Part::Feature recompute can overwrite.
+                shift = FreeCAD.Matrix()
+                shift.move(normal * (-0.5 * thickness))
+                face = face.transformed(shift, copy=True)
                 shapes.append(face.extrude(normal * thickness))
             else:
                 shapes.append(face)

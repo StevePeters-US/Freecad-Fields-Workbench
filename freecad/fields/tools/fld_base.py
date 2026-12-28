@@ -12,11 +12,10 @@ Event Ownership Contract (Single-Owner Qt-Native)
 
 import FreeCAD
 import FreeCADGui
-from PySide import QtCore
+from PySide import QtCore, QtWidgets
 import math
 
 from freecad.fields.core import fld_logger
-from freecad.fields.core.input.work_plane import WorkPlaneManager
 from freecad.fields.core.input.view_projector import ViewProjector
 from freecad.fields.core.input.input_manager import FldInputManager
 from freecad.fields.core.input.fld_menu_tree import MenuItem, SEPARATOR
@@ -53,10 +52,75 @@ class ToolState(IntEnum):
     CUSTOM_3     = 12
 
 
+def undo_base_of(doc) -> "int | None":
+    """Where a Cancel undoes `doc` back to: the length of its undo list now, or None when it
+    keeps no undo. With `UndoMode` 0 the list is still there, empty, so it can't say."""
+    if doc is None or not getattr(doc, "UndoMode", 1):
+        return None
+    names = getattr(doc, "UndoNames", None)
+    return len(names) if names is not None else None
+
+
+def is_alive(*proxies) -> bool:
+    """False once any of these documents or objects has been deleted (closed or removed):
+    FreeCAD then raises ReferenceError on every attribute."""
+    try:
+        for proxy in proxies:
+            getattr(proxy, "Name", None)
+    except ReferenceError:
+        return False
+    return True
+
+
+def recompute_later(doc, objects=None) -> None:
+    """Recompute `doc` (only `objects` when given) on the next event loop turn, unless the
+    document or an object has gone by then."""
+    def run():
+        if not is_alive(doc, *(objects or ())):
+            fld_logger.debug("Deferred recompute skipped: the document or object has gone")
+            return
+        if objects is None:
+            doc.recompute()
+        else:
+            doc.recompute(objects)
+
+    QtCore.QTimer.singleShot(0, run)
+
+
+def restore_without_undo(doc, part):
+    """What a command's Cancel calls to take back its own step when `doc` keeps no undo,
+    else None. Call it before the step: `part` gets its graph of now back, and with `part`
+    None (the step makes a part) the SDF parts added since are removed."""
+    if undo_base_of(doc) is not None:
+        return None
+    from freecad.fields.core.graph.modifier_access import is_graph_object
+
+    names = {o.Name for o in doc.Objects}
+    before = part.FieldGraphJson if part is not None else None
+
+    def restore():
+        if part is None:
+            for obj in [o for o in doc.Objects if o.Name not in names and is_graph_object(o)]:
+                doc.removeObject(obj.Name)
+        else:
+            import json
+            from freecad.fields import api
+            api._write_graph(part, json.loads(before or "{}"))
+        recompute_later(doc)
+
+    return restore
+
+
 class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
+    #: `restore_without_undo`'s callable, set by a launching command; `_undo_to_base` runs it.
+    _undo_fallback = None
     place_on_geometry = True
     _last_btn3_time = 0.0 # Instance variable per tool
     autorepeat = False
+    #: False for a tool that edits or picks: its menu has no Reset and no Auto Repeat.
+    restartable = True
+    #: The guidance this tool last put in the status bar (`set_status_prompt`).
+    _status_prompt = None
 
     def __init__(self):
         from freecad.fields.core.input.fld_tool_manager import FldToolManager
@@ -317,10 +381,11 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
         QtCore.QTimer.singleShot(interval_ms, self._fire_pending_update)
 
     def _fire_pending_update(self):
-        """Fire the most recently scheduled callback."""
+        """Fire the most recently scheduled callback, unless the tool ended meanwhile: nothing
+        would take its preview away again."""
         self._update_pending = False
         cb = getattr(self, "_pending_callback", None)
-        if cb:
+        if cb and not getattr(self, "_terminated", False):
             cb()
 
     def _on_committed(self, obj):
@@ -358,6 +423,14 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
                     st = str(obj.ShapeType)
                 elif hasattr(obj, "Proxy") and hasattr(obj.Proxy, "ShapeType"):
                     st = str(obj.Proxy.ShapeType)
+                else:
+                    # A curve or point object is a geometry graph object: no ShapeType.
+                    from freecad.fields.core.graph.curve_access import is_curve_object
+                    from freecad.fields.core.graph.points_access import is_point_object
+                    if is_curve_object(obj):
+                        st = "curve"
+                    elif is_point_object(obj):
+                        st = "point"
                 fld_logger.debug(f"Checking {obj.Label}: ShapeType='{st}' (handled: {handled_types})")
                 
                 if st and st in handled_types:
@@ -442,6 +515,7 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
         if getattr(self, "_terminated", False):
             return
         self._terminated = True
+        self.clear_status_prompt()
 
         # Clear the active tool synchronously to prevent incoming events from reaching
         # the terminating tool in the current event loop cycle.
@@ -451,7 +525,81 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
             tool_mgr.set_active_tool(None)
 
         from PySide import QtCore
-        QtCore.QTimer.singleShot(0, self._do_terminate)
+        QtCore.QTimer.singleShot(0, self._terminate_deferred)
+
+    def _terminate_deferred(self) -> None:
+        """`terminate`'s clean-up. The document may have closed since the tool ended."""
+        if not is_alive(self.doc):
+            fld_logger.debug(f"{type(self).__name__}: its document closed before its clean-up")
+            self._document_closing = True
+            self.on_end = None
+            self._forget_document()
+        self._do_terminate()
+
+    #: True while the tool ends because its document is closing: nothing is written then.
+    _document_closing = False
+
+    def document_closing(self) -> None:
+        """End the tool now, while its document still exists, without writing to it: no undo
+        step, no recompute. The tool manager's document observer calls this."""
+        self._document_closing = True
+        self._terminated = True
+        self.clear_status_prompt()
+        self._pending_callback = None
+        self.on_end = None      # it redraws the closing document, whose labels go with it
+        self._forget_document()
+        self._do_terminate()
+
+    def _forget_document(self) -> None:
+        """Drop every reference through which ending the tool would write to its document.
+        A tool that holds another one, or an open transaction, overrides this."""
+        self._undo_base = self._undo_fallback = None
+        for attr in ("_target_obj", "_active_obj", "_editing_obj", "_preview_obj"):
+            if getattr(self, attr, None) is not None:
+                setattr(self, attr, None)
+
+    def set_status_prompt(self, text: str) -> None:
+        """Say in the status bar what the tool waits for; stays until replaced or the tool ends."""
+        if not FreeCAD.GuiUp:
+            return
+        try:
+            FreeCADGui.getMainWindow().statusBar().showMessage(text)
+            self._status_prompt = text
+        except Exception as e:
+            fld_logger.debug(f"{type(self).__name__}: status prompt not shown: {e}")
+
+    def clear_status_prompt(self) -> None:
+        """Take this tool's prompt down, unless another message has replaced it (a refusal
+        shown just before the tool ends stays)."""
+        text, self._status_prompt = self._status_prompt, None
+        if text is None:
+            return
+        try:
+            bar = FreeCADGui.getMainWindow().statusBar()
+            if bar.currentMessage() == text:
+                bar.clearMessage()
+        except Exception as e:
+            fld_logger.debug(f"{type(self).__name__}: status prompt not cleared: {e}")
+
+    #: Called once when the tool ends, however it ends: what opened the tool cleans up there.
+    on_end = None
+
+    def _owns_active_dialog(self):
+        """True if FreeCAD's active task dialog is this tool's own panel.
+
+        The panel is the one `show_task_panel` last showed (`ui_helpers._shown_panel`) and
+        must also be this tool's `panel` / `task_panel`. A foreign dialog, another tool's
+        panel, or no dialog at all gives False, so we never close what isn't ours."""
+        from freecad.fields import ui_helpers
+        if not FreeCADGui.Control.activeDialog():
+            return False
+        shown = ui_helpers._shown_panel
+        if shown is None:
+            return False
+        mine = (getattr(self, "panel", None), getattr(self, "task_panel", None))
+        if not any(shown is p for p in mine if p is not None):
+            return False
+        return ui_helpers._is_showing(shown)
 
     def _do_terminate(self):
         """
@@ -467,71 +615,31 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
         
         if hasattr(self, "_stop_drag_timer"):
             self._stop_drag_timer()
-            
+
+        on_end, self.on_end = self.on_end, None
+        if on_end is not None:
+            try:
+                on_end()
+            except Exception as e:
+                fld_logger.error(f"{type(self).__name__}: on_end failed: {e}")
+
         self._restore_cursor()
-        
+
         self._finish_scheduled = False
         self._terminated = True
         try:
             # Close task panel if open
             if getattr(self, "_dialog_open", False):
-                gui_doc = FreeCADGui.getDocument(self.doc.Name)
-                FreeCADGui.Control.closeDialog(gui_doc)
+                if is_alive(self.doc):     # a closed document took its panel with it
+                    gui_doc = FreeCADGui.getDocument(self.doc.Name)
+                    FreeCADGui.Control.closeDialog(gui_doc)
                 self._dialog_open = False
+            elif self._owns_active_dialog():
+                # A panel's accept()/reject() called directly (a script) leaves the dialog up;
+                # FreeCAD's own OK/Cancel has closed it by now, so this branch is then skipped.
+                FreeCADGui.Control.closeDialog()
 
-            # Clean up active/preview objects if not finished
-            if not getattr(self, "_finished", False):
-                # Robustly collect objects to remove.
-                # Use a set to avoid clearing the same object twice.
-                objs_to_clear = []
-                
-                # Check known attributes
-                for attr_name in ["_active_obj", "_preview_obj", "_preview_cursor"]:
-                    obj = getattr(self, attr_name, None)
-                    if obj is not None and obj not in [o for name, o in objs_to_clear]:
-                        objs_to_clear.append((attr_name, obj))
-                
-                # Check generic temp object list if tool uses it
-                if hasattr(self, "_temp_objs") and self._temp_objs:
-                    for obj in self._temp_objs:
-                        if obj is not None and obj not in [o for name, o in objs_to_clear]:
-                            objs_to_clear.append((None, obj))
-
-                for attr_name, obj in objs_to_clear:
-                    try:
-                        # Skip deleting the object if we are editing it!
-                        is_active = (obj == getattr(self, "_active_obj", None))
-                        is_preview = (obj == getattr(self, "_preview_obj", None))
-                        if self._is_editing and (is_active or is_preview):
-                            fld_logger.debug(f"FldBase._do_terminate: Skipping deletion of edited object {obj.Label}")
-                            continue
-
-                        # Use the object's own document if available, fallback to tool's doc
-                        obj_doc = getattr(obj, "Document", None) or self.doc or FreeCAD.ActiveDocument
-                        if obj_doc and hasattr(obj, "Name") and obj_doc.getObject(obj.Name):
-                            obj_name = obj.Name
-                            doc_name = obj_doc.Name
-                            
-                            fld_logger.debug(f"FldBase._do_terminate: Removing unfinished object {obj_name} from doc {doc_name}")
-                            
-                            # Explicitly unregister from scene renderer to prevent ghosts
-                            try:
-                                from freecad.fields.core.render.fld_scene_voxel_renderer import FldSceneVoxelRenderer
-                                sr = FldSceneVoxelRenderer.get_instance()
-                                sr.unregister_field(f"{doc_name}.{obj_name}")
-                            except Exception as e:
-                                fld_logger.debug(f"FldBase._do_terminate: Failed to unregister field: {e}")
-
-                            obj_doc.removeObject(obj_name)
-                            obj_doc.recompute()
-                    except Exception as e:
-                        fld_logger.debug(f"FldBase._do_terminate: Failed to remove object {getattr(obj, 'Name', 'unknown')}: {e}")
-                    
-                    # Clear the reference on the tool
-                    if attr_name:
-                        setattr(self, attr_name, None)
-
-            if self.view:
+            if self.view and not self._document_closing:
                 # Redraw active view to ensure renderer is updated
                 try:
                     active_view = FreeCADGui.ActiveDocument.ActiveView
@@ -543,7 +651,8 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
             # Final prune of orphaned fields
             try:
                 from freecad.fields.core.render.fld_scene_voxel_renderer import FldSceneVoxelRenderer
-                FldSceneVoxelRenderer.get_instance().gc_fields()
+                if not self._document_closing:  # the renderer releases a closed document's fields
+                    FldSceneVoxelRenderer.get_instance().gc_fields()
             except Exception as e:
                 fld_logger.debug(f"FldBase._do_terminate: Failed to gc fields: {e}")
 
@@ -554,7 +663,9 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
                     fld_logger.debug(f"FldBase._do_terminate: Failed to undraw snap guide: {e}")
                 self._snap_guide = None
 
-            FreeCADGui.updateGui()
+            # Not while closing: it runs waiting timers, which would write to the document.
+            if not self._document_closing:
+                FreeCADGui.updateGui()
 
         except Exception as e:
             fld_logger.debug(f"FldBase._do_terminate: Cleanup failed: {e}")
@@ -689,7 +800,6 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
 
         # If autorepeat is enabled and we are not in edit mode, terminate and restart the command.
         if getattr(self, "autorepeat", False) and not getattr(self, "_is_editing", False):
-            self._finished = True
             self.terminate()
             cmd_id = self.get_command_id()
             if cmd_id:
@@ -702,13 +812,36 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
 
     def cancel(self):
         """Standard 'Cancel' behavior: revert any in-progress edits via
-        restore_original(), then terminate() (which also removes unfinished
-        preview/temp objects). Single entry point shared by the task panel's
+        restore_original(), then terminate(). Single entry point shared by the task panel's
         Reject button and the context menu's Cancel item."""
         if getattr(self, "_terminated", False):
             return
         self.restore_original()
         self.terminate()
+
+    def _mark_undo_base(self, doc):
+        """Record `doc`'s undo-list length as where this session's own steps start
+        (`_undo_base`); None when the document keeps no undo."""
+        self._undo_base = undo_base_of(doc)
+
+    def _undo_to_base(self, doc):
+        """Undo `doc`'s steps until its undo list is `_undo_base` long again, then forget the
+        base (a session's Cancel: neither the document nor its undo list keeps the session's
+        steps). A step the user already undid isn't undone twice, nothing older is touched,
+        and a step FreeCAD can't undo stops the loop. With no base (no undo), `_undo_fallback`
+        runs instead, when a command set one. No document does nothing."""
+        base, self._undo_base = getattr(self, "_undo_base", None), None
+        fallback, self._undo_fallback = self._undo_fallback, None
+        if base is None and fallback is not None:
+            fallback()
+        if base is None or doc is None:
+            return
+        while len(doc.UndoNames) > base:
+            before = len(doc.UndoNames)
+            doc.undo()
+            if len(doc.UndoNames) >= before:
+                fld_logger.warn(f"{type(self).__name__}: undo stopped at {before} steps")
+                return
 
     def restore_original(self):
         """Revert the edited object to its pre-edit state on cancel. Override
@@ -780,8 +913,6 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
             return self.on_button1_down(event_dict)
         elif btn == QtCore.Qt.MiddleButton:
             return self.on_button2_down(event_dict)
-        elif btn == QtCore.Qt.RightButton:
-            return self.on_button3_down(event_dict)
         return False
 
     def on_mouse_release(self, event_dict):
@@ -790,8 +921,6 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
             return self.on_button1_up(event_dict)
         elif btn == QtCore.Qt.MiddleButton:
             return self.on_button2_up(event_dict)
-        elif btn == QtCore.Qt.RightButton:
-            return self.on_button3_up(event_dict)
         return False
 
     def on_mouse_double_click(self, event_dict):
@@ -807,11 +936,20 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
         self.handle_move(event_dict)
 
     def on_key_press(self, event_dict):
-        """A key runs the tool menu's leaf whose shortcut it is (INP-B07). True = consumed."""
+        """A key runs the tool menu's leaf whose shortcut it is. True = consumed."""
         from freecad.fields.core.input import fld_shortcuts
-        item, matched = fld_shortcuts.find(self.get_context_menu(event_dict) or [], event_dict)
+        from freecad.fields.ui_helpers import show_reason
+        found = fld_shortcuts.find(self.get_context_menu(event_dict) or [], event_dict)
+        item, matched = found
         if item is not None and item.enabled:
             item.action()
+        elif item is not None:
+            show_reason(item.disabled_reason)       # a disabled leaf says why (rule 5)
+        elif found.labels:
+            a, b = found.labels[0], ", ".join(found.labels[1:])
+            show_reason(QtWidgets.QApplication.translate(
+                "FldBase", "{key} is the shortcut for both {a} and {b}; neither ran.")
+                .format(key=found.shortcut, a=a, b=b))
         return matched
 
     def on_key_release(self, event_dict):
@@ -845,17 +983,11 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
     def on_button2_down(self, event_dict):
         return False
 
-    def on_button3_down(self, event_dict):
-        return True  # Consume press; context menu shown via on_context_menu
-
     def on_button1_up(self, event_dict):
         return False
 
     def on_button2_up(self, event_dict):
         return False
-
-    def on_button3_up(self, event_dict):
-        return True # Consume release to suppress FreeCAD context menu
 
     def toggle_autorepeat(self, checked=None):
         if checked is not None:
@@ -865,19 +997,62 @@ class FldBase(DragTimerMixin, ControlCageDrawMixin, SnapPreferencesMixin):
         if hasattr(self, "update_ui"):
             self.update_ui()
 
+    def edited_graph(self):
+        """(object, node id or None): the object whose node graph holds what this tool edits.
+        None while it edits none."""
+        obj = getattr(self, "_sdf", None) or getattr(self, "_target_obj", None)
+        node_id = getattr(self, "_node_id", None)
+        if getattr(obj, "_is_node_adapter", False) is True:
+            obj, node_id = obj._obj, obj._node_id
+        if not isinstance(getattr(obj, "FieldGraphJson", None), str):
+            return None
+        return obj, node_id
+
+    def graph_edited(self):
+        """The graph editor changed the edited object: take its values back, as after an undo.
+        A modifier whose node is gone ends the tool."""
+        if getattr(self, "_terminated", False):
+            return
+        target = getattr(self, "_target_obj", None)
+        is_node = getattr(target, "_is_node_adapter", False) is True
+        if is_node and target._get_node_and_graph()[0] is None:
+            self.terminate()
+            return
+        if hasattr(self, "_after_undo"):
+            self._after_undo()
+        panel = getattr(self, "panel", None)
+        if is_node and hasattr(panel, "update_ui") and not getattr(self, "_terminated", False):
+            panel.update_ui()
+
+    def _edit_graph_item(self):
+        """The "Edit Graph" entry, the same whatever is edited; None with nothing to open."""
+        edited = self.edited_graph()
+        if edited is None:
+            return None
+
+        def show():
+            from freecad.fields.core.gui.node_editor.field_graph_editor import open_field_graph_editor
+            open_field_graph_editor(edited[0], [edited[1]] if edited[1] else None)
+        return MenuItem("Edit Graph", action=show)
+
     def get_context_menu(self, event_dict=None):
         items = []
         if hasattr(self, 'get_snapping_menu'):
-            items += [MenuItem("Snapping", children=self.get_snapping_menu()), SEPARATOR]
+            items += [MenuItem("Snapping", children=self.get_snapping_menu(), slot="bottom_left"), SEPARATOR]
         # Same parent-class entry points as the task panel (accept()/reject())
         items += [
-            MenuItem("Accept", action=self.finish, shortcut="Return"),
-            MenuItem("Cancel", action=self.cancel, shortcut="Esc"),
+            MenuItem("Accept", action=self.finish, shortcut="Return", slot="right"),
+            MenuItem("Cancel", action=self.cancel, shortcut="Esc", slot="left"),
         ]
+        graph = self._edit_graph_item()
+        if not self.restartable:
+            return items + ([SEPARATOR, graph] if graph is not None else [])
         if not getattr(self, "_is_editing", False):
-            items.append(MenuItem("Reset", action=self.reset_state))
+            items.append(MenuItem("Reset", action=self.reset_state, slot="top"))
         items += [
             SEPARATOR,
+            # Auto Repeat does nothing while editing, and the pie holds eight entries.
+            graph if graph is not None and getattr(self, "_is_editing", False) else
             MenuItem("Auto Repeat", action=self.toggle_autorepeat, checked=self.autorepeat),
         ]
         return items
@@ -1012,7 +1187,6 @@ class NURBSPrimitiveCreator(FldBase):
     def __init__(self):
         super().__init__()
         self._active_obj = None    # The FldObject being created/edited
-        self._finished = False     # Guard for finalization
 
         self._last_shape_type = None
         self._last_shape_params = None
@@ -1022,6 +1196,59 @@ class NURBSPrimitiveCreator(FldBase):
     # ------------------------------------------------------------------
     # Active Object Updates
     # ------------------------------------------------------------------
+
+    def _create_geometry(self, shape_type, params, local, placement):
+        """Create the curve or point object for `update_active_object`.
+
+        `params` holds world values, `local` the same mapped into `placement`.
+        """
+        nodes = self._shared_nodes(local)
+        if shape_type == "curve":
+            from freecad.fields.core.graph.curve_access import create_curve_object
+            return create_curve_object(
+                "FldCurve", points=local.get("Points"), nodes=nodes,
+                h_in=local.get("HandleIn"), h_out=local.get("HandleOut"),
+                p_types=local.get("PointTypes"), h_types=local.get("HandleTypes"),
+                closed=local.get("Closed", False), placement=placement, doc=self.doc)
+        if shape_type == "point":
+            from freecad.fields.core.graph.points_access import create_point_object
+            return create_point_object("FldPoint", params["Position"], doc=self.doc)
+        raise ValueError(f"update_active_object: unsupported shape type {shape_type!r}")
+
+    def _write_geometry(self, shape_type, params, local, placement):
+        """Write `local` into the active curve or point object."""
+        obj = self._active_obj
+        if shape_type == "curve":
+            from freecad.fields.core.graph.curve_access import write_curve
+            # Placement first: shared points map world to local through it.
+            if placement and obj.Placement != placement:
+                obj.Placement = placement
+            write_curve(
+                obj, points=local.get("Points"), h_in=local.get("HandleIn"),
+                h_out=local.get("HandleOut"), p_types=local.get("PointTypes"),
+                h_types=local.get("HandleTypes"), closed=local.get("Closed"),
+                nodes=self._shared_nodes(local, keep_current=True))
+        elif shape_type == "point":
+            from freecad.fields.core.graph.points_access import write_point
+            write_point(obj, params["Position"])
+        else:
+            raise ValueError(f"update_active_object: unsupported shape type {shape_type!r}")
+
+    @staticmethod
+    def _shared_nodes(local, keep_current=False):
+        """The shared point objects when they match the points one for one.
+
+        A preview curve has a trailing mouse-follow point with no object, so the curve is
+        inline while the counts differ. Returns None (create: inline; write: keep the
+        current choice) when no nodes are given, and [] (write: go inline) on a mismatch.
+        """
+        nodes = local.get("ControlNodes")
+        if not nodes:
+            return None
+        points = local.get("Points")
+        if points is not None and len(points) != len(nodes):
+            return [] if keep_current else None
+        return list(nodes)
 
     def update_active_object(self, shape_type, params, placement=None):
         """
@@ -1059,34 +1286,23 @@ class NURBSPrimitiveCreator(FldBase):
         # Create or update
         if self._active_obj is None:
             # Guard against re-entrant calls. The updateGui() this named has since
-            # moved out of create_fld_object into finalize_new_object(), which this
-            # path never calls (IF-016), so the original trigger is gone; the guard
+            # moved out of object creation into finalize_new_object(), which this
+            # path never calls, so the original trigger is gone; the guard
             # stays because nothing here proves it was the only one.
             if getattr(self, "_creating_obj", False):
                 return
             self._creating_obj = True
             try:
-                from freecad.fields.core.objects.fld_object import create_fld_object
-                self._active_obj = create_fld_object("FldObject", shape_type, local_params, placement=active_placement)
+                self._active_obj = self._create_geometry(
+                    shape_type, params, local_params, active_placement)
                 if self._active_obj:
                     self._active_obj.Label = shape_type.capitalize()
             finally:
                 self._creating_obj = False
         else:
-            # Update properties
-            for k, v in local_params.items():
-                if hasattr(self._active_obj, k):
-                    try:
-                        setattr(self._active_obj, k, v)
-                    except Exception as e:
-                        fld_logger.debug(f"DEBUG: Failed to update property {k}: {e}")
-                elif k == "Position" and placement is None:
-                    self._active_obj.Placement.Base = v
-            
-            if active_placement:
-                self._active_obj.Placement = active_placement
+            self._write_geometry(shape_type, params, local_params, active_placement)
 
-        # Both branches: create_fld_object() no longer recomputes (IF-016), so the
+        # Both branches: creation no longer recomputes, so the
         # freshly created object needs the same single-object recompute the update
         # branch always did.
         if self._active_obj is not None:

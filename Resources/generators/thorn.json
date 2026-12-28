@@ -1,0 +1,445 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:botanical/thorn",
+  "name": "Thorn (Parametric)",
+  "category": "Botanical",
+  "private": false,
+  "outputs": [
+   "Outline",
+   "Border"
+  ],
+  "default_layers": {
+   "Outline": [
+    1,
+    "Cut"
+   ],
+   "Border": [
+    2,
+    "Cut"
+   ]
+  },
+  "presets": {
+   "Rose Thorn": {
+    "base_width": 0.48,
+    "hook_curve": 0.42,
+    "tip_sharpness": 0.78,
+    "flare": 0.45,
+    "randomness": 0.25,
+    "seed": 1
+   },
+   "Bramble Hook": {
+    "base_width": 0.4,
+    "hook_curve": 0.85,
+    "tip_sharpness": 0.85,
+    "flare": 0.35,
+    "randomness": 0.35,
+    "seed": 3
+   },
+   "Straight Spike": {
+    "base_width": 0.32,
+    "hook_curve": 0.0,
+    "tip_sharpness": 0.7,
+    "flare": 0.2,
+    "randomness": 0.15,
+    "seed": 2
+   },
+   "Chunky Briar": {
+    "base_width": 0.72,
+    "hook_curve": 0.3,
+    "tip_sharpness": 0.6,
+    "flare": 0.75,
+    "randomness": 0.3,
+    "seed": 5
+   }
+  },
+  "description": "Thorn (Parametric): compositional cubic Bezier hooked thorn silhouette, scale, organic noise, placement and miter border."
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {"default": 40.0, "integer": false, "label": "Size", "max": 1000000.0, "min": 0.0, "name": "target_size", "section": "Placement", "step": 1.0, "tooltip": "Size of the shape in mm."},
+   "visible": true,
+   "pos": [-260.0, 0.0],
+   "comment": "Exposed setting 'Size' (saved key target_size)."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [1560.0, 0.0],
+   "comment": "Exposed setting 'Angle' (saved key angle_deg)."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [1560.0, 150.0],
+   "comment": "Exposed setting 'Position X' (saved key pos_x)."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [1560.0, 300.0],
+   "comment": "Exposed setting 'Position Y' (saved key pos_y)."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [1560.0, 450.0],
+   "comment": "Exposed setting 'Flip X' (saved key flip_x)."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [1560.0, 600.0],
+   "comment": "Exposed setting 'Flip Y' (saved key flip_y)."
+  },
+  {
+   "id": "in_base_width",
+   "type": "graph_input_number",
+   "params": {"default": 0.45, "integer": false, "label": "Base Width", "max": 1.0, "min": 0.15, "name": "base_width", "section": "Shape", "step": 0.05, "tooltip": "Width of the thorn base relative to its length."},
+   "visible": true,
+   "pos": [-260.0, 150.0],
+   "comment": "Exposed setting 'Base Width' (saved key base_width)."
+  },
+  {
+   "id": "in_hook_curve",
+   "type": "graph_input_number",
+   "params": {"default": 0.35, "integer": false, "label": "Hook Curve", "max": 2.0, "min": -2.0, "name": "hook_curve", "section": "Shape", "step": 0.05, "tooltip": "Backward/forward curvature of the thorn tip (overdriveable to ±2.0)."},
+   "visible": true,
+   "pos": [-260.0, 300.0],
+   "comment": "Exposed setting 'Hook Curve' (saved key hook_curve)."
+  },
+  {
+   "id": "in_tip_sharpness",
+   "type": "graph_input_number",
+   "params": {"default": 0.75, "integer": false, "label": "Tip Sharpness", "max": 1.8, "min": 0.1, "name": "tip_sharpness", "section": "Shape", "step": 0.05, "tooltip": "How rapidly the sides taper toward the needle tip (>1.0 overdrives)."},
+   "visible": true,
+   "pos": [-260.0, 450.0],
+   "comment": "Exposed setting 'Tip Sharpness' (saved key tip_sharpness)."
+  },
+  {
+   "id": "in_flare",
+   "type": "graph_input_number",
+   "params": {"default": 0.35, "integer": false, "label": "Base Flare", "max": 2.0, "min": 0.0, "name": "flare", "section": "Shape", "step": 0.05, "tooltip": "Basal attachment flare where the thorn meets the stem (>1.0 overdrives)."},
+   "visible": true,
+   "pos": [-260.0, 600.0],
+   "comment": "Exposed setting 'Base Flare' (saved key flare)."
+  },
+  {
+   "id": "in_randomness",
+   "type": "graph_input_number",
+   "params": {"default": 0.25, "integer": false, "label": "Randomness", "max": 2.0, "min": 0.0, "name": "randomness", "section": "Shape", "step": 0.05, "tooltip": "Asymmetric edge belly and organic tip wander (>1.0 overdrives)."},
+   "visible": true,
+   "pos": [-260.0, 750.0],
+   "comment": "Exposed setting 'Randomness' (saved key randomness)."
+  },
+  {
+   "id": "in_seed",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Variation Seed", "max": 9999, "min": 0, "name": "seed", "section": "Shape", "step": 1, "tooltip": "Seed for thorn organic asymmetry."},
+   "visible": true,
+   "pos": [-260.0, 900.0],
+   "comment": "Exposed setting 'Variation Seed' (saved key seed)."
+  },
+  {
+   "id": "in_output_mode",
+   "type": "graph_input_choice",
+   "params": {"choices": ["silhouette", "single_line"], "default": "silhouette", "label": "Output mode", "name": "output_mode", "section": "Advanced", "tooltip": "silhouette makes closed outlines; single_line makes open centre lines."},
+   "visible": true,
+   "pos": [-260.0, 1050.0],
+   "comment": "Exposed setting 'Output mode' (saved key output_mode)."
+  },
+  {
+   "id": "in_auto_multilayer",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Auto multi-layer", "name": "auto_multilayer", "section": "Advanced", "tooltip": "Split the shape into stacked layers."},
+   "visible": true,
+   "pos": [-260.0, 1200.0],
+   "comment": "Exposed setting 'Auto multi-layer' (saved key auto_multilayer)."
+  },
+  {
+   "id": "in_layer_slice",
+   "type": "graph_input_choice",
+   "params": {"choices": [], "default": "all", "label": "Layer slice", "name": "layer_slice", "section": "Advanced", "tooltip": "all, a slice role (base, upper) or a slice index."},
+   "visible": true,
+   "pos": [260.0, -240.0],
+   "comment": "Exposed setting 'Layer slice' (saved key layer_slice)."
+  },
+  {
+   "id": "in_geometry_role",
+   "type": "graph_input_choice",
+   "params": {"choices": ["all", "cut", "score"], "default": "all", "label": "Geometry role", "name": "geometry_role", "section": "Advanced", "tooltip": "Keep all geometry, only the cut outlines, or only the score lines."},
+   "visible": true,
+   "pos": [260.0, -120.0],
+   "comment": "Exposed setting 'Geometry role' (saved key geometry_role)."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "perlin", "smooth_value", "organic_wave"], "default": "none", "label": "Noise type", "name": "noise_type", "section": "Advanced", "tooltip": "Roughens the outline with this noise; none leaves it clean."},
+   "visible": true,
+   "pos": [2080.0, 0.0],
+   "comment": "Exposed setting 'Noise type' (saved key noise_type)."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Strength", "max": 50.0, "min": 0.0, "name": "noise_strength", "section": "Advanced", "step": 0.5, "tooltip": "Maximum displacement distance in mm."},
+   "visible": true,
+   "pos": [2080.0, 150.0],
+   "comment": "Exposed setting 'Strength' (saved key noise_strength)."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {"default": 20.0, "integer": false, "label": "Scale", "max": 200.0, "min": 0.1, "name": "noise_scale", "section": "Advanced", "step": 5.0, "tooltip": "Size of the noise features in mm (smaller is tighter)."},
+   "visible": true,
+   "pos": [2080.0, 300.0],
+   "comment": "Exposed setting 'Scale' (saved key noise_scale)."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {"default": 0, "integer": true, "label": "Seed", "max": 2147483647, "min": 0, "name": "noise_seed", "section": "Advanced", "step": 1, "tooltip": "Different seeds give different wobbles."},
+   "visible": true,
+   "pos": [2080.0, 450.0],
+   "comment": "Exposed setting 'Seed' (saved key noise_seed)."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Octaves", "max": 4, "min": 1, "name": "noise_octaves", "section": "Advanced", "step": 1, "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."},
+   "visible": true,
+   "pos": [2080.0, 600.0],
+   "comment": "Exposed setting 'Octaves' (saved key noise_octaves)."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {"default": 0.5, "integer": false, "label": "Roughness", "max": 0.9, "min": 0.1, "name": "noise_roughness", "section": "Advanced", "step": 0.1, "tooltip": "How much each finer layer adds."},
+   "visible": true,
+   "pos": [2080.0, 750.0],
+   "comment": "Exposed setting 'Roughness' (saved key noise_roughness)."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Border offset", "max": 1000000.0, "min": -1000000.0, "name": "border_offset_mm", "section": "Advanced", "step": 0.5, "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."},
+   "visible": true,
+   "pos": [2600.0, 0.0],
+   "comment": "Exposed setting 'Border offset' (saved key border_offset_mm)."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {"choices": ["round", "miter"], "default": "miter", "label": "Border join", "name": "border_join", "section": "Advanced", "tooltip": "Corner style of the border offset: round or miter (squared)."},
+   "visible": true,
+   "pos": [2600.0, 150.0],
+   "comment": "Exposed setting 'Border join' (saved key border_join)."
+  },
+  {
+   "id": "m_half_base",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.45, "b": 0.5},
+   "visible": true,
+   "pos": [0.0, 0.0],
+   "comment": "Half base width."
+  },
+  {
+   "id": "m_neg_half_base",
+   "type": "math_2d",
+   "params": {"operation": "neg", "a": 0.225},
+   "visible": true,
+   "pos": [180.0, 0.0],
+   "comment": "Left base X = -half_base."
+  },
+  {
+   "id": "m_hook_x",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.35, "b": 0.35},
+   "visible": true,
+   "pos": [0.0, 140.0],
+   "comment": "Tip lateral hook X offset."
+  },
+  {
+   "id": "m_mid_c",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.35, "b": 0.14},
+   "visible": true,
+   "pos": [0.0, 260.0],
+   "comment": "Mid-curve hook shift."
+  },
+  {
+   "id": "m_c1_y",
+   "type": "math_2d",
+   "params": {"operation": "lerp", "a": -0.1, "b": -0.35, "t": 0.35},
+   "visible": true,
+   "pos": [0.0, 380.0],
+   "comment": "Lower control point Y driven by flare."
+  },
+  {
+   "id": "m_c2_y",
+   "type": "math_2d",
+   "params": {"operation": "lerp", "a": 0.25, "b": 0.0, "t": 0.75},
+   "visible": true,
+   "pos": [0.0, 500.0],
+   "comment": "Upper control point Y driven by tip_sharpness."
+  },
+  {
+   "id": "m_rand_frac",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.25, "b": 0.025},
+   "visible": true,
+   "pos": [1040.0, 260.0],
+   "comment": "Organic randomness displacement fraction."
+  },
+  {
+   "id": "m_rand_mm",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.006, "b": 40.0},
+   "visible": true,
+   "pos": [1220.0, 260.0],
+   "comment": "Organic randomness displacement in mm."
+  },
+  {
+   "id": "m_rand_scale",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 40.0, "b": 0.45},
+   "visible": true,
+   "pos": [1220.0, 380.0],
+   "comment": "Organic noise scale proportional to target_size."
+  },
+  {
+   "id": "left_edge",
+   "type": "cubic_bezier_2d",
+   "params": {"cx1": -0.1, "cx2": 0.0, "cy1": -0.2, "cy2": 0.15, "samples": 20, "x0": -0.225, "x1": 0.12, "y0": -0.5, "y1": 0.5},
+   "visible": true,
+   "pos": [420.0, 0.0],
+   "comment": "Left curved flank of the thorn from base to hooked tip."
+  },
+  {
+   "id": "right_edge",
+   "type": "cubic_bezier_2d",
+   "params": {"cx1": 0.1, "cx2": 0.08, "cy1": 0.15, "cy2": -0.2, "samples": 20, "x0": 0.12, "x1": 0.225, "y0": 0.5, "y1": -0.5},
+   "visible": true,
+   "pos": [420.0, 220.0],
+   "comment": "Right curved flank of the thorn from hooked tip back to base."
+  },
+  {
+   "id": "outline_wire",
+   "type": "join_wires_2d",
+   "params": {"closed": true},
+   "visible": true,
+   "pos": [760.0, 0.0],
+   "comment": "Joins left and right flanks and closes the thorn base."
+  },
+  {
+   "id": "scale",
+   "type": "scale_to_size_2d",
+   "params": {"center": true, "target_size": 40.0},
+   "visible": true,
+   "pos": [1040.0, 0.0],
+   "comment": "Scales thorn to Size (target_size) in mm."
+  },
+  {
+   "id": "rand_noise",
+   "type": "noise_2d",
+   "params": {"noise_octaves": 1, "noise_roughness": 0.5, "noise_scale": 18.0, "noise_seed": 1, "noise_strength": 0.25, "noise_type": "organic_wave"},
+   "visible": true,
+   "pos": [1360.0, 0.0],
+   "comment": "Organic thorn asymmetry driven by randomness and seed."
+  },
+  {
+   "id": "place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1820.0, 0.0],
+   "comment": "Flips, rotates about the origin, then moves into position."
+  },
+  {
+   "id": "noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2340.0, 0.0],
+   "comment": "Organic wobble on every line, in mm."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {"border_join": "miter"},
+   "visible": true,
+   "pos": [2860.0, 0.0],
+   "comment": "Miter-cornered offset outline around each cut line."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Outline", "Border"]},
+   "visible": true,
+   "pos": [3380.0, 0.0],
+   "comment": "Result handed back to the layer graph as Outline and Border."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_base_width", "from_socket": "Value", "to_node": "m_half_base", "to_socket": "a"},
+  {"from_node": "m_half_base", "from_socket": "Value", "to_node": "m_neg_half_base", "to_socket": "a"},
+  {"from_node": "in_hook_curve", "from_socket": "Value", "to_node": "m_hook_x", "to_socket": "a"},
+  {"from_node": "in_hook_curve", "from_socket": "Value", "to_node": "m_mid_c", "to_socket": "a"},
+  {"from_node": "in_flare", "from_socket": "Value", "to_node": "m_c1_y", "to_socket": "t"},
+  {"from_node": "in_tip_sharpness", "from_socket": "Value", "to_node": "m_c2_y", "to_socket": "t"},
+  {"from_node": "m_neg_half_base", "from_socket": "Value", "to_node": "left_edge", "to_socket": "x0"},
+  {"from_node": "m_hook_x", "from_socket": "Value", "to_node": "left_edge", "to_socket": "x1"},
+  {"from_node": "m_mid_c", "from_socket": "Value", "to_node": "left_edge", "to_socket": "cx2"},
+  {"from_node": "m_c1_y", "from_socket": "Value", "to_node": "left_edge", "to_socket": "cy1"},
+  {"from_node": "m_c2_y", "from_socket": "Value", "to_node": "left_edge", "to_socket": "cy2"},
+  {"from_node": "m_hook_x", "from_socket": "Value", "to_node": "right_edge", "to_socket": "x0"},
+  {"from_node": "m_half_base", "from_socket": "Value", "to_node": "right_edge", "to_socket": "x1"},
+  {"from_node": "m_mid_c", "from_socket": "Value", "to_node": "right_edge", "to_socket": "cx1"},
+  {"from_node": "m_c2_y", "from_socket": "Value", "to_node": "right_edge", "to_socket": "cy1"},
+  {"from_node": "m_c1_y", "from_socket": "Value", "to_node": "right_edge", "to_socket": "cy2"},
+  {"from_node": "left_edge", "from_socket": "Shape", "to_node": "outline_wire", "to_socket": "A"},
+  {"from_node": "right_edge", "from_socket": "Shape", "to_node": "outline_wire", "to_socket": "B"},
+  {"from_node": "outline_wire", "from_socket": "Shape", "to_node": "scale", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "scale", "to_socket": "target_size"},
+  {"from_node": "in_randomness", "from_socket": "Value", "to_node": "m_rand_frac", "to_socket": "a"},
+  {"from_node": "m_rand_frac", "from_socket": "Value", "to_node": "m_rand_mm", "to_socket": "a"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "m_rand_mm", "to_socket": "b"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "m_rand_scale", "to_socket": "a"},
+  {"from_node": "scale", "from_socket": "Shape", "to_node": "rand_noise", "to_socket": "Layers"},
+  {"from_node": "m_rand_mm", "from_socket": "Value", "to_node": "rand_noise", "to_socket": "noise_strength"},
+  {"from_node": "m_rand_scale", "from_socket": "Value", "to_node": "rand_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_seed", "from_socket": "Value", "to_node": "rand_noise", "to_socket": "noise_seed"},
+  {"from_node": "rand_noise", "from_socket": "Layers", "to_node": "place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "place", "to_socket": "flip_y"},
+  {"from_node": "place", "from_socket": "Layers", "to_node": "noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_roughness"},
+  {"from_node": "noise", "from_socket": "Layers", "to_node": "border", "to_socket": "Layers"},
+  {"from_node": "in_border_offset_mm", "from_socket": "Value", "to_node": "border", "to_socket": "border_offset_mm"},
+  {"from_node": "in_border_join", "from_socket": "Value", "to_node": "border", "to_socket": "border_join"},
+  {"from_node": "noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Outline"},
+  {"from_node": "border", "from_socket": "Cut", "to_node": "out", "to_socket": "Border"}
+ ]
+}

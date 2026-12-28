@@ -47,6 +47,21 @@ def pick_hover_vertex(tool, ray_p, ray_d):
     return nearest_point(tool, ray_p, ray_d, range(tool._n_verts), lambda i: 1000.0)
 
 
+def edge_param_at_ray(tool, ei, va, vb, ray_p, ray_d, samples=401):
+    """The parameter on edge `ei`'s drawn curve (from vertex `va` to `vb`) nearest the ray."""
+    pts = [tool.points[va], tool.points[tool._n_verts + 2 * ei],
+           tool.points[tool._n_verts + 2 * ei + 1], tool.points[vb]]
+    p0, p1, p2, p3 = (np.array([p.x, p.y, p.z], dtype=np.float64) for p in pts)
+    t = np.linspace(0.0, 1.0, samples)[:, None]
+    u = 1.0 - t
+    curve = u**3 * p0 + 3.0 * u**2 * t * p1 + 3.0 * u * t**2 * p2 + t**3 * p3
+    d = np.array([ray_d.x, ray_d.y, ray_d.z], dtype=np.float64)
+    d /= np.linalg.norm(d)
+    v = curve - np.array([ray_p.x, ray_p.y, ray_p.z], dtype=np.float64)
+    perp = np.linalg.norm(v - np.outer(v @ d, d), axis=1)
+    return float(t[int(np.argmin(perp)), 0])
+
+
 def closest_face(field, q):
     """Index of the face whose patch is closest to world point `q` (numpy array), or None."""
     ctrl_cache = getattr(field, "_face_cached_ctrl_pts", None) or []

@@ -7,18 +7,35 @@ clamping an oversized box to the render size limit, padding it by a cell, and
 the sanity probe that warns when a field's own box is too tight for it.
 
 Pure CPU work with no GL and no renderer state, so it is unit-testable on its
-own -- `test_sdf_size_limit.py` drives the clamp through
-`FldSceneVoxelRenderer._compute_grid_params`, which now forwards here.
+own. `FldSceneVoxelRenderer._compute_grid_params` forwards here.
 """
 import numpy as np
 import FreeCAD
 
 from freecad.fields.core import fld_logger
+from freecad.fields.core.sdf.sdf_composer import is_no_region, no_region
 
 FACE_NAMES = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
 
 #: How far outside each face the margin probe samples, in mm.
 MARGIN_PROBE_OFFSET = 1.0
+
+
+def clamp_to_render_limit(mn, mx):
+    """(bmin, bmax) copies of the box (mn, mx), each axis clamped about its midpoint to the
+    current "Max SDF render size". Copies, so the field's own vectors are not mutated."""
+    from freecad.fields.core.fld_settings import get_max_sdf_render_size
+    limit = get_max_sdf_render_size()
+    bmin = FreeCAD.Vector(mn)
+    bmax = FreeCAD.Vector(mx)
+    for attr in ('x', 'y', 'z'):
+        mn_val = getattr(bmin, attr)
+        mx_val = getattr(bmax, attr)
+        if mx_val - mn_val > limit:
+            mid = (mn_val + mx_val) * 0.5
+            setattr(bmin, attr, mid - limit * 0.5)
+            setattr(bmax, attr, mid + limit * 0.5)
+    return bmin, bmax
 
 
 def compute_grid_params(field, cell_size: float) -> dict:
@@ -27,23 +44,7 @@ def compute_grid_params(field, cell_size: float) -> dict:
     Returns {"bbox_min": Vector, "bbox_max": Vector}. Used by the size limit
     tests and by volume baking.
     """
-    from freecad.fields.core.fld_settings import get_max_sdf_render_size
-    mn, mx = field.bounding_box()
-
-    limit = get_max_sdf_render_size()
-
-    # Clamp dimensions to limit around their midpoints.
-    # Copies of the vectors, so the field's internal state is not mutated.
-    bmin = FreeCAD.Vector(mn)
-    bmax = FreeCAD.Vector(mx)
-
-    for attr in ('x', 'y', 'z'):
-        mn_val = getattr(bmin, attr)
-        mx_val = getattr(bmax, attr)
-        if mx_val - mn_val > limit:
-            mid = (mn_val + mx_val) * 0.5
-            setattr(bmin, attr, mid - limit * 0.5)
-            setattr(bmax, attr, mid + limit * 0.5)
+    bmin, bmax = clamp_to_render_limit(*field.bounding_box())
 
     # Apply padding
     bmin.x -= cell_size
@@ -94,7 +95,8 @@ def union_dirty_region(dirty_labels, old_data_map, new_data_map):
     """The box enclosing everything that changed this rebuild, or None.
 
     None means 'nothing narrowed enough to be worth a region' and the caller
-    should fall back to a full bake.
+    should fall back to a full bake. `no_region()` means every dirty field was rebuilt
+    equal to its old one: the caller rebakes nothing (is_no_region).
 
     A field's bounding box says where it IS, not where it CHANGED, and for a
     one-field cage those are wildly different: the box is the whole object on
@@ -106,12 +108,18 @@ def union_dirty_region(dirty_labels, old_data_map, new_data_map):
     """
     rmin_x = rmin_y = rmin_z = float('inf')
     rmax_x = rmax_y = rmax_z = float('-inf')
+    nothing_changed = False
 
     for lbl in dirty_labels:
         nd_f = (new_data_map.get(lbl) or {}).get("field")
         od_f = (old_data_map.get(lbl) or {}).get("field")
         narrowed = None
-        if nd_f is not None and od_f is not None and nd_f is not od_f:
+        if nd_f is not None and nd_f is od_f:
+            # The same baked field: only its frame or cuts moved,
+            # and those are draw-time, so nothing is rewritten in the volume.
+            nothing_changed = True
+            continue
+        if nd_f is not None and od_f is not None:
             try:
                 fn = getattr(nd_f, "changed_region", None)
                 narrowed = fn(od_f) if fn is not None else None
@@ -120,6 +128,9 @@ def union_dirty_region(dirty_labels, old_data_map, new_data_map):
                     f"SceneVoxel: changed_region failed for '{lbl}': {e}")
                 narrowed = None
         if narrowed is not None:
+            if is_no_region(narrowed):
+                nothing_changed = True
+                continue
             nmin, nmax = narrowed
             rmin_x, rmin_y, rmin_z = min(rmin_x, nmin.x), min(rmin_y, nmin.y), min(rmin_z, nmin.z)
             rmax_x, rmax_y, rmax_z = max(rmax_x, nmax.x), max(rmax_y, nmax.y), max(rmax_z, nmax.z)
@@ -128,14 +139,12 @@ def union_dirty_region(dirty_labels, old_data_map, new_data_map):
             d = data_map.get(lbl)
             if d is None:
                 continue
-            rmin_x, rmin_y, rmin_z = (min(rmin_x, d["bbox_min"].x),
-                                      min(rmin_y, d["bbox_min"].y),
-                                      min(rmin_z, d["bbox_min"].z))
-            rmax_x, rmax_y, rmax_z = (max(rmax_x, d["bbox_max"].x),
-                                      max(rmax_y, d["bbox_max"].y),
-                                      max(rmax_z, d["bbox_max"].z))
+            # The volume's own frame: a region is a box of the baked field, not of the world.
+            bmn, bmx = d.get("vbox_min", d["bbox_min"]), d.get("vbox_max", d["bbox_max"])
+            rmin_x, rmin_y, rmin_z = (min(rmin_x, bmn.x), min(rmin_y, bmn.y), min(rmin_z, bmn.z))
+            rmax_x, rmax_y, rmax_z = (max(rmax_x, bmx.x), max(rmax_y, bmx.y), max(rmax_z, bmx.z))
 
     if rmin_x >= rmax_x:
-        return None
+        return no_region() if nothing_changed else None
     return (FreeCAD.Vector(rmin_x, rmin_y, rmin_z),
             FreeCAD.Vector(rmax_x, rmax_y, rmax_z))

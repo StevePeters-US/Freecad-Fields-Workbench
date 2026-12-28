@@ -17,7 +17,6 @@ from freecad.fields.core.sdf.sdf_prism import (
 from freecad.fields.core.sdf.sdf2d.bezier_curve import (
     _GLSL_CUBIC_BEZ_2D,
     _GLSL_CUBIC_WINDING,
-    _GLSL_SOLVE_CUBIC,
 )
 
 
@@ -38,8 +37,7 @@ from freecad.fields.core.sdf.sdf2d.bezier_curve import (
 # segments each ring has, and a drag re-uploads the buffer rather than
 # recompiling. `_ring_records` is the single writer of the layout that
 # `RingMeta` / `RingSeg` in glsl_compiler.py declare -- change one and change
-# both, and `test_extrusion_stack_cost.py` re-runs this loop on the CPU against
-# the packed bytes to say they still agree.
+# both.
 _GLSL_RING = """
 vec2 {uv}(int j, vec3 p) {{
     vec3 d = p - {meta}[j].org.xyz;
@@ -134,8 +132,7 @@ def lobe_glsl(ctx, ext, s_expr, walls_expr, cap_expr=None, point_var="p"):
     Kept beside the numpy form so the two cannot drift apart unnoticed; the
     stack machine spells the same formula a third time inline
     (`SdfExtrusionStackField.to_glsl`) because it interleaves it with an
-    explicit frame stack, and `test_one_lobe_definition.py` is what pins all
-    three together.
+    explicit frame stack. Change all three together.
     """
     u_embed = ctx.uniform("float", float(ext.EMBED))
     out = f"max((-(({s_expr}) + {u_embed})), {walls_expr})"
@@ -491,7 +488,7 @@ class SdfFaceExtrusionField(SdfField):
         Rebuilding instead re-runs `face_height_datum`, whose bracketed scan
         evaluates the whole stack *underneath* this lobe -- so it gets dearer
         with every extrusion already on the cage. Measured 2026-08-18 on a
-        sphere cage, per drag tick, at 1/2/3 lobes (CX-006):
+        sphere cage, per drag tick, at 1/2/3 lobes:
 
             shortcut       0.359 / 0.342 / 0.361 ms
             full rebuild   1.117 / 25.005 / 39.624 ms
@@ -543,6 +540,22 @@ class SdfFaceExtrusionField(SdfField):
             u_v = ctx.uniform("vec3", (self.sweep_dir * self.sweep_len).tolist())
             cap = f"{src_fn}({point_var} - {u_v})"
         return lobe_glsl(ctx, self, f"{src_fn}({point_var})", walls, cap, point_var)
+
+    def to_glsl_sample(self, ctx, point_var="p"):
+        src_fn = ctx.get_unique_name("lobe_src")
+        ctx.add_custom_helper(
+            src_fn, f"FldSample {src_fn}(vec3 p) {{ return {self.source.to_glsl_sample(ctx, 'p')}; }}")
+        walls = self.profile.to_glsl(ctx, "p")
+        cap = None
+        if self.mode != "surface":
+            u_v = ctx.uniform("vec3", (self.sweep_dir * self.sweep_len).tolist())
+            cap = f"({src_fn}(p - {u_v})).d"
+        dist = lobe_glsl(ctx, self, "bs.d", walls, cap, "p")
+        lobe_fn = ctx.get_unique_name("lobe_sample")
+        ctx.add_custom_helper(
+            lobe_fn,
+            f"FldSample {lobe_fn}(vec3 p) {{ FldSample bs = {src_fn}(p); return FldSample({dist}, bs.id); }}")
+        return f"{lobe_fn}({point_var})"
 
     def _axial_box(self, foot):
         """Bound the lobe along the prism axis, or None if it cannot be bounded.
@@ -703,8 +716,8 @@ class SdfExtrusionStackField(SdfField):
     base evaluations along a screenful of rays by ~5x.
 
     `to_glsl` emits the same recursion as a STACK MACHINE -- one loop over an
-    explicit frame stack -- not as nested helper calls. That is the whole of
-    UX-010, and it is about compile time rather than frame time.
+    explicit frame stack -- not as nested helper calls. That is
+    about compile time rather than frame time.
 
     The obvious emission, one `float f(vec3)` helper per level, keeps the shader
     TEXT linear but not the shader. GLSL has no recursion, so drivers inline the
@@ -883,20 +896,23 @@ class SdfExtrusionStackField(SdfField):
         meta, segs = self._ring_records()
         return meta if "ring_meta" in name else segs
 
-    def to_glsl(self, ctx, point_var="p"):
+    def _emit_stack(self, ctx, point_var="p", with_sample=False):
         n = len(self.extrusions)
         if n == 0:
-            return self.base.to_glsl(ctx, point_var)
+            return (self.base.to_glsl_sample(ctx, point_var) if with_sample
+                    else self.base.to_glsl(ctx, point_var))
 
         base_fn = ctx.get_unique_name("stack_base")
-        base_body = f"float {base_fn}(vec3 p) {{ return {self.base.to_glsl(ctx, 'p')}; }}"
+        if with_sample:
+            base_body = f"FldSample {base_fn}(vec3 p) {{ return {self.base.to_glsl_sample(ctx, 'p')}; }}"
+        else:
+            base_body = f"float {base_fn}(vec3 p) {{ return {self.base.to_glsl(ctx, 'p')}; }}"
         ctx.add_custom_helper(base_fn, base_body)
 
         # Every per-lobe leaf -- wall profile, its bound, the slab, the sweep,
         # EMBED, the surface flag -- comes out of these two buffers, so the
         # machine below is the whole of the per-lobe source text and a drag
         # re-uploads instead of recompiling. `_ring_records` writes them.
-        ctx.add_custom_helper("sd_solve_cubic", _GLSL_SOLVE_CUBIC)
         ctx.add_custom_helper("sd_cubic_bez_2d", _GLSL_CUBIC_BEZ_2D)
         ctx.add_custom_helper("sd_cubic_winding", _GLSL_CUBIC_WINDING)
         ctx.add_custom_helper("sd_box2d", _GLSL_BOX2D)
@@ -925,7 +941,15 @@ class SdfExtrusionStackField(SdfField):
         u_it = ctx.uniform("int", iters)
 
         name = ctx.get_unique_name("stack_eval")
-        body = f"""float {name}(vec3 p_in) {{
+        ret_type = "FldSample" if with_sample else "float"
+        sid_decl = "\n    uint  sid   = 65535u;" if with_sample else ""
+        fresh_stmt = (
+            f"if (fresh) {{ FldSample bs = {base_fn}(q); s = bs.d; if (sp == 0) sid = bs.id; m = 1; fresh = false; }}"
+            if with_sample
+            else f"if (fresh) {{ s = {base_fn}(q); m = 1; fresh = false; }}"
+        )
+        ret_expr = "FldSample(s, sid)" if with_sample else "s"
+        body = f"""{ret_type} {name}(vec3 p_in) {{
     float f_s[{n}];
     float f_e[{n}];
     ivec2 f_mt[{n}];
@@ -933,12 +957,12 @@ class SdfExtrusionStackField(SdfField):
     int   sp    = 0;
     int   top   = {n};
     int   m     = 1;
-    float s     = 0.0;
+    float s     = 0.0;{sid_decl}
     bool  fresh = true;
     for (int it = 0; it < {u_it}; ++it) {{
-        if (fresh) {{ s = {base_fn}(q); m = 1; fresh = false; }}
+        {fresh_stmt}
         if (m > top) {{
-            if (sp == 0) return s;
+            if (sp == 0) return {ret_expr};
             sp--;
             int mm = f_mt[sp].x;
             int jj = mm - 1;
@@ -987,10 +1011,16 @@ class SdfExtrusionStackField(SdfField):
         s = min(s, lv);
         m++;
     }}
-    return s;
+    return {ret_expr};
 }}"""
         ctx.add_custom_helper(name, body)
         return f"{name}({point_var})"
+
+    def to_glsl(self, ctx, point_var="p"):
+        return self._emit_stack(ctx, point_var, with_sample=False)
+
+    def to_glsl_sample(self, ctx, point_var="p"):
+        return self._emit_stack(ctx, point_var, with_sample=True)
 
     def bounding_box(self):
         from freecad.fields.core.sdf.sdf_composer import _bbox_union
@@ -1017,7 +1047,7 @@ class SdfExtrusionStackField(SdfField):
         shifted point, but the cap is intersected with the lobe, so it too is
         confined to the lobe's box. Points outside the union of the old and new
         boxes therefore have an unchanged value. The band padding a region bake
-        needs on top of this is added by SceneVolume.bake(), which knows the band.
+        needs on top of this is added by volume_bake.bake_fields(), which knows the band.
         """
         from freecad.fields.core.sdf.sdf_composer import _bbox_union
 
@@ -1043,3 +1073,106 @@ class SdfExtrusionStackField(SdfField):
     def lipschitz(self) -> float:
         return max([self.base.lipschitz()]
                    + [e.lipschitz() for e in self.extrusions])
+
+
+def same_array(a, b):
+    """True when two optional (n,3) arrays hold the same values."""
+    if a is None or b is None:
+        return a is None and b is None
+    return np.array_equal(np.asarray(a), np.asarray(b))
+
+
+def same_prefix(source, base_field, exts):
+    """True when `source` is exactly the stack of `base_field` + `exts`.
+
+    A cached extrusion may only be reused while the material it was swept out
+    of is unchanged, so this compares the prefix element by element on object
+    identity: editing a lower lobe rebuilds it, which invalidates every lobe
+    above. The stack field is rebuilt each pass, so identity of the stack
+    itself would never match -- its contents are what matter.
+    """
+    if not exts:
+        return source is base_field
+    return (isinstance(source, SdfExtrusionStackField)
+            and source.base is base_field
+            and len(source.extrusions) == len(exts)
+            and all(a is b for a, b in zip(source.extrusions, exts)))
+
+
+class ExtrusionCache:
+    """What `extruded_source` keeps between builds: the lobes and the stack wrapper."""
+
+    def __init__(self):
+        self.base = None
+        self.lobes = []
+        self.stack = None
+
+
+def extruded_source(base_field, records, cache):
+    """base_field plus one analytic extrusion per record, as a flat stack.
+
+    records: [(base_ring, top_ring, base_handles)], (k,3) arrays (handles may be None).
+    cache: an `ExtrusionCache`, updated in place.
+
+    Each extrusion is swept out of everything before it, not out of base_field. An
+    analytic face extrude is "a slice of the source, swept" (see
+    design_analytic_face_extrude): both the height datum and the cap are measured on
+    its source, so an extrusion whose base ring sits on an earlier lobe has to see
+    that lobe or it measures empty space and caps with a copy of the bare primitive.
+
+    "Everything before it" is an `SdfExtrusionStackField`, not a nested `UnionField`
+    spine. The spine cost 3^n -- every level evaluated its source once for the
+    base-side term, once inside the cap and once as the union's left operand -- which
+    froze the third extrude. The stack shares the running prefix instead, which also
+    makes construction cheap, since the height-datum scan runs against the flat prefix.
+
+    Extrusion fields are cached per record. A modal extrude drag re-enters here every
+    tick but moves only the last record's top ring, so building all of them from
+    scratch made each extrusion already on the cage add its own height-datum scan to
+    every subsequent tick -- 0.64 / 21.2 / 34.5 ms at 1 / 2 / 3 lobes. A record is reused only while
+    every extrusion below it is the
+    identical object, so an edit invalidates everything stacked on top of it.
+    """
+    built = cache.lobes if cache.base is base_field else []
+
+    exts = []
+    for base_ring, top_ring, base_handles in records:
+        if len(base_ring) != len(top_ring) or len(base_ring) < 3:
+            continue
+        prev = built[len(exts)] if len(exts) < len(built) else None
+        if prev is not None and same_prefix(prev.source, base_field, exts) \
+                and same_array(prev.base_ring, base_ring) \
+                and same_array(prev.base_handles, base_handles):
+            ext = (prev if same_array(prev.top_ring, top_ring)
+                   else prev.with_top_ring(top_ring))
+        else:
+            ext = SdfFaceExtrusionField(
+                source=(SdfExtrusionStackField(base_field, exts) if exts
+                        else base_field),
+                base_ring=base_ring,
+                top_ring=top_ring,
+                mode="control",
+                base_handles=base_handles,
+            )
+        exts.append(ext)
+
+    cache.base = base_field
+    cache.lobes = exts
+    if not exts:
+        return base_field
+
+    # Reuse the stack WRAPPER, not just the lobes inside it: a fresh wrapper each
+    # build caused unnecessary downstream field updates and re-armed the picking
+    # octree. Identity is the right test: lobes are immutable once built (an edit
+    # makes a new object via `with_top_ring`), so same base + same lobe objects is
+    # the same field.
+    prev = cache.stack
+    if (prev is not None
+            and prev.base is base_field
+            and len(prev.extrusions) == len(exts)
+            and all(a is b for a, b in zip(prev.extrusions, exts))):
+        return prev
+
+    stack = SdfExtrusionStackField(base_field, exts)
+    cache.stack = stack
+    return stack

@@ -27,19 +27,7 @@ class SphereCreator(PrimitiveCreatorBase):
         self.points = []
         self.current_point = None
 
-    def edit_object(self, obj):
-        super().edit_object(obj) # loads self.points from obj.Points
-        if not self.points or len(self.points) < 2:
-            # Reconstruct fallback if Points property is empty or incomplete
-            field = getattr(obj.Proxy, "SdfField", None)
-            if field and hasattr(field, "center") and hasattr(field, "radius"):
-                loc_c = field.center
-                r = field.radius
-            else:
-                loc_c = FreeCAD.Vector(0, 0, 0)
-                r = self._compute_default_size() * 0.5
-            self.points = [self.to_global(loc_c), self.to_global(loc_c + FreeCAD.Vector(r, 0, 0))]
-        
+    def _after_edit_loaded(self):
         self.state = ToolState.IDLE
 
         self._draw_point_handles()
@@ -49,8 +37,7 @@ class SphereCreator(PrimitiveCreatorBase):
 
         A sphere is drawn centre-first, so points[0] is its middle and "First
         Point" would be indistinguishable from "Center". points[1] is the point
-        on the bounding circle the user dragged the radius out to, which is what
-        the owner asked the mode to reference.
+        on the bounding circle the user dragged the radius out to.
         """
         if len(self.points) >= 2 and self.points[1] is not None:
             return FreeCAD.Vector(self.points[1])
@@ -60,6 +47,18 @@ class SphereCreator(PrimitiveCreatorBase):
         for i in range(len(self.fld_points)):
             if i < len(self.points):
                 self.points[i] = self.fld_points[i].position
+
+    def _frame_points(self):
+        return {0: None}  # the centre
+
+    POINT_PARAMETERS = {1: "Radius"}
+
+    def _set_point_parameter(self, i, value):
+        if i == 1:
+            diff = self.points[1] - self.points[0]
+            d_len = diff.Length
+            direction = diff.normalize() if d_len > 1e-9 else self._plane_axes()[0]
+            self.points[1] = self.points[0] + direction * value
 
     # ------------------------------------------------------------------
     # Creation stage hooks
@@ -116,17 +115,18 @@ class SphereCreator(PrimitiveCreatorBase):
         return [self.to_local(p) for p in self.points]
 
     def get_parameters(self):
-        if len(self.points) < 2: return {}
-        loc_c = self.to_local(self.points[0])
-        loc_r = self.to_local(self.points[1])
-        return {"Radius": (loc_r - loc_c).Length}
+        from freecad.fields.core.sdf.primitive_sizes import sizes_from_points
+        local_pts = [self.to_local(p) for p in self.points]
+        return sizes_from_points(self.get_sdf_type(), local_pts)
 
     def _apply_parameters(self, params):
-        if len(self.points) < 2:
+        from freecad.fields.core.sdf.primitive_sizes import points_with_sizes
+        local_pts = [self.to_local(p) for p in self.points]
+        new_local = points_with_sizes(self.get_sdf_type(), local_pts, params)
+        if not new_local:
             return False
-        r = max(float(params.get("Radius", 1.0)), MIN_PRIMITIVE_DIM_TYPED_MM)
-        loc_c = self.to_local(self.points[0])
-        self.points[1] = self.to_global(loc_c + FreeCAD.Vector(r, 0, 0))
+        self.points = [self.to_global(p) for p in new_local]
         return True
+
 
 

@@ -1,0 +1,426 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/ornament",
+  "name": "Christmas Ornament",
+  "category": "Seasonal",
+  "private": false,
+  "outputs": [
+   "Base",
+   "Upper",
+   "Details",
+   "Border"
+  ],
+  "default_layers": {
+   "Base": [
+    1,
+    "Cut"
+   ],
+   "Upper": [
+    2,
+    "Cut"
+   ],
+   "Details": [
+    2,
+    "Score"
+   ],
+   "Border": [
+    3,
+    "Cut"
+   ]
+  },
+  "presets": {
+   "Classic Bauble": {
+    "shape_style": "round",
+    "pattern": "stripes_dots",
+    "dot_count": 7,
+    "cap_width": 0.24,
+    "include_ring": true
+   },
+   "Zigzag Oval": {
+    "shape_style": "oval",
+    "pattern": "zigzag",
+    "dot_count": 7,
+    "cap_width": 0.22,
+    "include_ring": true
+   },
+   "Plain Teardrop": {
+    "shape_style": "teardrop",
+    "pattern": "none",
+    "dot_count": 5,
+    "cap_width": 0.2,
+    "include_ring": true
+   }
+  },
+  "description": "Compositional Christmas Ornament assembled from ornament_body, ornament_cap, and ornament_details subgraphs with scaling, placement, noise, and miter border."
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {"default": 40.0, "integer": false, "label": "Size", "max": 1000000.0, "min": 0.0, "name": "target_size", "section": "Placement", "step": 1.0, "tooltip": "Size of the shape in mm."},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting target_size."
+  },
+  {
+   "id": "in_shape_style",
+   "type": "graph_input_choice",
+   "params": {"choices": ["round", "oval", "teardrop"], "default": "round", "label": "Body Style", "name": "shape_style", "section": "Shape", "tooltip": "Overall silhouette of the ornament body."},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting shape_style."
+  },
+  {
+   "id": "in_pattern",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "stripes", "stripes_dots", "zigzag"], "default": "stripes_dots", "label": "Decoration Pattern", "name": "pattern", "section": "Shape", "tooltip": "Decorative engraving pattern across the ornament."},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting pattern."
+  },
+  {
+   "id": "in_dot_count",
+   "type": "graph_input_number",
+   "params": {"default": 7, "integer": true, "label": "Dot Count", "max": 13, "min": 3, "name": "dot_count", "section": "Shape", "step": 1, "tooltip": "Number of dots in the center band (when Stripes & Dots is selected)."},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Exposed setting dot_count."
+  },
+  {
+   "id": "in_cap_width",
+   "type": "graph_input_number",
+   "params": {"default": 0.24, "integer": false, "label": "Cap Width", "max": 0.38, "min": 0.14, "name": "cap_width", "section": "Shape", "step": 0.02, "tooltip": "Width of the top ornament cap."},
+   "visible": true,
+   "pos": [-600.0, 480.0],
+   "comment": "Exposed setting cap_width."
+  },
+  {
+   "id": "in_include_ring",
+   "type": "graph_input_bool",
+   "params": {"default": true, "label": "Hanging Ring", "name": "include_ring", "section": "Shape", "tooltip": "Include the top hanging loop cutout."},
+   "visible": true,
+   "pos": [-600.0, 600.0],
+   "comment": "Exposed setting include_ring."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [1000.0, -320.0],
+   "comment": "Exposed setting angle_deg."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [1000.0, -200.0],
+   "comment": "Exposed setting pos_x."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [1000.0, -80.0],
+   "comment": "Exposed setting pos_y."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [1000.0, 40.0],
+   "comment": "Exposed setting flip_x."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [1000.0, 160.0],
+   "comment": "Exposed setting flip_y."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "perlin", "smooth_value", "organic_wave"], "default": "none", "label": "Noise type", "name": "noise_type", "section": "Advanced", "tooltip": "Roughens the outline with this noise; none leaves it clean."},
+   "visible": true,
+   "pos": [1560.0, -320.0],
+   "comment": "Exposed setting noise_type."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Strength", "max": 50.0, "min": 0.0, "name": "noise_strength", "section": "Advanced", "step": 0.5, "tooltip": "Maximum displacement distance in mm."},
+   "visible": true,
+   "pos": [1560.0, -200.0],
+   "comment": "Exposed setting noise_strength."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {"default": 20.0, "integer": false, "label": "Scale", "max": 200.0, "min": 0.1, "name": "noise_scale", "section": "Advanced", "step": 5.0, "tooltip": "Size of the noise features in mm (smaller is tighter)."},
+   "visible": true,
+   "pos": [1560.0, -80.0],
+   "comment": "Exposed setting noise_scale."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {"default": 0, "integer": true, "label": "Seed", "max": 2147483647, "min": 0, "name": "noise_seed", "section": "Advanced", "step": 1, "tooltip": "Different seeds give different wobbles."},
+   "visible": true,
+   "pos": [1560.0, 40.0],
+   "comment": "Exposed setting noise_seed."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Octaves", "max": 4, "min": 1, "name": "noise_octaves", "section": "Advanced", "step": 1, "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."},
+   "visible": true,
+   "pos": [1560.0, 160.0],
+   "comment": "Exposed setting noise_octaves."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {"default": 0.5, "integer": false, "label": "Roughness", "max": 0.9, "min": 0.1, "name": "noise_roughness", "section": "Advanced", "step": 0.1, "tooltip": "How much each finer layer adds."},
+   "visible": true,
+   "pos": [1560.0, 280.0],
+   "comment": "Exposed setting noise_roughness."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Border offset", "max": 1000000.0, "min": -1000000.0, "name": "border_offset_mm", "section": "Advanced", "step": 0.5, "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."},
+   "visible": true,
+   "pos": [2060.0, -160.0],
+   "comment": "Exposed setting border_offset_mm."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {"choices": ["round", "miter"], "default": "miter", "label": "Border join", "name": "border_join", "section": "Advanced", "tooltip": "Corner style of the border offset: round or miter (squared)."},
+   "visible": true,
+   "pos": [2060.0, -40.0],
+   "comment": "Exposed setting border_join."
+  },
+  {
+   "id": "body",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/ornament_body", "rx": 0.38, "ry": 0.38},
+   "visible": true,
+   "pos": [-200.0, 80.0],
+   "comment": "Ornament body silhouette."
+  },
+  {
+   "id": "cap",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/ornament_cap", "ry": 0.38},
+   "visible": true,
+   "pos": [-200.0, 320.0],
+   "comment": "Top cap and optional hanging ring."
+  },
+  {
+   "id": "details",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/ornament_details"},
+   "visible": true,
+   "pos": [-200.0, 560.0],
+   "comment": "Decorative horizontal bands and center dot row."
+  },
+  {
+   "id": "cap_and_ring",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [120.0, 320.0],
+   "comment": "Combines top cap and optional hanging ring."
+  },
+  {
+   "id": "upper_raw",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [380.0, 280.0],
+   "comment": "Upper layer cut contours (body + cap + ring)."
+  },
+  {
+   "id": "scale_f",
+   "type": "math_2d",
+   "params": {"operation": "div", "b": 0.942},
+   "visible": true,
+   "pos": [380.0, -100.0],
+   "comment": "Uniform scale factor mapping unit ornament height (~0.942) to target_size mm."
+  },
+  {
+   "id": "base_scaled",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "ty": -0.09, "angle_deg": 0.0, "pivot_x": 0.0, "pivot_y": 0.09},
+   "visible": true,
+   "pos": [700.0, 80.0],
+   "comment": "Centers and scales Base silhouette to target_size mm."
+  },
+  {
+   "id": "upper_scaled",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "ty": -0.09, "angle_deg": 0.0, "pivot_x": 0.0, "pivot_y": 0.09},
+   "visible": true,
+   "pos": [700.0, 280.0],
+   "comment": "Centers and scales Upper cut contours with the same transform."
+  },
+  {
+   "id": "details_scaled",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "ty": -0.09, "angle_deg": 0.0, "pivot_x": 0.0, "pivot_y": 0.09},
+   "visible": true,
+   "pos": [700.0, 520.0],
+   "comment": "Centers and scales decorative Details with the same transform."
+  },
+  {
+   "id": "base_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1260.0, 80.0],
+   "comment": "Applies flip, rotation, and translation to Base."
+  },
+  {
+   "id": "upper_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1260.0, 280.0],
+   "comment": "Applies flip, rotation, and translation to Upper."
+  },
+  {
+   "id": "details_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1260.0, 520.0],
+   "comment": "Applies flip, rotation, and translation to Details."
+  },
+  {
+   "id": "base_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1800.0, 80.0],
+   "comment": "Applies optional organic deform noise to Base."
+  },
+  {
+   "id": "upper_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1800.0, 280.0],
+   "comment": "Applies optional organic deform noise to Upper."
+  },
+  {
+   "id": "details_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1800.0, 520.0],
+   "comment": "Applies optional organic deform noise to Details."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {"border_join": "miter"},
+   "visible": true,
+   "pos": [2300.0, 0.0],
+   "comment": "Miter-cornered offset outline around the ornament base silhouette."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Base", "Upper", "Details", "Border"]},
+   "visible": true,
+   "pos": [2600.0, 240.0],
+   "comment": "Emits Base, Upper, Details, and Border named outputs."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_cap_width", "from_socket": "Value", "to_node": "cap", "to_socket": "cap_width"},
+  {"from_node": "in_include_ring", "from_socket": "Value", "to_node": "cap", "to_socket": "include_ring"},
+  {"from_node": "in_dot_count", "from_socket": "Value", "to_node": "details", "to_socket": "dot_count"},
+
+  {"from_node": "cap", "from_socket": "Cap", "to_node": "cap_and_ring", "to_socket": "A"},
+  {"from_node": "cap", "from_socket": "Ring", "to_node": "cap_and_ring", "to_socket": "B"},
+  {"from_node": "body", "from_socket": "Body", "to_node": "upper_raw", "to_socket": "A"},
+  {"from_node": "cap_and_ring", "from_socket": "Shape", "to_node": "upper_raw", "to_socket": "B"},
+
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "scale_f", "to_socket": "a"},
+
+  {"from_node": "body", "from_socket": "Body", "to_node": "base_scaled", "to_socket": "Shape"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "base_scaled", "to_socket": "scale_x"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "base_scaled", "to_socket": "scale_y"},
+
+  {"from_node": "upper_raw", "from_socket": "Shape", "to_node": "upper_scaled", "to_socket": "Shape"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "upper_scaled", "to_socket": "scale_x"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "upper_scaled", "to_socket": "scale_y"},
+
+  {"from_node": "details", "from_socket": "Details", "to_node": "details_scaled", "to_socket": "Shape"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "details_scaled", "to_socket": "scale_x"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "details_scaled", "to_socket": "scale_y"},
+
+  {"from_node": "base_scaled", "from_socket": "Shape", "to_node": "base_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "base_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "base_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "base_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "base_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "base_place", "to_socket": "flip_y"},
+
+  {"from_node": "upper_scaled", "from_socket": "Shape", "to_node": "upper_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "upper_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "upper_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "upper_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "upper_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "upper_place", "to_socket": "flip_y"},
+
+  {"from_node": "details_scaled", "from_socket": "Shape", "to_node": "details_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "details_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "details_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "details_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "details_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "details_place", "to_socket": "flip_y"},
+
+  {"from_node": "base_place", "from_socket": "Layers", "to_node": "base_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "upper_place", "from_socket": "Layers", "to_node": "upper_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "details_place", "from_socket": "Layers", "to_node": "details_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "base_noise", "from_socket": "Layers", "to_node": "border", "to_socket": "Layers"},
+  {"from_node": "in_border_offset_mm", "from_socket": "Value", "to_node": "border", "to_socket": "border_offset_mm"},
+  {"from_node": "in_border_join", "from_socket": "Value", "to_node": "border", "to_socket": "border_join"},
+
+  {"from_node": "base_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Base"},
+  {"from_node": "upper_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Upper"},
+  {"from_node": "details_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Details"},
+  {"from_node": "border", "from_socket": "Cut", "to_node": "out", "to_socket": "Border"}
+ ]
+}

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
-"""The universal gizmo controller (`universal_gizmo` skill, reference/interaction.md).
+"""The universal gizmo controller.
 
 Owns one drawable, hover, press, the drag, snapping, undo and the HUD. What it moves
 is a `GizmoTarget`; the services it needs come from a `GizmoHost`. Qt-free and
@@ -14,7 +14,9 @@ from freecad.fields.core.input import fld_snap
 from freecad.fields.core.input.fld_gizmo import FldTransformGizmo
 from freecad.fields.core.input.gizmo import measure, typed
 from freecad.fields.core.input.gizmo.models import (
-    AXES, DragState, GizmoDelta, GizmoFrame, HandleId, Kind, Phase, TypedEntry, world_axes)
+    AXES, DragState, GizmoDelta, GizmoFrame, HandleId, Kind, ParamEntry, Phase, TypedEntry,
+    world_axes)
+from freecad.fields.core.session import recorder as _session_recorder
 
 _TRANSACTION = "Transform"
 
@@ -22,8 +24,8 @@ _TRANSACTION = "Transform"
 class GizmoController:
     """State machine behind the universal gizmo. See the module docstring."""
 
-    GIZMO_PX = 112.0   # L = host.handle_scale(origin) * GIZMO_PX   (geometry.md, Size)
-    PICK_PX = 20.0     # tol = host.handle_scale(origin) * PICK_PX  (geometry.md, Hit-testing)
+    GIZMO_PX = 112.0   # L = host.handle_scale(origin) * GIZMO_PX
+    PICK_PX = 20.0     # tol = host.handle_scale(origin) * PICK_PX
 
     def __init__(self, host, drawable=None):
         self.host = host
@@ -34,7 +36,7 @@ class GizmoController:
         self._target = None
         self._drawn_names = None
         self._press_live = False
-        self._prompting = False     # the HUD shows the empty entry for last_handle (D-51)
+        self._prompting = False     # the HUD shows the empty entry for last_handle
 
     # --- setup --------------------------------------------------------------------
 
@@ -93,6 +95,18 @@ class GizmoController:
         tol = self.host.handle_scale(frame.origin) * self.PICK_PX
         return self.drawable.hit_test(ray[0], ray[1], tol), ray
 
+    def hits(self, pos):
+        """Every handle under screen `pos`, nearest the eye first: [(name, depth)]. IDLE
+        with a target and a frame only; [] otherwise (the long-press pick)."""
+        if self.state.phase is not Phase.IDLE or self._target is None:
+            return []
+        frame = self._target.gizmo_frame()
+        ray = self.host.ray(pos) if frame is not None else None
+        if ray is None:
+            return []
+        tol = self.host.handle_scale(frame.origin) * self.PICK_PX
+        return self.drawable.hits(ray[0], ray[1], tol)
+
     def hover(self, pos):
         """Highlight the handle under `pos`. IDLE only. True if the highlight changed."""
         if self.state.phase is not Phase.IDLE or self._target is None:
@@ -105,12 +119,24 @@ class GizmoController:
             self.clear_prompt()
         return self.drawable.set_highlight(name)
 
+    def scales_at(self, pos):
+        """True when a press at `pos` starts a uniform scale: the scale key is held over the centre
+        box of a target that offers it. The tool leaves such a press to the gizmo, whatever point
+        of its own is there: a sphere's centre always is."""
+        if (self.state.phase is not Phase.IDLE or self._target is None
+                or not self.host.scale_held()
+                or HandleId(Kind.SCALE, AXES) not in self._target.gizmo_handles()):
+            return False
+        frame = self._target.gizmo_frame()
+        name = self._hit(pos, frame)[0] if frame is not None else None
+        return name is not None and HandleId.from_name(name).axes == AXES
+
     def press(self, pos):
         """Start a drag if `pos` is on a handle the target offers. True = consumed.
-        In TYPED, any press commits the typed value (D-49). Any press clears the prompt."""
+        In TYPED, any press commits the typed value. Any press clears the prompt."""
         self.clear_prompt()
         if self.state.phase is Phase.TYPED:
-            # D-49: a click while a typed value is pending keeps it, like Enter. The
+            # A click while a typed value is pending keeps it, like Enter. The
             # press and its release are the gizmo's, so no tool action lands in the
             # transaction.
             self._press_live = True
@@ -127,7 +153,7 @@ class GizmoController:
         if h.axes == AXES:
             offered = self._target.gizmo_handles()
             move, uniform = HandleId(Kind.TRANSLATE, AXES), HandleId(Kind.SCALE, AXES)
-            if self.host.shift_held() and uniform in offered:
+            if self.host.scale_held() and uniform in offered:
                 h = uniform
             elif move in offered:
                 h = move
@@ -138,28 +164,84 @@ class GizmoController:
         self._start_drag(h, pos, ray, frame, self.space)
         return True
 
+    def _entry(self, snapshot, handle):
+        """The target's named parameter for this session, or None."""
+        ask = getattr(self._target, "gizmo_entry", None)
+        if ask is None:
+            return None
+        try:
+            return ask(snapshot, handle)
+        except Exception:
+            fld_logger.exception("GizmoController: gizmo_entry failed")
+            return None
+
+    def _pivot_for(self, h, frame, axes):
+        """The pivot a session on `h` freezes: the frame's, except that an axis scale cube
+        asks the target (`gizmo_scale_pivot`) which point along its axis stays still."""
+        ask = getattr(self._target, "gizmo_scale_pivot", None)
+        if ask is not None and h.kind is Kind.SCALE and not h.uniform:
+            try:
+                p = ask(h, axes)
+            except Exception:
+                fld_logger.exception("GizmoController: gizmo_scale_pivot failed")
+                p = None
+            if isinstance(p, FreeCAD.Vector):
+                return FreeCAD.Vector(p)
+        return FreeCAD.Vector(frame.pivot)
+
     def _start_drag(self, h, pos, ray, frame, space):
         """DRAG on `h` from a press at `pos`: freeze the frame in `space`, set the anchor,
-        snapshot, open the transaction. `last_handle` only for an offered handle (D-57)."""
+        snapshot, open the transaction. `last_handle` only for an offered handle."""
         axes = ({k: FreeCAD.Vector(v) for k, v in frame.local_axes.items()}
                 if space == "local" else world_axes())
-        origin, pivot = FreeCAD.Vector(frame.origin), FreeCAD.Vector(frame.pivot)
+        origin = FreeCAD.Vector(frame.origin)
         st = DragState(phase=Phase.DRAG, handle=h, press_pos=pos,
-                       frozen=GizmoFrame(origin, axes, pivot),
+                       frozen=GizmoFrame(origin, axes, self._pivot_for(h, frame, axes)),
                        length=self.host.handle_scale(origin) * self.GIZMO_PX)
         self._set_anchor(st, ray, pos)
 
         st.snapshot = self._target.gizmo_snapshot()
+        st.entry = self._entry(st.snapshot, h)
         self.host.open_transaction(_TRANSACTION)
         self.state = st
         self._press_live = True
         if h in self._target.gizmo_handles():
             self.last_handle = h
         self.drawable.set_highlight(h.name)
+        if _session_recorder.ACTIVE:
+            self._record("gizmo_start", handle=h.name, space=space,
+                         entry=self._entry_data(st.entry))
+
+    @staticmethod
+    def _entry_data(entry):
+        """A ParamEntry as {"label", "unit", "values"} for the recording, else None."""
+        if not isinstance(entry, ParamEntry):
+            return None
+        return {"label": entry.label, "unit": entry.unit, "values": list(entry.values)}
+
+    def _current_entry_data(self):
+        """The named value as it stands now (read as the HUD does), or None."""
+        st = self.state
+        if st.handle is None or self._target is None:
+            return None
+        return self._entry_data(self._entry(st.snapshot, st.handle))
+
+    @staticmethod
+    def _record(kind, **data):
+        """Record one gizmo event; a recording failure must never break the drag."""
+        try:
+            _session_recorder.record(kind, **data)
+        except Exception as e:
+            fld_logger.error(f"[Session] gizmo event {kind} not recorded: {e}")
+
+    def _record_end(self, committed, entry):
+        handle = self.state.handle
+        self._record("gizmo_end", handle=handle.name if handle is not None else None,
+                     committed=committed, entry=entry)
 
     def press_handle(self, handle, pos, space=None):
         """Start a DRAG on `handle` as a press at `pos` would, without the hit test: a point
-        drag (D-57). `handle` need not be offered; `space` replaces the controller's for this
+        drag. `handle` need not be offered; `space` replaces the controller's for this
         drag only. True if it started (IDLE, a target, a frame and a ray)."""
         if self.state.phase is not Phase.IDLE or self._target is None:
             return False
@@ -174,11 +256,11 @@ class GizmoController:
     def _set_anchor(self, st, ray, pos):
         """Where the mouse measures from, for `st.handle` in `st.frozen`: the point under
         `ray` on the handle's constraint, the ring angle, or the screen distance, as a
-        press at `pos` takes it. Used by `press` and by typing from the prompt (D-52)."""
+        press at `pos` takes it. Used by `press` and by typing from the prompt."""
         h, fr = st.handle, st.frozen
         axes, origin, pivot = fr.local_axes, fr.origin, fr.pivot
         rp, rd = ray
-        if h.kind is Kind.TRANSLATE and len(h.axes) == 3:      # the free move (D-57)
+        if h.kind is Kind.TRANSLATE and len(h.axes) == 3:      # the free move
             st.view_dir = FreeCAD.Vector(rd).normalize()
             p = measure.ray_plane(rp, rd, origin, st.view_dir)
             st.anchor = p if p is not None else origin
@@ -195,7 +277,7 @@ class GizmoController:
             st.press_angle = measure.ring_angle(p, pivot, a) if p is not None else 0.0
             st.last_angle = 0.0
             st.anchor = pivot
-        else:  # uniform SCALE: measured from `press_pos` (D-60)
+        else:  # uniform SCALE: measured from `press_pos`
             st.anchor = pivot
 
     @staticmethod
@@ -211,7 +293,7 @@ class GizmoController:
         h, fr = st.handle, st.frozen
         rp, rd = ray
         delta = GizmoDelta(h, FreeCAD.Vector(fr.pivot), fr.local_axes)
-        if h.kind is Kind.TRANSLATE and len(h.axes) == 3:      # the free move (D-57)
+        if h.kind is Kind.TRANSLATE and len(h.axes) == 3:      # the free move
             proj = getattr(self._target, "gizmo_project", None)
             p = proj(self.host.mouse_pos()) if proj is not None else None
             if p is not None:
@@ -223,6 +305,8 @@ class GizmoController:
                 delta.translation = p - st.anchor
         elif h.kind is Kind.TRANSLATE:
             a = fr.local_axes[h.axes[0]]
+            if measure.down_axis(rd, a):
+                return None
             t = measure.line_param(rp, rd, st.anchor, a)
             if t is None:
                 return None
@@ -249,13 +333,15 @@ class GizmoController:
             delta.rotation_axis = FreeCAD.Vector(a)
         elif not h.uniform:
             a = fr.local_axes[h.axes[0]]
+            if measure.down_axis(rd, a):
+                return None
             t = measure.line_param(rp, rd, st.anchor, a)
             if t is None:
                 return None
             delta.scale[h.axes[0]] = 1.0 + t / st.length
         else:
-            # D-60: horizontal travel from the press, one gizmo length per doubling; right
-            # grows, left shrinks, never through zero. The box sits on the pivot (D-55), so a
+            # Horizontal travel from the press, one gizmo length per doubling; right
+            # grows, left shrinks, never through zero. The box sits on the pivot, so a
             # distance from the pivot could only grow.
             pos = self.host.mouse_pos()
             if pos is None or st.press_pos is None:
@@ -286,7 +372,7 @@ class GizmoController:
 
     def tick(self):
         """One step of the mouse: measure the total from the press and snap. In DRAG, apply
-        it; in TYPED (D-52), it drives the components with nothing typed."""
+        it; in TYPED, it drives the components with nothing typed."""
         st = self.state
         if not self.mouse_drives:
             return
@@ -313,9 +399,22 @@ class GizmoController:
             fld_logger.exception("GizmoController.tick: gizmo_apply failed")
             self._abort()
             return
-        self._show_hud(self._hud(delta))
+        if st.entry is not None:
+            fresh = self._entry(st.snapshot, st.handle)
+            if fresh is not None:
+                st.entry.values = list(fresh.values)
+                self._show_hud(self._hud_param(fresh, delta.snapped))
+            else:
+                self._show_hud(self._hud(delta))
+        else:
+            self._show_hud(self._hud(delta))
         self.refresh()
         self.host.redraw()
+
+    @staticmethod
+    def _hud_param(e, snapped=False):
+        text = f"{e.label}  {', '.join(typed.fmt(v) for v in e.values)} {e.unit}"
+        return text + ("  snap" if snapped else "")
 
     @staticmethod
     def _hud(delta):
@@ -345,11 +444,15 @@ class GizmoController:
     def _abort(self):
         """Put the target back, abort the transaction, return to IDLE."""
         snapshot = self.state.snapshot
+        recording = _session_recorder.ACTIVE
+        entry = self._current_entry_data() if recording else None   # before the restore
         try:
             self._target.gizmo_restore(snapshot)
         except Exception:
             fld_logger.exception("GizmoController: gizmo_restore failed")
         self.host.abort_transaction()
+        if recording:
+            self._record_end(False, entry)
         self._end()
 
     def _commit(self):
@@ -361,6 +464,8 @@ class GizmoController:
             self._abort()
             return True
         self.host.commit_transaction()
+        if _session_recorder.ACTIVE:
+            self._record_end(True, self._current_entry_data())
         self._end()
         self._show_prompt()
         return True
@@ -383,7 +488,7 @@ class GizmoController:
         return True
 
     def step_back(self):
-        """Esc or RMB while a transform is open (D-54). In TYPED: the active component drops
+        """Esc or RMB while a transform is open. In TYPED: the active component drops
         its typed value and follows the mouse again; on an empty one, every component does;
         with nothing typed, the transform is cancelled. In DRAG: cancel. True if consumed
         (False in IDLE)."""
@@ -411,7 +516,7 @@ class GizmoController:
 
     @property
     def mouse_drives(self):
-        """True while the mouse moves the target: DRAG, and TYPED until it ends (D-52). A
+        """True while the mouse moves the target: DRAG, and TYPED until it ends. A
         tool calls `tick` on mouse moves while this holds."""
         return self.state.phase in (Phase.DRAG, Phase.TYPED)
 
@@ -422,17 +527,21 @@ class GizmoController:
         return self.drawable.set_highlight(None)
 
     def _show_prompt(self):
-        """After a commit: the HUD waits as an empty entry for `last_handle` (D-51), so the
+        """After a commit: the HUD waits as an empty entry for `last_handle`, so the
         user sees that typing moves it again. Nothing when that handle isn't offered."""
         h = self.last_handle
         if h is None or self._target is None or h not in self._target.gizmo_handles():
             self.clear_prompt()
             return
         self._prompting = True
-        self._show_hud(self._hud_prompt(h))
+        entry = self._entry(self._target.gizmo_snapshot(), h)
+        if entry is not None:
+            self._show_hud(self._hud_param(entry))   # the value as left; typing starts empty
+        else:
+            self._show_hud(self._hud_prompt(h))
 
     def clear_prompt(self):
-        """Hide the prompt if it shows (D-51). True if it did."""
+        """Hide the prompt if it shows. True if it did."""
         if not self._prompting:
             return False
         self._prompting = False
@@ -451,15 +560,14 @@ class GizmoController:
         return h
 
     def claims_key(self, name):
-        """Whether the host claims key `name` from its own shortcuts (interaction.md,
-        "Key claims"). In DRAG or TYPED every live key; in IDLE only a character that
-        can start typed entry, and only when there is a handle to start it on."""
+        """Whether the host claims key `name` from its own shortcuts. In DRAG or TYPED every live
+        key; in IDLE a character that can
+        start typed entry (only when there is a handle to start it on). Esc in IDLE
+        is not claimed even while the prompt shows, so one Esc cancels the tool."""
         if name is None or self._target is None:
             return False
         if self.state.phase is not Phase.IDLE:
             return name in self._LIVE_KEYS
-        if name == "esc":
-            return self._prompting
         return name in typed.TYPED_CHARS and self._typed_handle() is not None
 
     def key(self, name):
@@ -468,8 +576,6 @@ class GizmoController:
             return False
         phase = self.state.phase
         if phase is Phase.IDLE:
-            if name == "esc":
-                return self.clear_prompt()
             if not self._begin_typed(self._typed_handle()):
                 return False
             return self._type(name)
@@ -481,7 +587,8 @@ class GizmoController:
             if name in typed.TYPED_CHARS:
                 st = self.state
                 st.phase = Phase.TYPED
-                st.typed = TypedEntry(st.handle, [""] * typed.components(st.handle))
+                n_comp = len(st.entry.values) if st.entry is not None else typed.components(st.handle)
+                st.typed = TypedEntry(st.handle, [""] * n_comp)
                 return self._type(name)
             return True                      # Backspace, Tab: claimed, no effect in DRAG
         if name == "tab":
@@ -492,7 +599,7 @@ class GizmoController:
 
     def _begin_typed(self, h):
         """IDLE → TYPED on `h`: snapshot, open the transaction, freeze the frame, and
-        anchor the mouse where it is now, as a press on `h` would (D-52). False (nothing
+        anchor the mouse where it is now, as a press on `h` would. False (nothing
         opened) without a frame or a mouse ray."""
         frame = self._target.gizmo_frame()
         if frame is None:
@@ -506,11 +613,13 @@ class GizmoController:
                 if self.space == "local" else world_axes())
         origin = FreeCAD.Vector(frame.origin)
         st = DragState(phase=Phase.TYPED, handle=h, press_pos=pos,
-                       frozen=GizmoFrame(origin, axes, FreeCAD.Vector(frame.pivot)),
+                       frozen=GizmoFrame(origin, axes, self._pivot_for(h, frame, axes)),
                        length=self.host.handle_scale(origin) * self.GIZMO_PX)
         self._set_anchor(st, ray, pos)
         st.snapshot = self._target.gizmo_snapshot()
-        st.typed = TypedEntry(h, [""] * typed.components(h))
+        st.entry = self._entry(st.snapshot, h)
+        n_comp = len(st.entry.values) if st.entry is not None else typed.components(h)
+        st.typed = TypedEntry(h, [""] * n_comp)
         self.host.open_transaction(_TRANSACTION)
         self._prompting = False
         self.state = st
@@ -524,9 +633,39 @@ class GizmoController:
 
     def _apply_typed(self):
         """Apply what the buffers mean. Typed values are exact: never snapped. Untyped
-        components are the mouse's (D-52); the identity until the mouse has moved."""
+        components are the mouse's; the identity until the mouse has moved."""
         st = self.state
         mouse = st.mouse_delta
+        if st.entry is not None:
+            entry = st.entry
+            delta = (mouse if mouse is not None else
+                     typed.typed_delta(st.handle, st.frozen, [""] * typed.components(st.handle)))
+            try:
+                self._target.gizmo_apply(st.snapshot, delta)
+            except Exception:
+                fld_logger.exception("GizmoController: gizmo_apply failed (typed apply before entry)")
+                self._abort()
+                return True
+            fresh = self._entry(st.snapshot, st.handle)
+            if fresh is not None:
+                for idx, (b, fv) in enumerate(zip(st.typed.buffers, fresh.values)):
+                    if not b:
+                        entry.values[idx] = fv
+            values = [typed.buffer_value(b, v) if b else v
+                      for b, v in zip(st.typed.buffers, entry.values)]
+            apply_entry = getattr(self._target, "gizmo_apply_entry", None)
+            if apply_entry is not None:
+                try:
+                    apply_entry(st.snapshot, values)
+                except Exception:
+                    fld_logger.exception("GizmoController: gizmo_apply_entry failed (typed)")
+                    self._abort()
+                    return True
+            self._show_hud(*self._hud_typed(st.handle, st.typed, entry.values, param=entry))
+            self.refresh()
+            self.host.redraw()
+            return True
+
         delta = typed.typed_delta(st.handle, st.frozen, st.typed.buffers, mouse)
         try:
             self._target.gizmo_apply(st.snapshot, delta)
@@ -542,28 +681,32 @@ class GizmoController:
         return True
 
     def _show_hud(self, text, rich=None):
-        """The HUD line in both places (universal_gizmo interaction.md HUD): the status bar,
-        plain, and the readout strip (D-53), which gets `rich` when given (D-52). None
+        """The HUD line in both places: the status bar,
+        plain, and the readout strip, which gets `rich` when given. None
         clears both."""
         self.host.status(text)
         self.host.readout(rich if rich is not None else text)
 
     @staticmethod
-    def _hud_typed(h, entry, shown):
-        """The typed line, plain and rich (D-52): each component's buffer when typed, else
+    def _hud_typed(h, entry, shown, param=None):
+        """The typed line, plain and rich: each component's buffer when typed, else
         `shown` (the mouse's value, or the identity), with brackets on the component Tab is
-        on. Rich: typed bold, the rest grey, as the stage box (INP-060)."""
+        on. Rich: typed bold, the rest grey, as the stage box."""
         plain = [b if b else typed.fmt(v) for b, v in zip(entry.buffers, shown)]
         rich = [typed.TYPED_HTML.format(b) if b else typed.LIVE_HTML.format(typed.fmt(v))
                 for b, v in zip(entry.buffers, shown)]
         i = entry.index
         plain[i], rich[i] = f"[{plain[i]}]", f"[{rich[i]}]"
+        if param is not None:
+            plain_hud = f"{param.label}  {', '.join(plain)} {param.unit}"
+            rich_hud = typed.ROW_HTML.format(f"{param.label}  {', '.join(rich)} {param.unit}")
+            return plain_hud, rich_hud
         return (GizmoController._hud_entry(h, plain),
                 typed.ROW_HTML.format(GizmoController._hud_entry(h, rich)))
 
     @staticmethod
     def _hud_prompt(h):
-        """`Move X  [ ] mm`: the empty entry typing would fill (D-51); the other components
+        """`Move X  [ ] mm`: the empty entry typing would fill; the other components
         show their identity."""
         shown = [typed.fmt(typed.identity(h))] * typed.components(h)
         shown[0] = "[ ]"

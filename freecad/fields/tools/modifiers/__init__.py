@@ -2,10 +2,12 @@
 """freecad.fields.tools/modifiers — per-modifier edit tools (Twist, Bend, Lattice)."""
 from contextlib import contextmanager
 from PySide import QtWidgets
+from freecad.fields.ui_helpers import set_param_key
 
 
-def axis_combo():
+def axis_combo(key="axis"):
     c = QtWidgets.QComboBox()
+    set_param_key(c, key)
     c.addItems(["X", "Y", "Z"])
     c.setCurrentIndex(2)  # default Z
     return c
@@ -24,15 +26,7 @@ def block_signals(*widgets):
 
 
 class BaseModifierTaskPanel:
-    """Shared accept/reject/group-toggle behavior for modifier task panels."""
-
-    def _on_group_toggled(self):
-        obj = self.tool._target_obj
-        if not obj:
-            return
-        obj.Group = "Subtractive" if getattr(obj, "Group", "Additive") == "Additive" else "Additive"
-        self.group_btn.setText(obj.Group)
-        self.tool._commit_changes()
+    """Shared accept/reject behaviour for modifier task panels."""
 
     def accept(self):
         self.tool._dialog_open = False

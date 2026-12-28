@@ -168,7 +168,7 @@ class SdfPanelField(SdfField):
         self.count = max(1, int(count))
         # Panels may touch but never overlap: the dz_out cap is a safe lower bound only
         # while it is positive, i.e. thickness < 2*pitch. Past that it is negative far
-        # outside the part and draws a solid block (PNL-011).
+        # outside the part and draws a solid block.
         self.thickness = min(max(float(thickness), 0.0), self.pitch)
         self.clip_lo = float(clip_lo)
         self.clip_hi = float(clip_hi)

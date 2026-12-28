@@ -41,8 +41,19 @@ from freecad.fields.core import fld_logger
 V = FreeCAD.Vector
 
 
-def _snap_to_surface(field, pos, normal, iters=4):
-    """Snap a 3D point back to the SDF zero-crossing, constrained to the slice plane.
+# Points per projection call. A Noise formula that can't be vectorised falls back to
+# per-point evaluation, and refuses to above MAX_SCALAR_FALLBACK_POINTS (50 000),
+# returning zeros -- so one call for a whole contour could flatten the noise.
+_SNAP_CHUNK = 4096
+
+
+def _snap_points(field, pts, normal, iters=4, reach=None):
+    """Snap points back to the SDF zero-crossing, each constrained to the slice plane.
+
+    One `_project_to_isosurface` call per `_SNAP_CHUNK` points, not one per point.
+    The projection stops each point as it converges, so every point lands where a
+    one-at-a-time snap puts it; what batching removes is the per-call overhead,
+    which was most of a slice's time (18 485 calls a plane on a box).
 
     Thin wrapper over the shared Newton-projection engine in
     `sdf_field._project_to_isosurface` -- see that docstring for the algorithm this,
@@ -51,19 +62,28 @@ def _snap_to_surface(field, pos, normal, iters=4):
 
     Args:
         field:  SdfField to evaluate.
-        pos:    FreeCAD.Vector — current approximate position.
-        normal: FreeCAD.Vector — slice plane normal (point stays on this plane).
+        pts:    list of FreeCAD.Vector — current approximate positions.
+        normal: FreeCAD.Vector — slice plane normal (points stay on this plane).
         iters:  int — number of Newton refinement steps.
+        reach:  how far a point can be from the surface, mm (a number, or one per point). One that
+                would go farther stays where it is: a Newton step where the field is nearly level, or
+                has a crease, can throw it across the part.
 
     Returns:
-        FreeCAD.Vector — refined position on the zero isoline.
+        list of FreeCAD.Vector — refined positions on the zero isoline, in order.
     """
     from freecad.fields.core.sdf.sdf_field import _project_to_isosurface
 
-    pts = np.array([[pos.x, pos.y, pos.z]], dtype=np.float64)
+    arr = np.array([[p.x, p.y, p.z] for p in pts], dtype=np.float64)
     nrm = np.array([normal.x, normal.y, normal.z], dtype=np.float64)
-    result = _project_to_isosurface(field, pts, iters=iters, tol=1e-7, plane_normal=nrm)
-    return V(result[0, 0], result[0, 1], result[0, 2])
+    out = np.empty_like(arr)
+    for s in range(0, len(arr), _SNAP_CHUNK):
+        out[s:s + _SNAP_CHUNK] = _project_to_isosurface(
+            field, arr[s:s + _SNAP_CHUNK], iters=iters, tol=1e-7, plane_normal=nrm)
+    if reach is not None:
+        lost = ~(np.linalg.norm(out - arr, axis=1) <= reach)       # not a number is lost too
+        out[lost] = arr[lost]
+    return [V(*p) for p in out.tolist()]
 
 
 # Marching-squares segment table, oriented so the interior (f < 0) is on the
@@ -272,19 +292,22 @@ def _subdivide(field, pts, normal, is_closed, sag_tol, max_rounds=8):
 
     Bounded refinement: both endpoints are known points of the true contour, so
     an inserted midpoint cannot wander onto a neighbouring fold the way a free
-    walk step can.
+    walk step can. Each round snaps all its midpoints in one `_snap_points` call;
+    a round reads only the previous round's points, so that is the same result as
+    snapping them one by one.
     """
     for _ in range(max_rounds):
-        out, inserted = [], 0
         n = len(pts)
         last = n if is_closed else n - 1
+        mids = [(pts[i] + pts[(i + 1) % n]) * 0.5 for i in range(last)]
+        # The contour between two neighbours is no farther off their chord than that is long.
+        chords = np.array([(pts[(i + 1) % n] - pts[i]).Length for i in range(last)])
+        snapped = _snap_points(field, mids, normal, reach=chords)
+        out, inserted = [], 0
         for i in range(last):
-            a, b = pts[i], pts[(i + 1) % n]
-            out.append(a)
-            mid = (a + b) * 0.5
-            snapped = _snap_to_surface(field, mid, normal)
-            if (snapped - mid).Length > sag_tol:
-                out.append(snapped)
+            out.append(pts[i])
+            if (snapped[i] - mids[i]).Length > sag_tol:
+                out.append(snapped[i])
                 inserted += 1
         if not is_closed:
             out.append(pts[-1])
@@ -364,6 +387,13 @@ def _tile_boxes(nu, nv, tile=_TILE):
     return out
 
 
+def _split_boxes(boxes, size=_TILE // 4):
+    """`boxes` cut into boxes of at most `size` cells a side (the same cells, once each)."""
+    return [(i, min(i + size, i1), j, min(j + size, j1))
+            for i0, i1, j0, j1 in boxes
+            for i in range(i0, i1, size) for j in range(j0, j1, size)]
+
+
 def _reachable_tiles(field, us, vs, o, ua, va, boxes, lip, margin):
     """The tiles the zero set can reach, by the field's own Lipschitz bound.
 
@@ -398,15 +428,19 @@ def _march_tiles(field, us, vs, o, ua, va, boxes):
     """Sample and march each tile in turn -> (loops, samples evaluated)."""
     nxt, prv, pos = {}, {}, {}
     evaluated = 0
-    for i0, i1, j0, j1 in boxes:
-        su, sv = us[i0:i1 + 1], vs[j0:j1 + 1]
-        U, Vv = np.meshgrid(su, sv, indexing="ij")
-        pts = (o[None, :] + U.ravel()[:, None] * ua[None, :]
-               + Vv.ravel()[:, None] * va[None, :])
-        block = np.asarray(field.evaluate_grid(pts),
-                           dtype=np.float64).reshape(len(su), len(sv))
-        evaluated += block.size
-        _edge_graph(block, su, sv, i0, j0, nxt, prv, pos)
+    # The nodes of many tiles go to the field in one call: a small call costs nearly as much.
+    for first in range(0, len(boxes), 1000):
+        group = boxes[first:first + 1000]
+        nodes = [np.meshgrid(us[i0:i1 + 1], vs[j0:j1 + 1], indexing="ij") for i0, i1, j0, j1 in group]
+        U = np.concatenate([u.ravel() for u, _v in nodes])
+        Vv = np.concatenate([w.ravel() for _u, w in nodes])
+        vals = np.asarray(field.evaluate_grid(o + U[:, None] * ua + Vv[:, None] * va), dtype=np.float64)
+        evaluated += len(vals)
+        at = 0
+        for (i0, i1, j0, j1), (u, _v) in zip(group, nodes):
+            block = vals[at:at + u.size].reshape(u.shape)
+            at += u.size
+            _edge_graph(block, us[i0:i1 + 1], vs[j0:j1 + 1], i0, j0, nxt, prv, pos)
     return _trace_loops(nxt, prv, pos), evaluated
 
 
@@ -415,7 +449,7 @@ def slice_polygons(field, origin, normal, tolerance=0.05, cell=None,
     """The SDF's zero set on the slice plane, as dense snapped polygons.
 
     Returns a list of `(points, is_closed)`. No curve fitting: these points are
-    on the surface to within `_snap_to_surface`'s Newton tolerance, so they are
+    on the surface to within `_snap_points`'s Newton tolerance, so they are
     the reference the fitted curves are supposed to approximate.
 
     `cell` is the sampling pitch and it must be tied to `tolerance`, not to the
@@ -486,6 +520,8 @@ def slice_polygons(field, origin, normal, tolerance=0.05, cell=None,
         vs = _lattice(v_lo, v_hi, cell, pad)
         boxes = _tile_boxes(len(us), len(vs))
         kept = _reachable_tiles(field, us, vs, o, ua, va, boxes, lip, cell)
+        # Again at a quarter of the tile: the contour passes through few of a tile's cells.
+        kept = _reachable_tiles(field, us, vs, o, ua, va, _split_boxes(kept), lip, cell)
         predicted = len(boxes) + sum((i1 - i0 + 1) * (j1 - j0 + 1)
                                      for i0, i1, j0, j1 in kept)
         if predicted <= max_samples or attempt == last:
@@ -506,12 +542,14 @@ def slice_polygons(field, origin, normal, tolerance=0.05, cell=None,
     polys = []
     for uvs, is_closed in loops:
         pts = [projected + u_axis * float(u) + v_axis * float(v) for u, v in uvs]
-        pts = [_snap_to_surface(field, p, normal) for p in pts]
+        pts = _snap_points(field, pts, normal, reach=2.0 * actual)
         pts = _drop_near_duplicates(pts, is_closed, tolerance * 0.1)
         if subdivide:
             pts = _subdivide(field, pts, normal, is_closed, tolerance * 0.5)
             pts = _drop_near_duplicates(pts, is_closed, tolerance * 0.1)
-        if len(pts) >= (3 if is_closed else 2):
+        # A closed one far smaller than the tolerance is nothing: a crumb where the surface grazes the plane.
+        across = np.ptp(np.array([(p.x, p.y, p.z) for p in pts]), axis=0) if pts else np.zeros(3)
+        if len(pts) >= (3 if is_closed else 2) and not (is_closed and np.linalg.norm(across) < 0.25 * tolerance):
             polys.append((pts, is_closed))
     fld_logger.info(
         f"SliceContour: {len(us)}x{len(vs)} lattice at {actual:.4f} mm, "

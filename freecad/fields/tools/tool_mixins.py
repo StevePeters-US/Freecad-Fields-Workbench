@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """Tool mixins and polling helpers.
 
-Split out of tools/fld_base.py (ST-008). Provides QTimer-based drag polling
+Split out of tools/fld_base.py. Provides QTimer-based drag polling
 and performance metrics logging for interactive tools.
 """
 import FreeCAD
@@ -164,7 +164,7 @@ class DragTimerMixin:
             "│ Render stage         │ Total Time  │ Avg/render  │ Calls  │",
             "├──────────────────────┼─────────────┼─────────────┼────────┤",
         ]
-        # "volume_bake" was here until 2026-08-10 and nothing has ever written
+        # "volume_bake" was here and nothing ever wrote
         # it -- the counter is "voxel_bake" -- so the single most expensive
         # stage of an extrude drag was silently absent from this table.
         for name in ("inherited_queue", "callback_total", "tex3d_upload", "ssbo_pack",
@@ -218,7 +218,7 @@ class DragTimerMixin:
 class ControlCageDrawMixin:
     """SoSphere handle + SoLineSet cage overlay for NURBS-style tools.
 
-    Moved verbatim out of FldBase (ST-008). `_compute_handle_radius` has callers in eight other
+    Moved verbatim out of FldBase. `_compute_handle_radius` has callers in eight other
     tool modules, all of them FldBase subclasses calling it through self.
     """
 
@@ -343,7 +343,7 @@ class ControlCageDrawMixin:
 class SnapPreferencesMixin:
     """Snap toggles + increment menus, shared by every tool's RMB menu and the S menu.
 
-    Split out of FldBase (CR-063) following the same pattern ControlCageDrawMixin
+    Split out of FldBase following the same pattern ControlCageDrawMixin
     already used in this file. Lives here rather than on
     PrimitiveCreatorBase because the tools that most need to change an increment
     mid-transform -- Translate, Rotate, Scale -- are FldBase subclasses and had no
@@ -381,22 +381,26 @@ class SnapPreferencesMixin:
         """Preset increments for 'grid' (mm), 'angle' (degrees) or 'scale', plus a Custom entry.
 
         The current value is checked. If it is not one of the presets -- set from the
-        settings dialog or from Custom -- it is added to the list so the menu always
-        shows what is actually in force rather than silently checking nothing.
+        settings dialog or from Custom -- the last entry reads "Custom: <value>..." and is
+        the checked one, so the menu always shows what is in force without growing past
+        the pie's eight entries (presets + 1).
         """
         from freecad.fields.core.fld_settings import get_snap_step
         from freecad.fields.core.input import fld_snap
         cur = get_snap_step(kind)
         fmt = fld_snap.SNAP_STEP_FORMATS[kind]
         values = list(fld_snap.SNAP_STEP_PRESETS[kind])
-        if cur > 0 and not any(abs(cur - v) < 1e-9 for v in values):
-            values = sorted(values + [cur])
+        on_preset = cur > 0 and any(abs(cur - v) < 1e-9 for v in values)
         items = [MenuItem(fmt.format(v),
                           action=lambda _v=v: self._set_snap_step(kind, _v),
                           checked=abs(cur - v) < 1e-9)
                  for v in values]
         items.append(SEPARATOR)
-        items.append(MenuItem("Custom\u2026", action=lambda: self._prompt_snap_step(kind)))
+        if cur > 0 and not on_preset:
+            items.append(MenuItem(f"Custom: {fmt.format(cur)}\u2026",
+                                  action=lambda: self._prompt_snap_step(kind), checked=True))
+        else:
+            items.append(MenuItem("Custom\u2026", action=lambda: self._prompt_snap_step(kind)))
         return items
 
     def _set_snap_step(self, kind, value):
@@ -428,7 +432,7 @@ class SnapPreferencesMixin:
 
     def _toggle_snap_pref(self, kind):
         """Toggle grid/vertex/angle/scale snapping; the last non-zero step is a
-        parameter (INP-023), so it survives off and on."""
+        parameter, so it survives off and on."""
         from freecad.fields.core.fld_settings import (
             get_snap_step, set_snap_step, get_last_snap_step,
             get_snap_vertex_enabled, set_snap_vertex_enabled,

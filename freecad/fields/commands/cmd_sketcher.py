@@ -10,6 +10,7 @@ import FreeCAD
 import FreeCADGui
 from PySide import QtCore
 from freecad.fields.core import fld_logger
+from freecad.fields.core.graph.modifier_access import doc_step
 
 
 class SketchWatcher:
@@ -70,8 +71,8 @@ class CommandFldOpenSketcher:
     def GetResources(self):
         from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
         return {
-            "Pixmap":  "SketcherWorkbench",
-            "MenuText": "Open Sketcher",
+            "Pixmap":  "Fields_OpenSketcher",
+            "MenuText": QT_TRANSLATE_NOOP("Fields", "Open Sketcher"),
             "ToolTip":  rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Switches to the Sketcher workbench to draw a profile for an SDF extrusion.")),
             "Accel":    "S, K",
         }
@@ -150,10 +151,11 @@ class CommandFldOpenSketcher:
         # 3. Create Sketch
         def _create_and_edit_sketch():
             try:
-                sketch = doc.addObject("Sketcher::SketchObject", "Sketch")
-                sketch.Placement = placement
-                doc.recompute()
-                
+                with doc_step(doc, "Create Sketch"):
+                    sketch = doc.addObject("Sketcher::SketchObject", "Sketch")
+                    sketch.Placement = placement
+                    doc.recompute()
+
                 # Switch workbench
                 FreeCADGui.activateWorkbench("SketcherWorkbench")
                 

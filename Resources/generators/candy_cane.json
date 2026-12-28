@@ -1,0 +1,426 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/candy_cane",
+  "name": "Candy Cane",
+  "category": "Seasonal",
+  "private": false,
+  "outputs": [
+   "Outline",
+   "Stripes",
+   "Border"
+  ],
+  "default_layers": {
+   "Outline": [
+    1,
+    "Cut"
+   ],
+   "Stripes": [
+    1,
+    "Score"
+   ],
+   "Border": [
+    2,
+    "Cut"
+   ]
+  },
+  "presets": {
+   "Classic Candy Cane": {
+    "cane_thickness": 0.16,
+    "hook_radius": 0.17,
+    "shaft_length": 0.62,
+    "stripe_count": 8,
+    "stripe_style": "bands"
+   },
+   "Chunky Wreath Cane": {
+    "cane_thickness": 0.2,
+    "hook_radius": 0.18,
+    "shaft_length": 0.55,
+    "stripe_count": 6,
+    "stripe_style": "bands"
+   },
+   "Slim Striped": {
+    "cane_thickness": 0.12,
+    "hook_radius": 0.15,
+    "shaft_length": 0.68,
+    "stripe_count": 11,
+    "stripe_style": "lines"
+   }
+  },
+  "description": "Compositional Candy Cane assembled from candy_cane_body and candy_cane_stripes subgraphs with boolean clipping, scaling, placement, noise, and miter border."
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {"default": 40.0, "integer": false, "label": "Size", "max": 1000000.0, "min": 0.0, "name": "target_size", "section": "Placement", "step": 1.0, "tooltip": "Size of the shape in mm."},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting target_size."
+  },
+  {
+   "id": "in_cane_thickness",
+   "type": "graph_input_number",
+   "params": {"default": 0.16, "integer": false, "label": "Thickness", "max": 0.26, "min": 0.08, "name": "cane_thickness", "section": "Shape", "step": 0.01, "tooltip": "Width of the candy cane shaft."},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting cane_thickness."
+  },
+  {
+   "id": "in_hook_radius",
+   "type": "graph_input_number",
+   "params": {"default": 0.17, "integer": false, "label": "Hook Radius", "max": 0.28, "min": 0.1, "name": "hook_radius", "section": "Shape", "step": 0.01, "tooltip": "Centerline radius of the top J-hook."},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting hook_radius."
+  },
+  {
+   "id": "in_shaft_length",
+   "type": "graph_input_number",
+   "params": {"default": 0.62, "integer": false, "label": "Shaft Length", "max": 0.85, "min": 0.3, "name": "shaft_length", "section": "Shape", "step": 0.02, "tooltip": "Length of the straight vertical shaft."},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Exposed setting shaft_length."
+  },
+  {
+   "id": "in_stripe_count",
+   "type": "graph_input_number",
+   "params": {"default": 8, "integer": true, "label": "Stripes", "max": 16, "min": 0, "name": "stripe_count", "section": "Shape", "step": 1, "tooltip": "Number of diagonal stripe bands along the cane (0 hides stripes)."},
+   "visible": true,
+   "pos": [-600.0, 480.0],
+   "comment": "Exposed setting stripe_count."
+  },
+  {
+   "id": "in_stripe_style",
+   "type": "graph_input_choice",
+   "params": {"choices": ["lines", "bands"], "default": "bands", "label": "Stripe Style", "name": "stripe_style", "section": "Shape", "tooltip": "Single diagonal lines or closed stripe bands."},
+   "visible": true,
+   "pos": [-600.0, 600.0],
+   "comment": "Exposed setting stripe_style."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [1000.0, -320.0],
+   "comment": "Exposed setting angle_deg."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [1000.0, -200.0],
+   "comment": "Exposed setting pos_x."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [1000.0, -80.0],
+   "comment": "Exposed setting pos_y."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [1000.0, 40.0],
+   "comment": "Exposed setting flip_x."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [1000.0, 160.0],
+   "comment": "Exposed setting flip_y."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "perlin", "smooth_value", "organic_wave"], "default": "none", "label": "Noise type", "name": "noise_type", "section": "Advanced", "tooltip": "Roughens the outline with this noise; none leaves it clean."},
+   "visible": true,
+   "pos": [1560.0, -320.0],
+   "comment": "Exposed setting noise_type."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Strength", "max": 50.0, "min": 0.0, "name": "noise_strength", "section": "Advanced", "step": 0.5, "tooltip": "Maximum displacement distance in mm."},
+   "visible": true,
+   "pos": [1560.0, -200.0],
+   "comment": "Exposed setting noise_strength."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {"default": 20.0, "integer": false, "label": "Scale", "max": 200.0, "min": 0.1, "name": "noise_scale", "section": "Advanced", "step": 5.0, "tooltip": "Size of the noise features in mm (smaller is tighter)."},
+   "visible": true,
+   "pos": [1560.0, -80.0],
+   "comment": "Exposed setting noise_scale."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {"default": 0, "integer": true, "label": "Seed", "max": 2147483647, "min": 0, "name": "noise_seed", "section": "Advanced", "step": 1, "tooltip": "Different seeds give different wobbles."},
+   "visible": true,
+   "pos": [1560.0, 40.0],
+   "comment": "Exposed setting noise_seed."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Octaves", "max": 4, "min": 1, "name": "noise_octaves", "section": "Advanced", "step": 1, "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."},
+   "visible": true,
+   "pos": [1560.0, 160.0],
+   "comment": "Exposed setting noise_octaves."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {"default": 0.5, "integer": false, "label": "Roughness", "max": 0.9, "min": 0.1, "name": "noise_roughness", "section": "Advanced", "step": 0.1, "tooltip": "How much each finer layer adds."},
+   "visible": true,
+   "pos": [1560.0, 280.0],
+   "comment": "Exposed setting noise_roughness."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Border offset", "max": 1000000.0, "min": -1000000.0, "name": "border_offset_mm", "section": "Advanced", "step": 0.5, "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."},
+   "visible": true,
+   "pos": [2060.0, -160.0],
+   "comment": "Exposed setting border_offset_mm."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {"choices": ["round", "miter"], "default": "miter", "label": "Border join", "name": "border_join", "section": "Advanced", "tooltip": "Corner style of the border offset: round or miter (squared)."},
+   "visible": true,
+   "pos": [2060.0, -40.0],
+   "comment": "Exposed setting border_join."
+  },
+  {
+   "id": "body",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/candy_cane_body"},
+   "visible": true,
+   "pos": [-200.0, 120.0],
+   "comment": "J-hook candy cane silhouette."
+  },
+  {
+   "id": "stripes_raw",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/candy_cane_stripes"},
+   "visible": true,
+   "pos": [-200.0, 400.0],
+   "comment": "Diagonal stripe bars arrayed along the cane."
+  },
+  {
+   "id": "stripes_clipped",
+   "type": "combine_2d",
+   "params": {"operation": "common"},
+   "visible": true,
+   "pos": [120.0, 360.0],
+   "comment": "Clips the diagonal stripe bars to the candy cane silhouette."
+  },
+  {
+   "id": "min_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.58},
+   "visible": true,
+   "pos": [120.0, -140.0],
+   "comment": "Minimum hook radius."
+  },
+  {
+   "id": "r_eff",
+   "type": "math_2d",
+   "params": {"operation": "max"},
+   "visible": true,
+   "pos": [300.0, -140.0],
+   "comment": "Effective hook radius."
+  },
+  {
+   "id": "dy_1",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [480.0, -140.0],
+   "comment": "shaft_length + r_eff."
+  },
+  {
+   "id": "dy_total",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [660.0, -140.0],
+   "comment": "Total vertical extent (shaft_length + r_eff + cane_thickness)."
+  },
+  {
+   "id": "scale_f",
+   "type": "math_2d",
+   "params": {"operation": "div"},
+   "visible": true,
+   "pos": [840.0, -140.0],
+   "comment": "Uniform scale factor (target_size / dy_total)."
+  },
+  {
+   "id": "cy_mid",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [480.0, -40.0],
+   "comment": "Vertical midpoint offset (0.5 * r_eff)."
+  },
+  {
+   "id": "neg_cy_mid",
+   "type": "math_2d",
+   "params": {"operation": "neg"},
+   "visible": true,
+   "pos": [660.0, -40.0],
+   "comment": "Negative midpoint offset to center at Y=0."
+  },
+  {
+   "id": "body_scaled",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "angle_deg": 0.0, "pivot_x": 0.0},
+   "visible": true,
+   "pos": [940.0, 140.0],
+   "comment": "Centers and scales the candy cane silhouette to target_size mm."
+  },
+  {
+   "id": "stripes_scaled",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "angle_deg": 0.0, "pivot_x": 0.0},
+   "visible": true,
+   "pos": [940.0, 360.0],
+   "comment": "Centers and scales the clipped stripes with the exact same transform."
+  },
+  {
+   "id": "body_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1260.0, 140.0],
+   "comment": "Applies flip, rotation, and translation to Outline."
+  },
+  {
+   "id": "stripes_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1260.0, 360.0],
+   "comment": "Applies flip, rotation, and translation to Stripes."
+  },
+  {
+   "id": "body_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1800.0, 140.0],
+   "comment": "Applies optional organic deform noise to Outline."
+  },
+  {
+   "id": "stripes_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1800.0, 360.0],
+   "comment": "Applies optional organic deform noise to Stripes."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {"border_join": "miter"},
+   "visible": true,
+   "pos": [2300.0, 40.0],
+   "comment": "Miter-cornered offset outline around the candy cane outline."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Outline", "Stripes", "Border"]},
+   "visible": true,
+   "pos": [2600.0, 200.0],
+   "comment": "Emits Outline, Stripes, and Border named outputs."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "body", "to_socket": "cane_thickness"},
+  {"from_node": "in_hook_radius", "from_socket": "Value", "to_node": "body", "to_socket": "hook_radius"},
+  {"from_node": "in_shaft_length", "from_socket": "Value", "to_node": "body", "to_socket": "shaft_length"},
+
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "stripes_raw", "to_socket": "cane_thickness"},
+  {"from_node": "in_hook_radius", "from_socket": "Value", "to_node": "stripes_raw", "to_socket": "hook_radius"},
+  {"from_node": "in_shaft_length", "from_socket": "Value", "to_node": "stripes_raw", "to_socket": "shaft_length"},
+  {"from_node": "in_stripe_count", "from_socket": "Value", "to_node": "stripes_raw", "to_socket": "stripe_count"},
+
+  {"from_node": "stripes_raw", "from_socket": "Stripes", "to_node": "stripes_clipped", "to_socket": "A"},
+  {"from_node": "body", "from_socket": "Outline", "to_node": "stripes_clipped", "to_socket": "B"},
+
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "min_r", "to_socket": "a"},
+  {"from_node": "min_r", "from_socket": "Value", "to_node": "r_eff", "to_socket": "a"},
+  {"from_node": "in_hook_radius", "from_socket": "Value", "to_node": "r_eff", "to_socket": "b"},
+  {"from_node": "in_shaft_length", "from_socket": "Value", "to_node": "dy_1", "to_socket": "a"},
+  {"from_node": "r_eff", "from_socket": "Value", "to_node": "dy_1", "to_socket": "b"},
+  {"from_node": "dy_1", "from_socket": "Value", "to_node": "dy_total", "to_socket": "a"},
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "dy_total", "to_socket": "b"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "scale_f", "to_socket": "a"},
+  {"from_node": "dy_total", "from_socket": "Value", "to_node": "scale_f", "to_socket": "b"},
+  {"from_node": "r_eff", "from_socket": "Value", "to_node": "cy_mid", "to_socket": "a"},
+  {"from_node": "cy_mid", "from_socket": "Value", "to_node": "neg_cy_mid", "to_socket": "a"},
+
+  {"from_node": "body", "from_socket": "Outline", "to_node": "body_scaled", "to_socket": "Shape"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "body_scaled", "to_socket": "scale_x"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "body_scaled", "to_socket": "scale_y"},
+  {"from_node": "cy_mid", "from_socket": "Value", "to_node": "body_scaled", "to_socket": "pivot_y"},
+  {"from_node": "neg_cy_mid", "from_socket": "Value", "to_node": "body_scaled", "to_socket": "ty"},
+
+  {"from_node": "stripes_clipped", "from_socket": "Shape", "to_node": "stripes_scaled", "to_socket": "Shape"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "stripes_scaled", "to_socket": "scale_x"},
+  {"from_node": "scale_f", "from_socket": "Value", "to_node": "stripes_scaled", "to_socket": "scale_y"},
+  {"from_node": "cy_mid", "from_socket": "Value", "to_node": "stripes_scaled", "to_socket": "pivot_y"},
+  {"from_node": "neg_cy_mid", "from_socket": "Value", "to_node": "stripes_scaled", "to_socket": "ty"},
+
+  {"from_node": "body_scaled", "from_socket": "Shape", "to_node": "body_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "body_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "body_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "body_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "body_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "body_place", "to_socket": "flip_y"},
+
+  {"from_node": "stripes_scaled", "from_socket": "Shape", "to_node": "stripes_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "stripes_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "stripes_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "stripes_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "stripes_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "stripes_place", "to_socket": "flip_y"},
+
+  {"from_node": "body_place", "from_socket": "Layers", "to_node": "body_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "stripes_place", "from_socket": "Layers", "to_node": "stripes_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "stripes_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "stripes_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "stripes_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "stripes_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "stripes_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "stripes_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "body_noise", "from_socket": "Layers", "to_node": "border", "to_socket": "Layers"},
+  {"from_node": "in_border_offset_mm", "from_socket": "Value", "to_node": "border", "to_socket": "border_offset_mm"},
+  {"from_node": "in_border_join", "from_socket": "Value", "to_node": "border", "to_socket": "border_join"},
+
+  {"from_node": "body_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Outline"},
+  {"from_node": "stripes_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Stripes"},
+  {"from_node": "border", "from_socket": "Cut", "to_node": "out", "to_socket": "Border"}
+ ]
+}

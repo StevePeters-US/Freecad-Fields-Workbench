@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
+from freecad.fields.core import fld_logger
 import FreeCAD
 from freecad.fields.core.sdf.sdf_field import SdfField, placement_matrix
 import numpy as np
@@ -38,7 +39,8 @@ class SdfLatticeField(SdfField):
                 min_c, max_c = bbox[0], bbox[1]
                 self.origin = min_c
                 self.extent = max_c - min_c
-            except Exception:
+            except Exception as e:
+                fld_logger.debug_throttled("lattice.bounds", f"SdfLatticeField: the source has no bounds, a 100 mm box stands in: {e}", category="sdf")
                 self.origin = FreeCAD.Vector(-50.0, -50.0, -50.0)
                 self.extent = FreeCAD.Vector(100.0, 100.0, 100.0)
             self.placement = None
@@ -75,13 +77,21 @@ class SdfLatticeField(SdfField):
     def displacements(self, value):
         self._displacements = np.asarray(value, dtype=np.float32)
         self.deformed_grid = self.grid_local + self._displacements
+        self._g_max = None   # lipschitz() recomputes from the new offsets
 
     # ------------------------------------------------------------------
     # SdfField interface
     # ------------------------------------------------------------------
 
     def bounding_box(self):
-        return self.source.bounding_box()
+        """The source's box grown by the largest control-point offset on every axis. An
+        offset is in the lattice's local frame; its length is the same in any frame, so
+        growing every axis by the largest length is conservative under the placement."""
+        bb_min, bb_max = self.source.bounding_box()
+        d = self._displacements
+        grow = float(np.max(np.linalg.norm(d, axis=1))) if d.size else 0.0
+        g = FreeCAD.Vector(grow, grow, grow)
+        return bb_min - g, bb_max + g
 
     def lipschitz(self) -> float:
         if getattr(self, "_g_max", None) is None:
@@ -93,7 +103,8 @@ class SdfLatticeField(SdfField):
             bbox = self.source.bounding_box()
             min_c, max_c = bbox[0], bbox[1]
             sz = np.array([max_c.x - min_c.x, max_c.y - min_c.y, max_c.z - min_c.z], dtype=np.float32)
-        except Exception:
+        except Exception as e:
+            fld_logger.debug_throttled("lattice.g_max", f"SdfLatticeField: the source has no bounds, 100 mm stands in: {e}", category="sdf")
             sz = np.array([100.0, 100.0, 100.0], dtype=np.float32)
             
         import math
@@ -124,6 +135,8 @@ class SdfLatticeField(SdfField):
     def evaluate_grid(self, points: np.ndarray) -> np.ndarray:
         if len(points) == 0:
             return np.zeros((0,), dtype=np.float32)
+        if not np.any(self._displacements):
+            return self.source.evaluate_grid(points).astype(np.float32)
         
         R = self.resolution
         deformed_grid = self.deformed_grid
@@ -233,7 +246,9 @@ class SdfLatticeField(SdfField):
         threshold = 1e-2 * np.linalg.norm(extent_safe)
         inside_mask = (err_norm < threshold)
 
-        p0_inside = self.origin_np + np.column_stack([u, v, w]) * self.extent_np
+        # `err` is what the clamping left: how far a point just outside the lattice is off its
+        # side. Dropped, a shape as big as its lattice had a skin of zeros around it.
+        p0_inside = self.origin_np + np.column_stack([u, v, w]) * self.extent_np - err
         p0_local = np.where(inside_mask[:, None], p0_inside, points_local)
         
         # Transform back from local to world space if needed
@@ -260,31 +275,40 @@ class SdfLatticeField(SdfField):
         origin_u = ctx.uniform("vec3", [self.origin.x, self.origin.y, self.origin.z])
         extent_u = ctx.uniform("vec3", [self.extent.x, self.extent.y, self.extent.z])
         
-        # Add helper function
-        ctx.add_custom_helper("fld_ffd_inverse_res2", _GLSL_FFD_INVERSE_RES2)
-        
+        # One helper per resolution: a GLSL array parameter has a compile-time size.
+        helper = f"fld_ffd_inverse_r{R}"
+        ctx.add_custom_helper(helper, _ffd_inverse_glsl(R))
+
         # Handle placement transformations
         if self.placement is not None:
             mat_val = placement_matrix(self.placement).tolist()
             mat_inv_val = placement_matrix(self.placement, inverse=True).tolist()
-            
+
             mat_u = ctx.uniform("mat4", mat_val)
             mat_inv_u = ctx.uniform("mat4", mat_inv_val)
-            
+
             p_local_expr = f"({mat_inv_u} * vec4({point_var}, 1.0)).xyz"
-            p_def_local_expr = f"fld_ffd_inverse_res2({p_local_expr}, {origin_u}, {extent_u}, {ctrl_pts_u})"
+            p_def_local_expr = f"{helper}({p_local_expr}, {origin_u}, {extent_u}, {ctrl_pts_u})"
             return f"({mat_u} * vec4({p_def_local_expr}, 1.0)).xyz"
         else:
-            return f"fld_ffd_inverse_res2({point_var}, {origin_u}, {extent_u}, {ctrl_pts_u})"
+            return f"{helper}({point_var}, {origin_u}, {extent_u}, {ctrl_pts_u})"
 
     def to_glsl(self, ctx, point_var="p"):
-        return self.source.to_glsl(ctx, self._deformed_var(ctx, point_var))
+        deformed = self._deformed_var(ctx, point_var)
+        body = self.source.to_glsl(ctx, "p")
+        fn = ctx.get_unique_name("fld_lat_eval")
+        ctx.add_custom_helper(fn, f"float {fn}(vec3 p) {{\n    return {body};\n}}")
+        return f"{fn}({deformed})"
 
     def to_glsl_sample(self, ctx, point_var="p"):
-        return self.source.to_glsl_sample(ctx, self._deformed_var(ctx, point_var))
+        deformed = self._deformed_var(ctx, point_var)
+        body = self.source.to_glsl_sample(ctx, "p")
+        fn = ctx.get_unique_name("fld_lat_sample")
+        ctx.add_custom_helper(fn, f"FldSample {fn}(vec3 p) {{\n    return {body};\n}}")
+        return f"{fn}({deformed})"
 
     # ------------------------------------------------------------------
-    # Injectivity & Clamping checks (SD-003)
+    # Injectivity & Clamping checks
     # ------------------------------------------------------------------
 
     def check_injectivity(self, displacements: np.ndarray) -> bool:
@@ -356,18 +380,41 @@ class SdfLatticeField(SdfField):
         return safe_disp
 
 
-_GLSL_FFD_INVERSE_RES2 = """
-vec3 fld_ffd_inverse_res2(vec3 p_local, vec3 origin, vec3 extent, vec3 P[8]) {
+def _ffd_inverse_glsl(R):
+    """The GLSL inverse of the forward trilinear map for an R^3 lattice; the same
+    cell walk and Newton step as evaluate_grid()."""
+    return (_GLSL_FFD_INVERSE
+            .replace("__N__", str(R ** 3))
+            .replace("__R__", str(R)))
+
+
+_GLSL_FFD_INVERSE = """
+vec3 fld_ffd_inverse_r__R__(vec3 p_local, vec3 origin, vec3 extent, vec3 P[__N__]) {
+    const int R = __R__;
+    const float S = float(R - 1);
     vec3 extent_safe = max(extent, vec3(1e-6));
     vec3 uvw = (p_local - origin) / extent_safe;
     uvw = clamp(uvw, vec3(0.0), vec3(1.0));
-    
+
     vec3 u_curr = uvw;
     vec3 err = vec3(0.0);
-    
+
     for (int step = 0; step < 5; ++step) {
-        float u = u_curr.x, v = u_curr.y, w = u_curr.z;
-        
+        // Cell holding the current estimate, and the position inside it.
+        ivec3 c = clamp(ivec3(floor(u_curr * S)), ivec3(0), ivec3(R - 2));
+        vec3 l = u_curr * S - vec3(c);
+        float u = l.x, v = l.y, w = l.z;
+
+        int i000 = c.x + c.y * R + c.z * R * R;
+        vec3 P000 = P[i000];
+        vec3 P100 = P[i000 + 1];
+        vec3 P010 = P[i000 + R];
+        vec3 P110 = P[i000 + R + 1];
+        vec3 P001 = P[i000 + R * R];
+        vec3 P101 = P[i000 + R * R + 1];
+        vec3 P011 = P[i000 + R * R + R];
+        vec3 P111 = P[i000 + R * R + R + 1];
+
         float w000 = (1.0 - u) * (1.0 - v) * (1.0 - w);
         float w100 = u * (1.0 - v) * (1.0 - w);
         float w010 = (1.0 - u) * v * (1.0 - w);
@@ -376,46 +423,47 @@ vec3 fld_ffd_inverse_res2(vec3 p_local, vec3 origin, vec3 extent, vec3 P[8]) {
         float w101 = u * (1.0 - v) * w;
         float w011 = (1.0 - u) * v * w;
         float w111 = u * v * w;
-        
-        vec3 f_val = w000 * P[0] + w100 * P[1] + w010 * P[2] + w110 * P[3] +
-                     w001 * P[4] + w101 * P[5] + w011 * P[6] + w111 * P[7];
-                     
+
+        vec3 f_val = w000 * P000 + w100 * P100 + w010 * P010 + w110 * P110 +
+                     w001 * P001 + w101 * P101 + w011 * P011 + w111 * P111;
+
         err = f_val - p_local;
-        
-        vec3 df_du = (1.0 - v) * (1.0 - w) * (P[1] - P[0]) +
-                     v * (1.0 - w) * (P[3] - P[2]) +
-                     (1.0 - v) * w * (P[5] - P[4]) +
-                     v * w * (P[7] - P[6]);
-                     
-        vec3 df_dv = (1.0 - u) * (1.0 - w) * (P[2] - P[0]) +
-                     u * (1.0 - w) * (P[3] - P[1]) +
-                     (1.0 - u) * w * (P[6] - P[4]) +
-                     u * w * (P[7] - P[5]);
-                     
-        vec3 df_dw = (1.0 - u) * (1.0 - v) * (P[4] - P[0]) +
-                     u * (1.0 - v) * (P[5] - P[1]) +
-                     (1.0 - u) * v * (P[6] - P[2]) +
-                     u * v * (P[7] - P[3]);
-                     
+
+        // Derivatives w.r.t. the global lattice coordinate: cell derivative * (R - 1).
+        vec3 df_du = S * ((1.0 - v) * (1.0 - w) * (P100 - P000) +
+                          v * (1.0 - w) * (P110 - P010) +
+                          (1.0 - v) * w * (P101 - P001) +
+                          v * w * (P111 - P011));
+
+        vec3 df_dv = S * ((1.0 - u) * (1.0 - w) * (P010 - P000) +
+                          u * (1.0 - w) * (P110 - P100) +
+                          (1.0 - u) * w * (P011 - P001) +
+                          u * w * (P111 - P101));
+
+        vec3 df_dw = S * ((1.0 - u) * (1.0 - v) * (P001 - P000) +
+                          u * (1.0 - v) * (P101 - P100) +
+                          (1.0 - u) * v * (P011 - P010) +
+                          u * v * (P111 - P110));
+
         float det = dot(df_du, cross(df_dv, df_dw));
         if (abs(det) < 1e-9) {
             det = sign(det) * 1e-9;
             if (det == 0.0) det = 1e-9;
         }
-        
+
         vec3 inv_u = cross(df_dv, df_dw) / det;
         vec3 inv_v = cross(df_dw, df_du) / det;
         vec3 inv_w = cross(df_du, df_dv) / det;
-        
+
         u_curr.x = clamp(u_curr.x - dot(inv_u, err), 0.0, 1.0);
         u_curr.y = clamp(u_curr.y - dot(inv_v, err), 0.0, 1.0);
         u_curr.z = clamp(u_curr.z - dot(inv_w, err), 0.0, 1.0);
     }
-    
+
     float err_norm = length(err);
     float threshold = 0.01 * length(extent_safe);
     if (err_norm < threshold) {
-        return origin + u_curr * extent_safe;
+        return origin + u_curr * extent_safe - err;     // see evaluate_grid()
     } else {
         return p_local;
     }

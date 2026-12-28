@@ -1,0 +1,131 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:radial/rosette_petal",
+  "name": "Rosette Petal",
+  "category": "Radial",
+  "private": true,
+  "outputs": [
+   "Outline",
+   "Score"
+  ],
+  "presets": {},
+  "description": "Rosette Petal: private part generator producing a single rounded rosette petal and centre score vein."
+ },
+ "nodes": [
+  {
+   "id": "in_arm_width",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.035,
+    "integer": false,
+    "label": "Arm Width",
+    "max": 0.25,
+    "min": 0.005,
+    "name": "arm_width",
+    "section": "Shape",
+    "step": 0.005,
+    "tooltip": "Petal width parameter."
+   },
+   "visible": true,
+   "pos": [
+    -300.0,
+    0.0
+   ],
+   "comment": "Exposed setting arm_width."
+  },
+  {
+   "id": "in_branch_length_ratio",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.48,
+    "integer": false,
+    "label": "Branch Length",
+    "max": 0.85,
+    "min": 0.1,
+    "name": "branch_length_ratio",
+    "section": "Shape",
+    "step": 0.02,
+    "tooltip": "Petal proportion parameter."
+   },
+   "visible": true,
+   "pos": [
+    -300.0,
+    150.0
+   ],
+   "comment": "Exposed setting branch_length_ratio."
+  },
+  {
+   "id": "petal",
+   "type": "ellipse",
+   "params": {
+    "center_x": 0.28,
+    "center_y": 0.0,
+    "filled": true,
+    "radius_x": 0.22,
+    "radius_y": 0.11
+   },
+   "visible": true,
+   "pos": [
+    120.0,
+    0.0
+   ],
+   "comment": "Rounded rosette petal extending along +X to radius 0.5."
+  },
+  {
+   "id": "vein",
+   "type": "polyline",
+   "params": {
+    "closed": false,
+    "filled": false,
+    "points": [
+     [
+      0.14,
+      0.0
+     ],
+     [
+      0.42,
+      0.0
+     ]
+    ]
+   },
+   "visible": true,
+   "pos": [
+    120.0,
+    220.0
+   ],
+   "comment": "Centre score vein line inside the rosette petal."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {
+    "outputs": [
+     "Outline",
+     "Score"
+    ]
+   },
+   "visible": true,
+   "pos": [
+    520.0,
+    100.0
+   ],
+   "comment": "Emits the single rosette petal Outline and Score."
+  }
+ ],
+ "wires": [
+  {
+   "from_node": "petal",
+   "from_socket": "Shape",
+   "to_node": "out",
+   "to_socket": "Outline"
+  },
+  {
+   "from_node": "vein",
+   "from_socket": "Shape",
+   "to_node": "out",
+   "to_socket": "Score"
+  }
+ ]
+}

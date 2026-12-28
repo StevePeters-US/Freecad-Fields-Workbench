@@ -1,0 +1,501 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:botanical/leaf",
+  "name": "Botanical Leaf (Parametric)",
+  "category": "Botanical",
+  "private": false,
+  "outputs": [
+   "Outline",
+   "Veins",
+   "Border"
+  ],
+  "default_layers": {
+   "Outline": [
+    1,
+    "Cut"
+   ],
+   "Veins": [
+    1,
+    "Engrave"
+   ],
+   "Border": [
+    2,
+    "Cut"
+   ]
+  },
+  "presets": {
+   "Ivy": {
+    "style": "ivy",
+    "aspect_ratio": 1.15,
+    "vein_style": "engraved",
+    "randomness": 0.15,
+    "seed": 1
+   },
+   "Laurel": {
+    "style": "laurel",
+    "aspect_ratio": 2.05,
+    "vein_style": "engraved",
+    "randomness": 0.1,
+    "seed": 2
+   },
+   "Pointed": {
+    "style": "pointed",
+    "aspect_ratio": 1.65,
+    "vein_style": "engraved",
+    "randomness": 0.15,
+    "seed": 3
+   },
+   "Teardrop": {
+    "style": "teardrop",
+    "aspect_ratio": 1.4,
+    "vein_style": "none",
+    "randomness": 0.12,
+    "seed": 4
+   }
+  },
+  "description": "Botanical Leaf (Parametric): compositional cubic Bezier silhouette, mirrored midrib and lateral veins, scaling, placement, noise and border."
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {"default": 40.0, "integer": false, "label": "Size", "max": 1000000.0, "min": 0.0, "name": "target_size", "section": "Placement", "step": 1.0, "tooltip": "Size of the shape in mm."},
+   "visible": true,
+   "pos": [-260.0, 0.0],
+   "comment": "Exposed setting 'Size' (saved key target_size)."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [1560.0, 0.0],
+   "comment": "Exposed setting 'Angle' (saved key angle_deg)."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [1560.0, 150.0],
+   "comment": "Exposed setting 'Position X' (saved key pos_x)."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [1560.0, 300.0],
+   "comment": "Exposed setting 'Position Y' (saved key pos_y)."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [1560.0, 450.0],
+   "comment": "Exposed setting 'Flip X' (saved key flip_x)."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [1560.0, 600.0],
+   "comment": "Exposed setting 'Flip Y' (saved key flip_y)."
+  },
+  {
+   "id": "in_style",
+   "type": "graph_input_choice",
+   "params": {"choices": ["ivy", "laurel", "pointed", "teardrop"], "default": "ivy", "label": "Leaf Style", "name": "style", "section": "Shape", "tooltip": "Base botanical leaf silhouette family."},
+   "visible": true,
+   "pos": [-260.0, 150.0],
+   "comment": "Exposed setting 'Leaf Style' (saved key style)."
+  },
+  {
+   "id": "in_aspect_ratio",
+   "type": "graph_input_number",
+   "params": {"default": 1.45, "integer": false, "label": "Aspect Ratio", "max": 3.5, "min": 0.4, "name": "aspect_ratio", "section": "Shape", "step": 0.05, "tooltip": "Length-to-width ratio of the leaf."},
+   "visible": true,
+   "pos": [-260.0, 300.0],
+   "comment": "Exposed setting 'Aspect Ratio' (saved key aspect_ratio)."
+  },
+  {
+   "id": "in_vein_style",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "engraved"], "default": "engraved", "label": "Vein Style", "name": "vein_style", "section": "Shape", "tooltip": "Optional central midrib stroke for scoring/engraving."},
+   "visible": true,
+   "pos": [-260.0, 450.0],
+   "comment": "Exposed setting 'Vein Style' (saved key vein_style)."
+  },
+  {
+   "id": "in_randomness",
+   "type": "graph_input_number",
+   "params": {"default": 0.15, "integer": false, "label": "Randomness", "max": 1.0, "min": 0.0, "name": "randomness", "section": "Shape", "step": 0.05, "tooltip": "Organic lateral asymmetry and gentle midrib bend."},
+   "visible": true,
+   "pos": [-260.0, 600.0],
+   "comment": "Exposed setting 'Randomness' (saved key randomness)."
+  },
+  {
+   "id": "in_seed",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Variation Seed", "max": 9999, "min": 0, "name": "seed", "section": "Shape", "step": 1, "tooltip": "Deterministic seed for organic leaf variation."},
+   "visible": true,
+   "pos": [-260.0, 750.0],
+   "comment": "Exposed setting 'Variation Seed' (saved key seed)."
+  },
+  {
+   "id": "in_output_mode",
+   "type": "graph_input_choice",
+   "params": {"choices": ["silhouette", "single_line"], "default": "silhouette", "label": "Output mode", "name": "output_mode", "section": "Advanced", "tooltip": "silhouette makes closed outlines; single_line makes open centre lines."},
+   "visible": true,
+   "pos": [-260.0, 900.0],
+   "comment": "Exposed setting 'Output mode' (saved key output_mode)."
+  },
+  {
+   "id": "in_auto_multilayer",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Auto multi-layer", "name": "auto_multilayer", "section": "Advanced", "tooltip": "Split the shape into stacked layers."},
+   "visible": true,
+   "pos": [-260.0, 1050.0],
+   "comment": "Exposed setting 'Auto multi-layer' (saved key auto_multilayer)."
+  },
+  {
+   "id": "in_layer_slice",
+   "type": "graph_input_choice",
+   "params": {"choices": [], "default": "all", "label": "Layer slice", "name": "layer_slice", "section": "Advanced", "tooltip": "all, a slice role (base, upper) or a slice index."},
+   "visible": true,
+   "pos": [260.0, -240.0],
+   "comment": "Exposed setting 'Layer slice' (saved key layer_slice)."
+  },
+  {
+   "id": "in_geometry_role",
+   "type": "graph_input_choice",
+   "params": {"choices": ["all", "cut", "score"], "default": "all", "label": "Geometry role", "name": "geometry_role", "section": "Advanced", "tooltip": "Keep all geometry, only the cut outlines, or only the score lines."},
+   "visible": true,
+   "pos": [260.0, -120.0],
+   "comment": "Exposed setting 'Geometry role' (saved key geometry_role)."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "perlin", "smooth_value", "organic_wave"], "default": "none", "label": "Noise type", "name": "noise_type", "section": "Advanced", "tooltip": "Roughens the outline with this noise; none leaves it clean."},
+   "visible": true,
+   "pos": [2080.0, 0.0],
+   "comment": "Exposed setting 'Noise type' (saved key noise_type)."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Strength", "max": 50.0, "min": 0.0, "name": "noise_strength", "section": "Advanced", "step": 0.5, "tooltip": "Maximum displacement distance in mm."},
+   "visible": true,
+   "pos": [2080.0, 150.0],
+   "comment": "Exposed setting 'Strength' (saved key noise_strength)."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {"default": 20.0, "integer": false, "label": "Scale", "max": 200.0, "min": 0.1, "name": "noise_scale", "section": "Advanced", "step": 5.0, "tooltip": "Size of the noise features in mm (smaller is tighter)."},
+   "visible": true,
+   "pos": [2080.0, 300.0],
+   "comment": "Exposed setting 'Scale' (saved key noise_scale)."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {"default": 0, "integer": true, "label": "Seed", "max": 2147483647, "min": 0, "name": "noise_seed", "section": "Advanced", "step": 1, "tooltip": "Different seeds give different wobbles."},
+   "visible": true,
+   "pos": [2080.0, 450.0],
+   "comment": "Exposed setting 'Seed' (saved key noise_seed)."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Octaves", "max": 4, "min": 1, "name": "noise_octaves", "section": "Advanced", "step": 1, "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."},
+   "visible": true,
+   "pos": [2080.0, 600.0],
+   "comment": "Exposed setting 'Octaves' (saved key noise_octaves)."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {"default": 0.5, "integer": false, "label": "Roughness", "max": 0.9, "min": 0.1, "name": "noise_roughness", "section": "Advanced", "step": 0.1, "tooltip": "How much each finer layer adds."},
+   "visible": true,
+   "pos": [2080.0, 750.0],
+   "comment": "Exposed setting 'Roughness' (saved key noise_roughness)."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Border offset", "max": 1000000.0, "min": -1000000.0, "name": "border_offset_mm", "section": "Advanced", "step": 0.5, "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."},
+   "visible": true,
+   "pos": [2600.0, 0.0],
+   "comment": "Exposed setting 'Border offset' (saved key border_offset_mm)."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {"choices": ["round", "miter"], "default": "miter", "label": "Border join", "name": "border_join", "section": "Advanced", "tooltip": "Corner style of the border offset: round or miter (squared)."},
+   "visible": true,
+   "pos": [2600.0, 150.0],
+   "comment": "Exposed setting 'Border join' (saved key border_join)."
+  },
+  {
+   "id": "m_half_w",
+   "type": "math_2d",
+   "params": {"operation": "div", "a": 0.5, "b": 1.45},
+   "visible": true,
+   "pos": [0.0, 0.0],
+   "comment": "Half leaf width = 0.5 / aspect_ratio."
+  },
+  {
+   "id": "m_vein_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.34, "b": 0.55},
+   "visible": true,
+   "pos": [0.0, 120.0],
+   "comment": "Lateral vein X reach."
+  },
+  {
+   "id": "m_rand_frac",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.15, "b": 0.03},
+   "visible": true,
+   "pos": [1040.0, 260.0],
+   "comment": "Organic randomness displacement fraction."
+  },
+  {
+   "id": "m_rand_mm",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.0045, "b": 40.0},
+   "visible": true,
+   "pos": [1220.0, 260.0],
+   "comment": "Organic randomness displacement in mm."
+  },
+  {
+   "id": "m_rand_scale",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 40.0, "b": 0.45},
+   "visible": true,
+   "pos": [1220.0, 380.0],
+   "comment": "Organic noise scale proportional to target_size."
+  },
+  {
+   "id": "right_lower",
+   "type": "cubic_bezier_2d",
+   "params": {"cx1": 0.25, "cx2": 0.34, "cy1": -0.45, "cy2": -0.22, "samples": 16, "x0": 0.0, "x1": 0.34, "y0": -0.5, "y1": -0.05},
+   "visible": true,
+   "pos": [300.0, 0.0],
+   "comment": "Lower right leaf margin from stem base to belly."
+  },
+  {
+   "id": "right_upper",
+   "type": "cubic_bezier_2d",
+   "params": {"cx1": 0.34, "cx2": 0.16, "cy1": 0.18, "cy2": 0.38, "samples": 16, "x0": 0.34, "x1": 0.0, "y0": -0.05, "y1": 0.5},
+   "visible": true,
+   "pos": [300.0, 160.0],
+   "comment": "Upper right leaf margin from belly to pointed apex."
+  },
+  {
+   "id": "right_half",
+   "type": "join_wires_2d",
+   "params": {"closed": true},
+   "visible": true,
+   "pos": [560.0, 0.0],
+   "comment": "Closed right half of leaf along X=0."
+  },
+  {
+   "id": "outline_mirror",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": true},
+   "visible": true,
+   "pos": [800.0, 0.0],
+   "comment": "Mirrors and unions both leaf halves into one closed silhouette."
+  },
+  {
+   "id": "outline_scale",
+   "type": "transform_2d",
+   "params": {"angle_deg": 0.0, "pivot_x": 0.0, "pivot_y": 0.0, "scale_x": 40.0, "scale_y": 40.0, "tx": 0.0, "ty": 0.0},
+   "visible": true,
+   "pos": [1040.0, 0.0],
+   "comment": "Scales unit-height leaf silhouette to target_size in mm."
+  },
+  {
+   "id": "midrib",
+   "type": "cubic_bezier_2d",
+   "params": {"cx1": 0.0, "cx2": 0.0, "cy1": -0.15, "cy2": 0.15, "samples": 12, "x0": 0.0, "x1": 0.0, "y0": -0.46, "y1": 0.42},
+   "visible": true,
+   "pos": [300.0, 380.0],
+   "comment": "Central leaf midrib vein."
+  },
+  {
+   "id": "vein_low",
+   "type": "cubic_bezier_2d",
+   "params": {"cx1": 0.08, "cx2": 0.14, "cy1": -0.14, "cy2": -0.06, "samples": 8, "x0": 0.0, "x1": 0.18, "y0": -0.22, "y1": -0.02},
+   "visible": true,
+   "pos": [300.0, 520.0],
+   "comment": "Lower right lateral vein."
+  },
+  {
+   "id": "vein_high",
+   "type": "cubic_bezier_2d",
+   "params": {"cx1": 0.06, "cx2": 0.12, "cy1": 0.08, "cy2": 0.16, "samples": 8, "x0": 0.0, "x1": 0.14, "y0": 0.02, "y1": 0.2},
+   "visible": true,
+   "pos": [300.0, 660.0],
+   "comment": "Upper right lateral vein."
+  },
+  {
+   "id": "veins_right",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [560.0, 520.0],
+   "comment": "Groups right-side lateral veins."
+  },
+  {
+   "id": "veins_sym",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [780.0, 520.0],
+   "comment": "Mirrors lateral veins across X=0."
+  },
+  {
+   "id": "veins_all",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [960.0, 440.0],
+   "comment": "Combines central midrib and mirrored lateral veins."
+  },
+  {
+   "id": "veins_scale",
+   "type": "transform_2d",
+   "params": {"angle_deg": 0.0, "pivot_x": 0.0, "pivot_y": 0.0, "scale_x": 40.0, "scale_y": 40.0, "tx": 0.0, "ty": 0.0},
+   "visible": true,
+   "pos": [1160.0, 440.0],
+   "comment": "Scales veins identically to the leaf outline."
+  },
+  {
+   "id": "rand_noise",
+   "type": "noise_2d",
+   "params": {"noise_octaves": 1, "noise_roughness": 0.5, "noise_scale": 18.0, "noise_seed": 1, "noise_strength": 0.18, "noise_type": "organic_wave"},
+   "visible": true,
+   "pos": [1360.0, 0.0],
+   "comment": "Organic leaf asymmetry driven by randomness and seed."
+  },
+  {
+   "id": "place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1820.0, 0.0],
+   "comment": "Places leaf outline."
+  },
+  {
+   "id": "place_veins",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1820.0, 440.0],
+   "comment": "Places leaf veins with identical transform."
+  },
+  {
+   "id": "noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2340.0, 0.0],
+   "comment": "Applies user noise to leaf outline."
+  },
+  {
+   "id": "noise_veins",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2340.0, 440.0],
+   "comment": "Applies user noise to leaf veins."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2860.0, 0.0],
+   "comment": "Offset outline around each cut line."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Outline", "Veins", "Border"]},
+   "visible": true,
+   "pos": [3380.0, 0.0],
+   "comment": "Result handed back to the layer graph as Outline, Veins and Border."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_aspect_ratio", "from_socket": "Value", "to_node": "m_half_w", "to_socket": "b"},
+  {"from_node": "m_half_w", "from_socket": "Value", "to_node": "m_vein_w", "to_socket": "a"},
+  {"from_node": "m_half_w", "from_socket": "Value", "to_node": "right_lower", "to_socket": "x1"},
+  {"from_node": "m_half_w", "from_socket": "Value", "to_node": "right_lower", "to_socket": "cx2"},
+  {"from_node": "m_half_w", "from_socket": "Value", "to_node": "right_upper", "to_socket": "x0"},
+  {"from_node": "m_half_w", "from_socket": "Value", "to_node": "right_upper", "to_socket": "cx1"},
+  {"from_node": "m_vein_w", "from_socket": "Value", "to_node": "vein_low", "to_socket": "x1"},
+  {"from_node": "right_lower", "from_socket": "Shape", "to_node": "right_half", "to_socket": "A"},
+  {"from_node": "right_upper", "from_socket": "Shape", "to_node": "right_half", "to_socket": "B"},
+  {"from_node": "right_half", "from_socket": "Shape", "to_node": "outline_mirror", "to_socket": "Shape"},
+  {"from_node": "outline_mirror", "from_socket": "Shape", "to_node": "outline_scale", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "outline_scale", "to_socket": "scale_x"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "outline_scale", "to_socket": "scale_y"},
+  {"from_node": "vein_low", "from_socket": "Shape", "to_node": "veins_right", "to_socket": "A"},
+  {"from_node": "vein_high", "from_socket": "Shape", "to_node": "veins_right", "to_socket": "B"},
+  {"from_node": "veins_right", "from_socket": "Shape", "to_node": "veins_sym", "to_socket": "Shape"},
+  {"from_node": "midrib", "from_socket": "Shape", "to_node": "veins_all", "to_socket": "A"},
+  {"from_node": "veins_sym", "from_socket": "Shape", "to_node": "veins_all", "to_socket": "B"},
+  {"from_node": "veins_all", "from_socket": "Shape", "to_node": "veins_scale", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "veins_scale", "to_socket": "scale_x"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "veins_scale", "to_socket": "scale_y"},
+  {"from_node": "in_randomness", "from_socket": "Value", "to_node": "m_rand_frac", "to_socket": "a"},
+  {"from_node": "m_rand_frac", "from_socket": "Value", "to_node": "m_rand_mm", "to_socket": "a"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "m_rand_mm", "to_socket": "b"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "m_rand_scale", "to_socket": "a"},
+  {"from_node": "outline_scale", "from_socket": "Shape", "to_node": "rand_noise", "to_socket": "Layers"},
+  {"from_node": "m_rand_mm", "from_socket": "Value", "to_node": "rand_noise", "to_socket": "noise_strength"},
+  {"from_node": "m_rand_scale", "from_socket": "Value", "to_node": "rand_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_seed", "from_socket": "Value", "to_node": "rand_noise", "to_socket": "noise_seed"},
+  {"from_node": "rand_noise", "from_socket": "Layers", "to_node": "place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "place", "to_socket": "flip_y"},
+  {"from_node": "veins_scale", "from_socket": "Shape", "to_node": "place_veins", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "place_veins", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "place_veins", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "place_veins", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "place_veins", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "place_veins", "to_socket": "flip_y"},
+  {"from_node": "place", "from_socket": "Layers", "to_node": "noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_roughness"},
+  {"from_node": "place_veins", "from_socket": "Layers", "to_node": "noise_veins", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "noise_veins", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "noise_veins", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "noise_veins", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "noise_veins", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "noise_veins", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "noise_veins", "to_socket": "noise_roughness"},
+  {"from_node": "noise", "from_socket": "Layers", "to_node": "border", "to_socket": "Layers"},
+  {"from_node": "in_border_offset_mm", "from_socket": "Value", "to_node": "border", "to_socket": "border_offset_mm"},
+  {"from_node": "in_border_join", "from_socket": "Value", "to_node": "border", "to_socket": "border_join"},
+  {"from_node": "noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Outline"},
+  {"from_node": "noise_veins", "from_socket": "Cut", "to_node": "out", "to_socket": "Veins"},
+  {"from_node": "border", "from_socket": "Cut", "to_node": "out", "to_socket": "Border"}
+ ]
+}

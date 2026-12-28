@@ -3,13 +3,19 @@
 gizmo acts on a selection of points (the cage, the primitives, the work plane, the curve editor).
 
 The mixin owns the selection (one ordered list of opaque keys; the last is the anchor), its one
-setter, select / toggle / select-all, the driver's tool-handle hooks (hover, press, D-57's point
+setter, select / toggle / select-all, the driver's tool-handle hooks (hover, press, the point
 drag), press-on-nothing and an optional marquee. `SelectionGizmoTarget` owns the frame (the
 selection's centroid), the handle gate and the snapshot's selection. A tool sets `GIZMO_TARGET`
 to its subclass of the target, sets the class flags, and overrides the hooks marked "Hook"."""
 import FreeCAD
 import FreeCADGui
 from PySide import QtCore, QtWidgets
+
+
+
+def translate(context, text):
+    """`QApplication.translate`, looked up when called."""
+    return QtWidgets.QApplication.translate(context, text)
 
 from freecad.fields.core import fld_logger
 from freecad.fields.core.input.fld_menu_tree import MenuItem
@@ -50,6 +56,13 @@ class SelectionGizmoTarget:
         """A dict of everything the writes need; the snapshot adds "selection". Hook."""
         raise NotImplementedError
 
+    def scale_points(self):
+        """World points that span what a scale cube scales. Hook; default the selected points,
+        else every selectable one."""
+        t = self.tool
+        pts = [t._point_world(k) for k in (t._selection or t._selectable_keys()) if k is not None]
+        return [p for p in pts if p is not None]
+
     def gizmo_apply(self, snap, delta):
         raise NotImplementedError
 
@@ -76,6 +89,20 @@ class SelectionGizmoTarget:
 
     def gizmo_snapshot(self):
         return {**self.geometry(), "selection": tuple(self.tool._selection)}
+
+    def gizmo_scale_pivot(self, handle, axes):
+        """What an axis cube scales about: the far side of `scale_points`, so only the cube's side
+        moves; their middle while the tool's Mirrored Scaling is on. None (the frame's pivot) when
+        they have no extent along the axis."""
+        pivot, axis = self.pivot(self.tool._gizmo_centre()), axes[handle.axes[0]]
+        pts = self.scale_points()
+        if pivot is None or not pts:
+            return None
+        at = [(p - pivot).dot(axis) for p in pts]
+        lo, hi = min(at), max(at)
+        if hi - lo < 1e-9:
+            return None
+        return pivot + axis * ((lo + hi) / 2.0 if self.tool._scale_mirrored else lo)
 
     def gizmo_snap_points(self):
         return []
@@ -194,9 +221,22 @@ class SelectionGizmoMixin(GizmoDriverMixin):
 
     def get_context_menu(self, event_dict=None):
         items = list(super().get_context_menu(event_dict)) if hasattr(super(), "get_context_menu") else []
-        enabled = bool(self._selectable_keys()) and getattr(self, "_dragging_idx", None) is None and getattr(self, "_is_editing", False)
-        items.append(MenuItem("Select All", action=self._select_all, enabled=enabled, shortcut="Shift+A"))
+        items.append(self._select_all_item())
         return items
+
+    def _select_all_item(self):
+        """The "Select All" entry (Shift+A). A tool that builds its whole menu itself adds it."""
+        enabled = bool(self._selectable_keys()) and getattr(self, "_dragging_idx", None) is None and getattr(self, "_is_editing", False)
+        reason = None
+        if not enabled:
+            if not getattr(self, "_is_editing", False):
+                reason = translate("SelectionGizmoMixin", "Select All works while editing.")
+            elif getattr(self, "_dragging_idx", None) is not None:
+                reason = translate("SelectionGizmoMixin", "Finish the drag before selecting all.")
+            else:
+                reason = translate("SelectionGizmoMixin", "There is nothing to select.")
+        return MenuItem("Select All", action=self._select_all, enabled=enabled,
+                        disabled_reason=reason, shortcut="Shift+A")
 
     def _gizmo_centre(self):
         """The centroid of selected points, else `_gizmo_unselected_centre()`."""
@@ -263,17 +303,51 @@ class SelectionGizmoMixin(GizmoDriverMixin):
             f"{type(self).__name__}._tool_press: picked key={key}",
             category="input",
         )
-        mods = event_dict.get("Modifiers", QtCore.Qt.NoModifier)
-        shift = bool(self.MULTI_SELECT and (mods & QtCore.Qt.ShiftModifier))
-        self._select_point(key, shift=shift)
-        self._pressed_point = key
-        self._point_pressed(key)
+        self._press_point(key, event_dict)
         return True
 
     def _tool_point_drag(self, event_dict):
         if self._pressed_point is not None and self._pressed_point in self._selection:
             return self._point_drag_handle(self._pressed_point)
         return None
+
+    def _press_point(self, key, event_dict):
+        """Press point `key` as a click on it does: select it (Shift adds, with
+        MULTI_SELECT) and mark it pressed. `_tool_press` and the long-press pick."""
+        mods = event_dict.get("Modifiers", QtCore.Qt.NoModifier)
+        shift = bool(self.MULTI_SELECT and (mods & QtCore.Qt.ShiftModifier))
+        self._select_point(key, shift=shift)
+        self._pressed_point = key
+        self._point_pressed(key)
+
+    def _long_press_points(self, ray_p, ray_d):
+        """Every selectable point within the pick radius of the ray, nearest the eye
+        first: [(key, depth)]. The point `_pick_point` picks is always in it (the
+        ordinary press's winner), since each tool's own pick test may be wider."""
+        tol = self._compute_handle_radius() if hasattr(self, "_compute_handle_radius") else None
+        out = []
+        for key in self._selectable_keys():
+            pt = self._point_world(key)
+            if pt is None or tol is None:
+                continue
+            depth = (pt - ray_p).dot(ray_d)
+            if (ray_p + ray_d * depth - pt).Length < tol:
+                out.append((key, depth))
+        picked = self._pick_point(ray_p, ray_d)
+        if picked is not None and picked not in {k for k, _ in out}:
+            pt = self._point_world(picked)
+            out.append((picked, (pt - ray_p).dot(ray_d) if pt is not None else 0.0))
+        out.sort(key=lambda kd: kd[1])
+        return out
+
+    def _long_press_take_point(self, key, event_dict):
+        """The pick pie chose point `key`: press it, so moving past _POINT_DRAG_PX drags it
+        as a press on it would. No button is held (the pick ran on the LMB release),
+        so the drag follows the pointer until the next click."""
+        self._press_point(key, event_dict)
+        spec = self._tool_point_drag(event_dict)
+        self._point_press = (event_dict.get("Position"),) + tuple(spec) if spec else None
+        self._pick_follow = spec is not None
 
     def on_button1_down(self, event_dict):
         if super().on_button1_down(event_dict):

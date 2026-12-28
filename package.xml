@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no" ?>
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>Fields</name>
-  <description>Implicit modeling for FreeCAD: sculpt solids as GPU-accelerated signed distance fields (SDF) built from NURBS, cages and B-Rep, with topology-free booleans, deformation and CAM-ready slicing.</description>
-  <version>26.10.20</version>
-  <date>2026-10-20</date>
+  <description>Implicit modeling for FreeCAD: build and sculpt solids as GPU-accelerated signed distance fields (SDF) backed by a non-destructive node graph, with smooth booleans and live cutters, 2D shapes and SVG, cages, 3D voxel sculpting, procedural materials with Lit View, and CAD/CAM slicing.</description>
+  <version>2026.12.27</version>
+  <date>2026-12-27</date>
   <maintainer email="petersfinewoodcraft@gmail.com">Steve Peters</maintainer>
   <license file="LICENSE">CC-BY-NC-SA-4.0</license>
   <url type="repository" branch="main">https://github.com/StevePeters-US/Freecad-Fields-Workbench</url>
   <url type="readme">https://raw.githubusercontent.com/StevePeters-US/Freecad-Fields-Workbench/main/README.md</url>
   <url type="bugtracker">https://github.com/StevePeters-US/Freecad-Fields-Workbench/issues</url>
-  <icon>Resources/icons/Fields.svg</icon>
+  <icon>Resources/icons/Fields_Workbench.svg</icon>
 
   <content>
     <workbench>
       <name>Fields</name>
       <classname>FieldsWorkbench</classname>
-      <description>Implicit/SDF modeling: real-time GPU ray-marched signed distance fields from NURBS, cage and B-Rep geometry.</description>
-      <version>26.10.20</version>
+      <description>Implicit SDF modeling: non-destructive node graphs, smooth booleans, live cutters, 2D profiles and SVG, cages, 3D sculpting, procedural materials, and GPU Lit View.</description>
+      <version>2026.12.27</version>
       <subdirectory>./</subdirectory>
-      <icon>Resources/icons/Fields.svg</icon>
+      <icon>Resources/icons/Fields_Workbench.svg</icon>
       <freecadmin>26.3.0</freecadmin>
       <pythonmin>3.11</pythonmin>
       <depend type="python">numpy</depend>
@@ -31,9 +31,14 @@
       <tag>sdf</tag>
       <tag>implicit</tag>
       <tag>signed-distance-field</tag>
-      <tag>nurbs</tag>
+      <tag>node-graph</tag>
+      <tag>bezier</tag>
+      <tag>2d</tag>
+      <tag>svg</tag>
       <tag>cage</tag>
       <tag>sculpting</tag>
+      <tag>materials</tag>
+      <tag>slicing</tag>
     </workbench>
   </content>
 

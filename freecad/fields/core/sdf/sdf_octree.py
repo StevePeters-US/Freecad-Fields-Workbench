@@ -11,6 +11,27 @@ from freecad.fields.core.sdf.sdf_constants import CELL_OFFSETS as _CELL_OFFSETS
 import math
 import numpy as np
 
+# A leaf corner this close to the surface (mm) counts as on it; see `_snap_on_surface`.
+_ON_SURFACE_MM = 1e-4
+
+
+def _snap_on_surface(values, points, leaf_size):
+    """Give every corner lying on the surface the same sign, outside, in place.
+
+    A face exactly on a grid plane leaves each corner's sign to rounding, which meshes as
+    non-manifold edges and zero-area triangles. The sign must be positive: snapping to
+    negative opened 24 to 48 holes in the meshes of a box, a holed box and a union.
+
+    `values` (N,) float32 are the field at `points` (N, 3). The threshold is
+    `_ON_SURFACE_MM`, or four float32 roundings of the corner's largest coordinate where
+    that is more, and never over 1% of `leaf_size`.
+    """
+    largest = np.abs(points).max(axis=1).astype(np.float32)
+    threshold = np.minimum(np.maximum(4.0 * np.spacing(largest), _ON_SURFACE_MM),
+                           0.01 * leaf_size).astype(np.float32)
+    on_surface = np.abs(values) < threshold
+    values[on_surface] = threshold[on_surface]
+
 
 class SdfOctreeCache:
     """
@@ -94,6 +115,7 @@ class SdfOctreeCache:
         unique_vals = eval_grid(
             self.field, unique_world_pts.astype(np.float32)
         ).astype(np.float32)
+        _snap_on_surface(unique_vals, unique_world_pts, self.leaf_size)
 
         # Reconstruct corner values back into (K, 8) shape
         vals = unique_vals[inverse_indices].reshape(K, 8)

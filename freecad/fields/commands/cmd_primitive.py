@@ -9,16 +9,18 @@ class CommandFldCreatePrimitive:
         "Sphere": "Fields_CreateSphere",
         "Cylinder": "Fields_CreateCylinder",
         "Torus": "Fields_CreateTorus",
-        "Prism": "Part_Prism",
-        "Revolve": "Part_Revolution",
+    }
+    _MENU_TEXTS = {
+        "Box":      QT_TRANSLATE_NOOP("Fields", "Create Box"),
+        "Sphere":   QT_TRANSLATE_NOOP("Fields", "Create Sphere"),
+        "Cylinder": QT_TRANSLATE_NOOP("Fields", "Create Cylinder"),
+        "Torus":    QT_TRANSLATE_NOOP("Fields", "Create Torus"),
     }
     _TOOLTIPS = {
         "Box":      QT_TRANSLATE_NOOP("Fields", "Creates an SDF box where you click; set its size in the panel."),
         "Sphere":   QT_TRANSLATE_NOOP("Fields", "Creates an SDF sphere where you click; set its size in the panel."),
         "Cylinder": QT_TRANSLATE_NOOP("Fields", "Creates an SDF cylinder where you click; set its size in the panel."),
         "Torus":    QT_TRANSLATE_NOOP("Fields", "Creates an SDF torus where you click; set its size in the panel."),
-        "Prism":    QT_TRANSLATE_NOOP("Fields", "Creates an SDF prism where you click; set its size in the panel."),
-        "Revolve":  QT_TRANSLATE_NOOP("Fields", "Creates an SDF solid of revolution where you click; set its size in the panel."),
     }
     def __init__(self, c_type="Box"):
         self.c_type = c_type
@@ -26,7 +28,7 @@ class CommandFldCreatePrimitive:
     def GetResources(self):
         return {
             'Pixmap': self._ICONS.get(self.c_type, f"Part_{self.c_type}"),
-            'MenuText': f"Create {self.c_type}",
+            'MenuText': self._MENU_TEXTS[self.c_type],
             'ToolTip': rich_tooltip("Fields", self._TOOLTIPS[self.c_type])
         }
 
@@ -38,16 +40,12 @@ class CommandFldCreatePrimitive:
         from freecad.fields.tools.creators.sphere_creator import SphereCreator
         from freecad.fields.tools.creators.cylinder_creator import CylinderCreator
         from freecad.fields.tools.creators.torus_creator import TorusCreator
-        from freecad.fields.tools.creators.prism_creator import PrismCreator
-        from freecad.fields.tools.creators.revolve_creator import RevolveCreator
 
         creators = {
             "Box": BoxCreator,
             "Sphere": SphereCreator,
             "Cylinder": CylinderCreator,
             "Torus": TorusCreator,
-            "Prism": PrismCreator,
-            "Revolve": RevolveCreator,
         }
         return creators.get(self.c_type)
 
@@ -68,5 +66,3 @@ FreeCADGui.addCommand('Fields_CreateBox', CommandFldCreatePrimitive("Box"))
 FreeCADGui.addCommand('Fields_CreateSphere', CommandFldCreatePrimitive("Sphere"))
 FreeCADGui.addCommand('Fields_CreateCylinder', CommandFldCreatePrimitive("Cylinder"))
 FreeCADGui.addCommand('Fields_CreateTorus', CommandFldCreatePrimitive("Torus"))
-FreeCADGui.addCommand('Fields_CreatePrism', CommandFldCreatePrimitive("Prism"))
-FreeCADGui.addCommand('Fields_CreateRevolve', CommandFldCreatePrimitive("Revolve"))

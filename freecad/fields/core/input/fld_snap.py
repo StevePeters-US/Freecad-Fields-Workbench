@@ -2,8 +2,8 @@
 """Snapping primitives for transform drags.
 
 Split in two on purpose: the quantizers here are pure arithmetic and testable
-headless; scene-dependent candidate collection lives in snap_world_point (TW-016).
-Visual feedback is provided by FldSnapIndicator (TW-017).
+headless; scene-dependent candidate collection lives in snap_world_point.
+Visual feedback is provided by FldSnapIndicator.
 """
 import math
 from collections import namedtuple
@@ -45,8 +45,8 @@ def snap_angle_deg(angle_deg, step_deg):
 
 
 SNAP_STEP_PRESETS = {
-    "grid":  (0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0),
-    "angle": (1.0, 5.0, 10.0, 15.0, 22.5, 30.0, 45.0, 90.0),
+    "grid":  (0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0),
+    "angle": (1.0, 5.0, 15.0, 22.5, 30.0, 45.0, 90.0),
     "scale": (0.01, 0.05, 0.1, 0.25, 0.5, 1.0),
 }
 SNAP_STEP_FORMATS = {"grid": "{0:g} mm", "angle": "{0:g}\u00b0", "scale": "\u00d7{0:g}"}
@@ -87,6 +87,10 @@ def snap_vector_to_grid(vec, step):
     return FreeCAD.Vector(quantize(vec.x, step), quantize(vec.y, step), quantize(vec.z, step))
 
 
+_SDF_HIT_ERRORS_LOGGED = set()   # messages already logged; a mouse move re-fails every call
+_SDF_HIT_ERRORS_MAX = 64         # eviction cap, as fld_logger does for its throttle keys
+
+
 def snap_world_point(view, pt, *, extra_points=(), working_plane=None, exclude=(), event_dict=None):
     """Find the nearest snap candidate (vertex, origin, surface) to pt within pixel radius.
 
@@ -102,7 +106,8 @@ def snap_world_point(view, pt, *, extra_points=(), working_plane=None, exclude=(
     projector = ViewProjector(view)
     try:
         px_scale = float(projector.px_per_world(pt))
-    except Exception:
+    except Exception as e:
+        fld_logger.debug_throttled("snap.scale", f"fld_snap: view scale not read, 10 px per mm stands in: {e}", category="input")
         px_scale = 10.0
     tol = get_snap_pixel_radius() / max(px_scale, 1e-6)
 
@@ -113,21 +118,23 @@ def snap_world_point(view, pt, *, extra_points=(), working_plane=None, exclude=(
         if p is not None:
             candidates.append((FreeCAD.Vector(p), "vertex", None))
 
-    # 2. Origin of visible Fields objects in the active document
+    # 2. Origins: each Primitive node of a visible SDF part. An `exclude`
+    #    entry is an object, or an (sdf, node id) pair: the node a tool is editing, whose
+    #    stored origin would pull the drag back.
     doc = FreeCAD.ActiveDocument
     if doc and hasattr(doc, "Objects"):
+        from freecad.fields.core.graph.modifier_access import is_graph_object
         ex_set = set(exclude) if exclude else set()
         for obj in doc.Objects:
             if obj in ex_set:
                 continue
-            if getattr(obj, "ShapeType", None) == "sdf" and getattr(obj, "Visibility", True):
-                if hasattr(obj, "Points") and obj.Points:
-                    orig = obj.Placement.multVec(obj.Points[0])
-                elif hasattr(obj, "Placement"):
-                    orig = obj.Placement.Base
-                else:
-                    continue
-                candidates.append((FreeCAD.Vector(orig), "origin", obj))
+            if getattr(obj, "ShapeType", None) != "sdf" or not getattr(obj, "Visibility", True):
+                continue
+            if is_graph_object(obj):
+                from freecad.fields.core.graph.primitive_access import primitive_origins
+                for node_id, orig in primitive_origins(obj):
+                    if (obj, node_id) not in ex_set:
+                        candidates.append((FreeCAD.Vector(orig), "origin", obj))
 
     # 3. Active working plane origin
     if working_plane is not None:
@@ -156,14 +163,19 @@ def snap_world_point(view, pt, *, extra_points=(), working_plane=None, exclude=(
     # 5. SDF surface under cursor if event_dict is provided
     if event_dict:
         try:
-            hit = projector.get_sdf_hit(event_dict, skip_objects=exclude)
+            hit = projector.get_sdf_hit(
+                event_dict, skip_objects=[o for o in (exclude or ()) if not isinstance(o, tuple)])
             if hit is not None:
-                d = (FreeCAD.Vector(hit) - v_pt).Length
-                if d <= tol:
-                    return SnapResult(FreeCAD.Vector(hit), "surface", None)
+                hit_pt = FreeCAD.Vector(hit[0])   # (hit_point, hit_normal, obj)
+                if (hit_pt - v_pt).Length <= tol:
+                    return SnapResult(hit_pt, "surface", hit[2])
         except Exception as exc:  # safe: SDF surface hit query is best-effort
-            fld_logger.debug_throttled("fld_snap:find_snap_target", f"[fld_snap] get_sdf_hit failed: {exc}")
-            pass
+            msg = f"[fld_snap] get_sdf_hit failed: {exc}"
+            if msg not in _SDF_HIT_ERRORS_LOGGED:
+                if len(_SDF_HIT_ERRORS_LOGGED) >= _SDF_HIT_ERRORS_MAX:
+                    _SDF_HIT_ERRORS_LOGGED.clear()
+                _SDF_HIT_ERRORS_LOGGED.add(msg)
+                fld_logger.error(msg)
 
     return SnapResult(pt, None, None)
 
@@ -177,7 +189,8 @@ def world_per_px(view, ref_pt):
     from freecad.fields.core.input.view_projector import ViewProjector
     try:
         s = float(ViewProjector(view).px_per_world(ref_pt))
-    except Exception:
+    except Exception as e:
+        fld_logger.debug_throttled("snap.world_per_px", f"fld_snap.world_per_px: view scale not read, 0.1 mm stands in: {e}", category="input")
         return 0.1
     return 1.0 / max(s, 1e-6)
 

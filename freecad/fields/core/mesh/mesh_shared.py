@@ -9,7 +9,7 @@ lookups without a dense 3D array (Surface Nets / Dual Contouring neighbor
 queries). `_zero_crossing_t` is the edge-interpolation parameter shared by
 MarchingCubesMesher, SurfaceNetsMesher and DualContouringMesher. `_DUAL_EDGE_SPECS`
 and `_assemble_dual_quads` are the dual-vertex quad assembly shared by
-SurfaceNetsMesher and DualContouringMesher (CR-038) -- each used to
+SurfaceNetsMesher and DualContouringMesher -- each used to
 reimplement these identically.
 """
 import numpy as np
@@ -45,8 +45,8 @@ def _zero_crossing_t(v1, v2, eps=1e-8, fallback=0.5):
     crosses zero: `v1 + t*(v2-v1) == 0`. Falls back to `fallback` (not 0/0)
     wherever the edge is degenerate (`|v2-v1| <= eps`).
 
-    Shared by MarchingCubesMesher, SurfaceNetsMesher and DualContouringMesher
-    (CR-038), which each reimplemented this identically except for the fallback:
+    Shared by MarchingCubesMesher, SurfaceNetsMesher and DualContouringMesher, which each
+    reimplemented this identically except for the fallback:
     MarchingCubesMesher wants 0.0 (its own table lookup already excludes any
     edge where a degenerate fallback would show up), the other two want 0.5
     (the cell midpoint) -- pass `fallback` explicitly rather than relying on
@@ -59,7 +59,7 @@ def _zero_crossing_t(v1, v2, eps=1e-8, fallback=0.5):
 
 # (c1, c2, [4 neighbor cell offsets sharing that edge]) for the 3 canonical
 # dual-cell edges starting at corner (0,0,0): (0,1) X, (0,3) Y, (0,4) Z.
-# Shared by SurfaceNetsMesher and DualContouringMesher (CR-038), which each
+# Shared by SurfaceNetsMesher and DualContouringMesher, which each
 # retyped this identical literal (DualContouringMesher twice, once per pass).
 _DUAL_EDGE_SPECS = [
     (0, 1, [(0, 0, 0), (0, -1, 0), (0, -1, -1), (0, 0, -1)]),   # X-edge
@@ -73,7 +73,7 @@ def _assemble_dual_quads(corners, coords, edge_specs, sorted_keys, sorted_vidx):
     connect the (up to 4) neighbor cells sharing it, flipping winding where the
     crossing direction requires it.
 
-    Shared by SurfaceNetsMesher and DualContouringMesher (CR-038) -- their
+    Shared by SurfaceNetsMesher and DualContouringMesher -- their
     "one vertex per cell" computation differs (averaged edge crossings vs a
     solved QEF), but this assembly step, once each active cell's dual-vertex
     index is known, does not. Returns a list of (Q,4) int arrays, one per

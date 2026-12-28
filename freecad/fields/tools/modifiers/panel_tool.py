@@ -6,6 +6,7 @@ Edit tool and task panel for the Panel SDF modifier.
 """
 import FreeCAD
 from PySide import QtWidgets
+from freecad.fields.core.graph.modifier_access import one_undo_step
 from freecad.fields.tools.fld_sdf_tool_base import FldSdfModifierToolBase
 from freecad.fields.tools.modifiers import axis_combo, BaseModifierTaskPanel, block_signals
 from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip, make_double_spinbox, make_int_spinbox
@@ -34,34 +35,36 @@ class PanelTaskPanel(BaseModifierTaskPanel):
         fl.addRow("Axis:", self.axis_combo)
 
         self.thickness_spin = make_double_spinbox(
-            19.0, 0.1, 1000.0, step=1.0, decimals=2, suffix=" mm",
+            19.0, 0.1, 1000.0, step=1.0, decimals=2, suffix=" mm", expressions=True,
             tooltip=_tip(QT_TRANSLATE_NOOP(
-                "PanelTaskPanel", "Board thickness along the axis. Constant regardless of the wall's slope.")))
+                "PanelTaskPanel", "Board thickness along the axis. Constant regardless of the wall's slope.")),
+            key="thickness")
         self.thickness_spin.setKeyboardTracking(False)
         self.thickness_spin.valueChanged.connect(self._on_thickness_changed)
+        self.tool.bind_expression(self.thickness_spin, "thickness")
         fl.addRow("Thickness:", self.thickness_spin)
 
         self.count_spin = make_int_spinbox(
-            6, 1, 500, step=1,
+            6, 1, 500, step=1, expressions=True,
             tooltip=_tip(QT_TRANSLATE_NOOP(
-                "PanelTaskPanel", "Number of boards filling the part. Edit it and Spacing follows (auto).")))
+                "PanelTaskPanel", "Number of boards filling the shape. Edit it and Spacing follows (auto).")),
+            key="count")
         self.count_spin.setKeyboardTracking(False)
         self.count_spin.valueChanged.connect(self._on_count_changed)
+        self.tool.bind_expression(self.count_spin, "count")
         self.count_label = QtWidgets.QLabel("Count:")
         fl.addRow(self.count_label, self.count_spin)
 
         self.spacing_spin = make_double_spinbox(
-            19.0, 0.0, 1000.0, step=1.0, decimals=2, suffix=" mm",
+            19.0, 0.0, 1000.0, step=1.0, decimals=2, suffix=" mm", expressions=True,
             tooltip=_tip(QT_TRANSLATE_NOOP(
-                "PanelTaskPanel", "Clear gap between boards. Edit it and Count follows (auto).")))
+                "PanelTaskPanel", "Clear gap between boards. Edit it and Count follows (auto).")),
+            key="spacing")
         self.spacing_spin.setKeyboardTracking(False)
         self.spacing_spin.valueChanged.connect(self._on_spacing_changed)
+        self.tool.bind_expression(self.spacing_spin, "spacing")
         self.spacing_label = QtWidgets.QLabel("Spacing:")
         fl.addRow(self.spacing_label, self.spacing_spin)
-
-        self.group_btn = QtWidgets.QPushButton("Additive")
-        self.group_btn.clicked.connect(self._on_group_toggled)
-        fl.addRow("Group:", self.group_btn)
 
         layout.addStretch()
         self.update_ui()
@@ -77,8 +80,8 @@ class PanelTaskPanel(BaseModifierTaskPanel):
             self.thickness_spin.setValue(getattr(obj, "Thickness", 19.0))
             self.count_spin.setValue(getattr(obj, "Count", 6))
             self.spacing_spin.setValue(getattr(obj, "Spacing", 19.0))
-            self.group_btn.setText(getattr(obj, "Group", "Additive"))
-        self._sync_derived()
+            self._sync_derived()
+        self.tool.refresh_expressions()
 
     def _sync_derived(self):
         obj = self.tool._target_obj
@@ -119,6 +122,7 @@ class PanelTaskPanel(BaseModifierTaskPanel):
         self.tool._commit_changes()
         self._sync_derived()
 
+    @one_undo_step
     def _on_count_changed(self):
         obj = self.tool._target_obj
         if not obj:
@@ -128,6 +132,7 @@ class PanelTaskPanel(BaseModifierTaskPanel):
         self.tool._commit_changes()
         self._sync_derived()
 
+    @one_undo_step
     def _on_spacing_changed(self):
         obj = self.tool._target_obj
         if not obj:
@@ -139,28 +144,16 @@ class PanelTaskPanel(BaseModifierTaskPanel):
 
 
 class PanelTool(FldSdfModifierToolBase):
-    SNAPSHOT_PROPERTIES = [
-        ("Axis", "Z"),
-        ("Thickness", 19.0),
-        ("Count", 6),
-        ("Spacing", 19.0),
-        ("LayoutLock", "Spacing"),
-        ("Group", "Additive"),
-    ]
-
     def get_command_id(self):
         return "Fields_EditObject"
-
-    def get_handled_types(self):
-        return ["FldPanelProxy"]
 
     @staticmethod
     def _derived(obj):
         """Returns board_layout(...) from cached extent, or None if no field."""
         if not obj:
             return None
-        proxy = getattr(obj, "Proxy", None)
-        field = proxy._resolve_source_field(obj) if proxy and hasattr(proxy, "_resolve_source_field") else None
+        proxy = obj.Proxy
+        field = proxy._resolve_source_field(obj)
         if field is None:
             return None
         lo, hi = proxy._extent(field, obj.Axis)
@@ -170,3 +163,14 @@ class PanelTool(FldSdfModifierToolBase):
 
     def _make_panel(self):
         return PanelTaskPanel(self)
+
+    def _after_expression_set(self, key):
+        # Driving Count or Spacing makes that the lock, as typing in the box does. A driven
+        # Thickness or Spacing changes the layout, so the (auto) box is worked out again.
+        lock = {"count": "Count", "spacing": "Spacing"}.get(key)
+        if lock is not None and self._target_obj is not None:
+            self._target_obj.LayoutLock = lock
+        super()._after_expression_set(key)
+        panel = getattr(self, "panel", None)
+        if panel is not None:
+            panel._sync_derived()

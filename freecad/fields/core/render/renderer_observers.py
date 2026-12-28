@@ -4,7 +4,7 @@ core/render/renderer_observers.py
 
 The three observers that drive FldSceneVoxelRenderer from outside: the Qt event
 filter that switches quality state during navigation, the selection observer
-that keeps `_selected_labels` current, and the App document observer that
+that keeps `_selected_labels` and `_selected_nodes` current, and the App document observer that
 releases a field when its object goes away.
 
 All three hold a back-reference to the renderer and reach into its attributes;
@@ -15,11 +15,9 @@ import FreeCADGui
 
 from freecad.fields.core import fld_logger
 from freecad.fields.core.render.render_state import _RS_QUALITY, _RS_INTERACTIVE
+from freecad.fields.core.selection_entries import selection_entries, sub_names
 
-try:
-    from PySide.QtCore import QObject, QEvent, QTimer
-except ImportError:
-    from PySide.QtCore import QObject, QEvent, QTimer
+from PySide.QtCore import QObject, QEvent, QTimer
 
 
 class _FldNavFilter(QObject):
@@ -30,7 +28,7 @@ class _FldNavFilter(QObject):
     Wheel             → _RS_INTERACTIVE + 200ms debounce timer → _RS_QUALITY
 
     It also owns the catch-up redraw that follows a frame the 30 fps quality
-    throttle skipped (RF-001): render_frame books it, a full frame cancels it.
+    throttle skipped: render_frame books it, a full frame cancels it.
     """
 
     def __init__(self, renderer):
@@ -89,28 +87,84 @@ class _FldNavFilter(QObject):
             self._wheel_timer.start(200)   # restart; 200ms after last scroll → quality
         return False   # never consume events
 
+
+def _node_sids(doc_name, obj_name, sub_name):
+    """The surface ids node `sub_name` covers (sdf_parts.node_surface_ids) when
+    `doc_name`.`obj_name` is an SDF part and `sub_name` names one of its nodes; else an
+    empty frozenset."""
+    if not sub_name:
+        return frozenset()
+    try:
+        import FreeCAD
+        doc = FreeCAD.getDocument(doc_name)
+        obj = doc.getObject(obj_name) if doc is not None else None
+    except Exception as e:   # FreeCAD raises NameError for an unknown document
+        fld_logger.render_debug(f"_node_sids: {doc_name}.{obj_name}: {e}")
+        return frozenset()
+    from freecad.fields.core.graph.modifier_access import is_graph_object
+    from freecad.fields.core.graph.sdf_parts import node_surface_ids
+    if obj is None or not is_graph_object(obj):
+        return frozenset()
+    return node_surface_ids(obj, sub_name)
+
+
+def note_selected(renderer, doc_name, obj_name, sub_name):
+    """Record one selection entry: an SDF part's node by the surface ids it covers (an instance
+    node, every id of its part), anything else by its object label."""
+    sids = _node_sids(doc_name, obj_name, sub_name)
+    if not sids:
+        renderer._selected_labels.add(f"{doc_name}.{obj_name}")
+    else:
+        renderer._selected_nodes[(doc_name, obj_name, sub_name)] = sids
+
+
+def seed_selection(renderer):
+    """Rebuild the renderer's selection state from FreeCAD's selection in the active
+    document, which is what the scene draws."""
+    renderer._selected_labels.clear()
+    renderer._selected_nodes.clear()
+    for sel in selection_entries():
+        for sub in sub_names(sel) or [""]:
+            note_selected(renderer, sel.DocumentName, sel.ObjectName, sub)
+    _show_cage_lines(renderer)
+
+
+def _show_cage_lines(renderer):
+    from freecad.fields.core.render.delegates.cage_surface_renderer_delegate import cage_selection_changed
+    cage_selection_changed(renderer._selected_nodes)
+
+
 class _FldSelectionObserver:
     def __init__(self, renderer):
         self._renderer = renderer
 
     def addSelection(self, doc_name, obj_name, sub_name, pnt):
-        label = f"{doc_name}.{obj_name}"
-        self._renderer._selected_labels.add(label)
+        note_selected(self._renderer, doc_name, obj_name, sub_name)
         self._renderer._field_meta_dirty = True
         self._redraw()
 
     def removeSelection(self, doc_name, obj_name, sub_name):
-        label = f"{doc_name}.{obj_name}"
-        self._renderer._selected_labels.discard(label)
-        self._renderer._field_meta_dirty = True
+        r = self._renderer
+        key = (doc_name, obj_name, sub_name)
+        if sub_name and key in r._selected_nodes:
+            del r._selected_nodes[key]
+        else:
+            r._selected_labels.discard(f"{doc_name}.{obj_name}")
+            if not sub_name:
+                # The whole object left the selection: its nodes went with it.
+                for k in [k for k in r._selected_nodes if k[:2] == (doc_name, obj_name)]:
+                    del r._selected_nodes[k]
+        r._field_meta_dirty = True
         self._redraw()
 
     def clearSelection(self, doc_name):
         self._renderer._selected_labels.clear()
+        self._renderer._selected_nodes.clear()
         self._renderer._field_meta_dirty = True
         self._redraw()
 
     def _redraw(self):
+        _show_cage_lines(self._renderer)
         try:
             if FreeCADGui.activeView():
                 FreeCADGui.activeView().redraw()
@@ -121,6 +175,71 @@ class _FldSelectionObserver:
             )
 
 
+def register_missing_fields(renderer, doc):
+    """Register every Fields SDF object of `doc` that the renderer does not hold.
+
+    Undo and an aborted transaction bring a deleted object back by re-creating it, and
+    nothing re-registers its field: its view provider attaches before its properties
+    are restored, so the render strategy's setup found no field, and the restored
+    object is not touched, so no recompute publishes it either. Returns the labels
+    registered. An SDF part is sent through its proxy's publish_branches, which uses
+    the renderer singleton.
+    """
+    added = []
+    for obj in list(doc.Objects):
+        if getattr(obj, "ShapeType", None) != "sdf":
+            continue
+        vobj = getattr(obj, "ViewObject", None)
+        strategy = getattr(getattr(vobj, "Proxy", None), "_strategy", None)
+        label = getattr(strategy, "label", None)
+        from freecad.fields.core.graph.modifier_access import is_graph_object
+        if not is_graph_object(obj):
+            continue
+        from freecad.fields.core.render.render_label import labels_of
+        if not label or labels_of(list(renderer._registry.fields), label):
+            continue
+        proxy = obj.Proxy
+        proxy.get_sdf_field(obj)
+        proxy._published_branches = {}   # a restored proxy: send every branch
+        if proxy.publish_branches(obj):
+            if not getattr(vobj, "Visibility", True):
+                renderer.set_field_visible(label, False)
+            added.append(label)
+    return added
+
+
+def _is_fields_graph_object(obj):
+    """An SDF part (`ShapeType == "sdf"`) or a curve/point graph object."""
+    if getattr(obj, "ShapeType", None) == "sdf":
+        return True
+    from freecad.fields.core.objects.fld_geometry_graph_object import FldGeometryGraphProxy
+    return isinstance(getattr(obj, "Proxy", None), FldGeometryGraphProxy)
+
+
+def undo_recompute_targets(objects):
+    """What an undo or redo must recompute: the Touched Fields objects (SDF parts, curves,
+    points), plus every Fields object in the `InListRecursive` of each. `doc.recompute([x])`
+    does not carry on to what links x: it leaves the next object Touched and unexecuted
+    (measured live, 26.3), so a curve's Extrude, Fill or Pipe is named explicitly.
+    A dependent's `execute` marks its cache stale itself. Empty when nothing Fields-owned
+    is touched. Each object once, in the order found."""
+    targets = []
+    seen = set()
+
+    def add(o):
+        if o.Name not in seen:
+            seen.add(o.Name)
+            targets.append(o)
+
+    for o in objects:
+        if _is_fields_graph_object(o) and "Touched" in o.State:
+            add(o)
+            for dep in o.InListRecursive:
+                if _is_fields_graph_object(dep):
+                    add(dep)
+    return targets
+
+
 class _FldDocumentObserver:
     """Releases a scene field when its document object goes away.
 
@@ -129,7 +248,7 @@ class _FldDocumentObserver:
     which is what the tree's Delete action calls on a modifier, and nothing fires
     at all when a document is closed.
 
-    Measured 2026-08-26 (MS-010): after deleting a modifier from the tree,
+    Measured 2026-08-26: after deleting a modifier from the tree,
     `doc.getObject("Sphere_Noise")` was `None` while `_registry` still listed
     `MS9.Sphere_Noise` and `_last_analytical_data` still carried it with a live
     bbox -- a ghost that was still being baked, not a stale dictionary key. The
@@ -155,6 +274,39 @@ class _FldDocumentObserver:
             self._renderer.unregister_field(f"{doc.Name}.{name}")
         except Exception as e:
             fld_logger.render_debug(f"_FldDocumentObserver.slotDeletedObject failed: {e}")
+        self._release_subgraphs(doc, obj)
+        self._break_references(doc, obj)
+        from freecad.fields.core.graph.material_access import is_material
+        if is_material(obj):
+            self._defer_appearance_refresh(doc)     # its shapes draw in the default from now on
+
+    def _break_references(self, doc, obj):
+        """Graph nodes that name the deleted object lose the name (deleted_refs),
+        inside the delete's own transaction, so one undo restores the object and the
+        references together. Not while FreeCAD undoes, redoes or aborts (`doc.Transacting`):
+        that step restores the graphs itself."""
+        if getattr(doc, "Transacting", False):
+            return
+        try:
+            from freecad.fields.core.graph.deleted_refs import break_references
+            break_references(doc, obj)
+        except Exception as e:
+            fld_logger.error(f"Breaking references to {getattr(obj, 'Name', obj)} failed: {e}")
+
+    def _release_subgraphs(self, doc, obj):
+        """A deleted part's subgraphs go back to the tree (part_combine.release_instances),
+        inside the delete's own transaction. Not while FreeCAD undoes, redoes or aborts
+        (`doc.Transacting`): that step restores the folder and Visibility itself."""
+        if getattr(doc, "Transacting", False):
+            return
+        try:
+            from freecad.fields.core.graph.modifier_access import is_graph_object
+            if not is_graph_object(obj):
+                return
+            from freecad.fields.core.graph.part_combine import release_instances
+            release_instances(doc, obj)
+        except Exception as e:
+            fld_logger.error(f"Putting back the subgraphs of {getattr(obj, 'Name', obj)} failed: {e}")
 
     def slotDeletedDocument(self, doc):
         # By prefix, not by doc.Objects: a label whose object already left by a
@@ -175,24 +327,47 @@ class _FldDocumentObserver:
                     r.unregister_field(label)
             finally:
                 r.end_update_batch()
-            r._matcap_cache.drop_document(doc.Name)
-            # Dropping a document shifts every later document's variant layers down;
-            # FieldMeta holds layer indices resolved before the drop (ML-013).
-            r.refresh_appearance()
         except Exception as e:
             fld_logger.render_debug(f"_FldDocumentObserver.slotDeletedDocument failed: {e}")
 
 
     def slotUndoDocument(self, doc):
-        self._defer_matcap_refresh(doc)
+        self._defer_appearance_refresh(doc)
+        self._defer_recompute_touched(doc)
 
     def slotRedoDocument(self, doc):
-        self._defer_matcap_refresh(doc)
+        self._defer_appearance_refresh(doc)
+        self._defer_recompute_touched(doc)
 
-    def _defer_matcap_refresh(self, doc):
-        """Undo and redo roll the Matcap choice lists (view properties) back without
-        touching doc.Meta, which decides them. Re-derive once FreeCAD has finished
-        applying the step: writing properties from inside the slot would race it."""
+    def _defer_recompute_touched(self, doc):
+        """Undo and redo restore properties and touch the objects they changed, but compose
+        nothing: a boolean holding an undone primitive keeps its cached field, and so do the
+        modifiers stacked on it, and an Extrude, Fill or Pipe keeps the shape of a
+        curve whose point was undone. Recompute the touched Fields objects (SDF
+        parts, curves, points) plus every Fields object built on them (`undo_recompute_targets`),
+        never a bare `doc.recompute()`, so an undo in a document with no Fields objects
+        recomputes nothing. Deferred: FreeCAD is still applying the step."""
+        import FreeCAD
+        name = doc.Name
+
+        def recompute():
+            try:
+                live = FreeCAD.listDocuments().get(name)
+                if live is None:
+                    return                       # closed since
+                touched = undo_recompute_targets(live.Objects)
+                if touched:
+                    live.recompute(touched)
+                register_missing_fields(self._renderer, live)
+            except Exception as e:
+                fld_logger.render_debug(f"_FldDocumentObserver undo recompute failed: {e}")
+
+        QTimer.singleShot(0, recompute)
+
+    def _defer_appearance_refresh(self, doc):
+        """Undo and redo roll node materials and Material objects back. Re-resolve the
+        appearance once FreeCAD has finished applying the step: doing it from inside the
+        slot would race it."""
         import FreeCAD
         name = doc.Name
 
@@ -201,12 +376,9 @@ class _FldDocumentObserver:
                 live = FreeCAD.listDocuments().get(name)
                 if live is None:
                     return                       # closed since
-                from freecad.fields.core.objects.fld_view_provider import (
-                    refresh_document_matcap_choices)
-                refresh_document_matcap_choices(live)
                 self._renderer.refresh_appearance()
             except Exception as e:
-                fld_logger.render_debug(f"_FldDocumentObserver matcap refresh failed: {e}")
+                fld_logger.render_debug(f"_FldDocumentObserver appearance refresh failed: {e}")
 
         QTimer.singleShot(0, refresh)
 
@@ -258,8 +430,7 @@ class _FldViewActivationObserver:
         new_document = name != r._scene_doc
         if new_document:
             r._scene_doc = name
-            r._volume_dirty = True
-            r._dirty_region_full = True
+            r._mark_dirty_region(None)
         try:
             r._attach()
             if new_document:

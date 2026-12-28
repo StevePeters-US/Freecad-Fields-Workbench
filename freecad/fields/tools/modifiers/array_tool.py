@@ -5,6 +5,7 @@ tools/modifiers/array_tool.py
 Edit tool and task panel for the Array SDF modifier.
 """
 import FreeCAD
+from freecad.fields.core.graph.modifier_access import one_undo_step
 from freecad.fields.core import fld_logger
 from PySide import QtWidgets, QtCore
 try:
@@ -12,10 +13,10 @@ try:
 except ImportError:
     coin = None
 from freecad.fields.tools.fld_sdf_tool_base import FldSdfModifierToolBase, DirectionGizmoMixin
-from freecad.fields.core.input.fld_gui_utils import DynamicLimitSlider
+from freecad.fields.core.input.fld_gui_utils import CollapsibleSection, DynamicLimitSlider
 from freecad.fields.tools.modifiers import axis_combo, BaseModifierTaskPanel, block_signals
 from freecad.fields.core.input.gizmo.models import world_axes
-from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
+from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip, make_int_spinbox, set_param_key
 
 _AXIS_VECTORS = {"X": FreeCAD.Vector(1, 0, 0), "Y": FreeCAD.Vector(0, 1, 0), "Z": FreeCAD.Vector(0, 0, 1)}
 
@@ -38,6 +39,7 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
         layout.addWidget(mode_grp)
 
         self.mode_combo = QtWidgets.QComboBox()
+        set_param_key(self.mode_combo, "mode")
         self.mode_combo.addItems(["Grid", "Step"])
         self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
         mode_fl.addRow("Mode:", self.mode_combo)
@@ -47,65 +49,77 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
         grid_fl = QtWidgets.QFormLayout(self.grid_grp)
         layout.addWidget(self.grid_grp)
 
-        self.count_x_spin = QtWidgets.QSpinBox()
-        self.count_x_spin.setRange(1, 1000)
+        self.count_x_spin = make_int_spinbox(1, 1, 1000, expressions=True, key="counts.0")
         self.count_x_spin.valueChanged.connect(self._on_changed)
+        self.tool.bind_expression(self.count_x_spin, "counts.0")
         grid_fl.addRow("Count X:", self.count_x_spin)
 
-        self.count_y_spin = QtWidgets.QSpinBox()
-        self.count_y_spin.setRange(1, 1000)
+        self.count_y_spin = make_int_spinbox(1, 1, 1000, expressions=True, key="counts.1")
         self.count_y_spin.valueChanged.connect(self._on_changed)
+        self.tool.bind_expression(self.count_y_spin, "counts.1")
         grid_fl.addRow("Count Y:", self.count_y_spin)
 
-        self.count_z_spin = QtWidgets.QSpinBox()
-        self.count_z_spin.setRange(1, 1000)
+        self.count_z_spin = make_int_spinbox(1, 1, 1000, expressions=True, key="counts.2")
         self.count_z_spin.valueChanged.connect(self._on_changed)
+        self.tool.bind_expression(self.count_z_spin, "counts.2")
         grid_fl.addRow("Count Z:", self.count_z_spin)
 
-        self.spacing_x_slider = self._make_slider(grid_fl, "Spacing X:", value=20.0)
-        self.spacing_y_slider = self._make_slider(grid_fl, "Spacing Y:", value=20.0)
-        self.spacing_z_slider = self._make_slider(grid_fl, "Spacing Z:", value=20.0)
+        self.spacing_x_slider = self._make_slider(grid_fl, "Spacing X:", "spacing.0", value=20.0)
+        self.spacing_y_slider = self._make_slider(grid_fl, "Spacing Y:", "spacing.1", value=20.0)
+        self.spacing_z_slider = self._make_slider(grid_fl, "Spacing Z:", "spacing.2", value=20.0)
 
         # Step Group Box
         self.step_grp = QtWidgets.QGroupBox("Step Parameters")
         step_fl = QtWidgets.QFormLayout(self.step_grp)
         layout.addWidget(self.step_grp)
 
-        self.step_count_spin = QtWidgets.QSpinBox()
-        self.step_count_spin.setRange(1, 1000)
+        self.step_count_spin = make_int_spinbox(1, 1, 1000, expressions=True, key="step_count")
         self.step_count_spin.valueChanged.connect(self._on_changed)
+        self.tool.bind_expression(self.step_count_spin, "step_count")
         step_fl.addRow("Count:", self.step_count_spin)
 
-        self.step_axis_combo = axis_combo()
+        self.step_axis_combo = axis_combo(key="step_axis")
+        self.step_axis_combo.setToolTip(
+            rich_tooltip(
+                "ArrayTaskPanel",
+                QT_TRANSLATE_NOOP(
+                    "ArrayTaskPanel",
+                    "Rotation axis in the source's local frame (or the part's frame for a part-level Array).",
+                ),
+            )
+        )
         self.step_axis_combo.currentIndexChanged.connect(self._on_changed)
-        step_fl.addRow("Axis:", self.step_axis_combo)
+        step_fl.addRow("Axis (Local):", self.step_axis_combo)
 
-        self.step_angle_slider = DynamicLimitSlider(value=60.0, min_val=-360.0, max_val=360.0, step=1.0, decimals=1)
+        self.step_angle_slider = DynamicLimitSlider(value=60.0, min_val=-360.0, max_val=360.0, step=1.0, decimals=1,
+                                                    expressions=True, key="step_angle")
         self.step_angle_slider.valueChanged.connect(self._on_changed)
         self._connect_slider_drag(self.step_angle_slider)
         step_fl.addRow("Angle (deg):", self.step_angle_slider)
+        self.tool.bind_expression(self.step_angle_slider, "step_angle")
 
-        self.step_x_slider = self._make_slider(step_fl, "Offset X:")
-        self.step_y_slider = self._make_slider(step_fl, "Offset Y:")
-        self.step_z_slider = self._make_slider(step_fl, "Offset Z:")
+        self.step_x_slider = self._make_slider(step_fl, "Offset X:", "step_offset.0")
+        self.step_y_slider = self._make_slider(step_fl, "Offset Y:", "step_offset.1")
+        self.step_z_slider = self._make_slider(step_fl, "Offset Z:", "step_offset.2")
 
-        self.step_cx_slider = self._make_slider(step_fl, "Center X:")
-        self.step_cy_slider = self._make_slider(step_fl, "Center Y:")
-        self.step_cz_slider = self._make_slider(step_fl, "Center Z:")
+        self.step_cx_slider = self._make_slider(step_fl, "Center X:", "step_center.0")
+        self.step_cy_slider = self._make_slider(step_fl, "Center Y:", "step_center.1")
+        self.step_cz_slider = self._make_slider(step_fl, "Center Z:", "step_center.2")
 
-        self.step_scale_slider = DynamicLimitSlider(value=1.0, min_val=0.01, max_val=10.0, step=0.05, decimals=3)
+        self.step_scale_slider = DynamicLimitSlider(value=1.0, min_val=0.01, max_val=10.0, step=0.05, decimals=3,
+                                                    expressions=True, key="step_scale")
         self.step_scale_slider.valueChanged.connect(self._on_changed)
         self._connect_slider_drag(self.step_scale_slider)
         step_fl.addRow("Scale:", self.step_scale_slider)
+        self.tool.bind_expression(self.step_scale_slider, "step_scale")
 
-        # Formulas Collapsible Group Box
-        self.formulas_grp = QtWidgets.QGroupBox("Formulas")
-        self.formulas_grp.setCheckable(True)
-        self.formulas_grp.setChecked(False)
-        form_fl = QtWidgets.QFormLayout(self.formulas_grp)
+        # Formulas, collapsed unless one is set (see the end of __init__)
+        self.formulas_grp = CollapsibleSection("Formulas", expanded=False, key="section.formulas")
+        form_fl = self.formulas_grp.content_layout
         step_fl.addRow(self.formulas_grp)
 
         self.angle_formula_edit = QtWidgets.QLineEdit()
+        set_param_key(self.angle_formula_edit, "formula.angle")
         self.angle_formula_edit.setToolTip(
             rich_tooltip(
                 "ArrayTaskPanel",
@@ -119,6 +133,7 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
         form_fl.addRow("Angle:", self.angle_formula_edit)
 
         self.radius_formula_edit = QtWidgets.QLineEdit()
+        set_param_key(self.radius_formula_edit, "formula.radius")
         self.radius_formula_edit.setToolTip(
             rich_tooltip(
                 "ArrayTaskPanel",
@@ -132,6 +147,7 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
         form_fl.addRow("Radius:", self.radius_formula_edit)
 
         self.rise_formula_edit = QtWidgets.QLineEdit()
+        set_param_key(self.rise_formula_edit, "formula.rise")
         self.rise_formula_edit.setToolTip(
             rich_tooltip(
                 "ArrayTaskPanel",
@@ -145,6 +161,7 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
         form_fl.addRow("Rise:", self.rise_formula_edit)
 
         self.scale_formula_edit = QtWidgets.QLineEdit()
+        set_param_key(self.scale_formula_edit, "formula.scale")
         self.scale_formula_edit.setToolTip(
             rich_tooltip(
                 "ArrayTaskPanel",
@@ -157,14 +174,13 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
         self.scale_formula_edit.editingFinished.connect(self._on_changed)
         form_fl.addRow("Scale:", self.scale_formula_edit)
 
-        # Advanced Group Box
-        self.advanced_grp = QtWidgets.QGroupBox("Advanced")
-        self.advanced_grp.setCheckable(True)
-        self.advanced_grp.setChecked(False)
-        adv_fl = QtWidgets.QFormLayout(self.advanced_grp)
+        # Advanced, collapsed unless the overlap mode was changed
+        self.advanced_grp = CollapsibleSection("Advanced", expanded=False, key="section.advanced")
+        adv_fl = self.advanced_grp.content_layout
         layout.addWidget(self.advanced_grp)
 
         self.overlap_mode_combo = QtWidgets.QComboBox()
+        set_param_key(self.overlap_mode_combo, "overlap_mode")
         self.overlap_mode_combo.addItems(["Auto", "Always", "Never"])
         self.overlap_mode_combo.currentIndexChanged.connect(self._on_changed)
         adv_fl.addRow("Overlap Mode:", self.overlap_mode_combo)
@@ -179,22 +195,28 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
         self.warn_lbl.setVisible(False)
         layout.addWidget(self.warn_lbl)
 
-        # Shared Group Button
-        group_grp = QtWidgets.QGroupBox("Group Mode")
-        group_fl = QtWidgets.QFormLayout(group_grp)
-        layout.addWidget(group_grp)
-
-        self.group_btn = QtWidgets.QPushButton("Additive")
-        self.group_btn.clicked.connect(self._on_group_toggled)
-        group_fl.addRow("Group:", self.group_btn)
-
         layout.addStretch()
         self.update_ui()
+        self._open_sections_in_use()
 
-    def _make_slider(self, layout, label, value=0.0, min_val=-200.0, max_val=200.0, step=1.0, decimals=2):
-        sl = DynamicLimitSlider(value=value, min_val=min_val, max_val=max_val, step=step, decimals=decimals)
+    def _open_sections_in_use(self):
+        """Expand a collapsed section that holds something switched on when the panel opens."""
+        obj = self.tool._target_obj
+        if not obj:
+            return
+        if any(getattr(obj, name, "") for name in (
+                "AngleFormula", "RadiusFormula", "RiseFormula", "ScaleFormula")):
+            self.formulas_grp.setExpanded(True)
+        if getattr(obj, "OverlapMode", "Auto") != "Auto":
+            self.advanced_grp.setExpanded(True)
+
+    def _make_slider(self, layout, label, key, value=0.0, min_val=-200.0, max_val=200.0, step=1.0, decimals=2):
+        """A length slider that can be driven by an expression on param `key`."""
+        sl = DynamicLimitSlider(value=value, min_val=min_val, max_val=max_val, step=step, decimals=decimals,
+                                expressions=True, key=key)
         sl.valueChanged.connect(self._on_changed)
         self._connect_slider_drag(sl)
+        self.tool.bind_expression(sl, key)
         layout.addRow(label, sl)
         return sl
 
@@ -282,9 +304,8 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
             if ov_idx >= 0:
                 self.overlap_mode_combo.setCurrentIndex(ov_idx)
 
-            self.group_btn.setText(getattr(obj, "Group", "Additive"))
-
         self._update_visibility()
+        self.tool.refresh_expressions()
 
     def _update_visibility(self):
         is_grid = self.mode_combo.currentText() == "Grid"
@@ -308,6 +329,7 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
         self._on_changed()
         self._update_visibility()
 
+    @one_undo_step
     def _on_changed(self):
         obj = self.tool._target_obj
         if not obj:
@@ -339,33 +361,6 @@ class ArrayTaskPanel(BaseModifierTaskPanel):
 
 
 class ArrayTool(DirectionGizmoMixin, FldSdfModifierToolBase):
-    SNAPSHOT_PROPERTIES = [
-        ("Mode", "Grid"),
-        ("CountX", 2),
-        ("CountY", 1),
-        ("CountZ", 1),
-        ("SpacingX", 20.0),
-        ("SpacingY", 20.0),
-        ("SpacingZ", 20.0),
-        ("StepCount", 6),
-        ("StepX", 0.0),
-        ("StepY", 0.0),
-        ("StepZ", 0.0),
-        ("StepAxis", "Z"),
-        ("StepAngle", 60.0),
-        ("StepCenterX", 0.0),
-        ("StepCenterY", 0.0),
-        ("StepCenterZ", 0.0),
-        ("StepScale", 1.0),
-        ("AngleFormula", ""),
-        ("RadiusFormula", ""),
-        ("RiseFormula", ""),
-        ("ScaleFormula", ""),
-        ("SkipIndices", []),
-        ("OverlapMode", "Auto"),
-        ("Group", "Additive"),
-    ]
-
     def __init__(self):
         super().__init__()
         self._arrow_root = None
@@ -379,9 +374,6 @@ class ArrayTool(DirectionGizmoMixin, FldSdfModifierToolBase):
     def get_command_id(self):
         return "Fields_EditObject"
 
-    def get_handled_types(self):
-        return ["FldArrayProxy"]
-
     def _make_panel(self):
         return ArrayTaskPanel(self)
 
@@ -390,22 +382,22 @@ class ArrayTool(DirectionGizmoMixin, FldSdfModifierToolBase):
         self._init_gizmo()
 
     def _gizmo_pivot(self):
-        """Return the world-space pivot on copy 1."""
+        """The world pivot on copy 1. Spacing, Step offsets, StepCenter and StepAxis are
+        param-frame values, so the pivot is computed in the param frame and mapped out once."""
         obj = getattr(self, "_target_obj", None)
         if not obj:
             return FreeCAD.Vector(0, 0, 0)
-        source = getattr(obj, "Source", None)
+        frame = obj.param_transform()
         bb_min, bb_max = None, None
-        if source and hasattr(source, "Proxy") and hasattr(source.Proxy, "get_sdf_field"):
-            fld = source.Proxy.get_sdf_field(source)
-            if fld:
-                try:
-                    bb_min, bb_max = fld.bounding_box()
-                except Exception as exc:  # safe: bounding_box is optional; falls back to source.Placement.Base
-                    fld_logger.debug(f"[array_tool] bounding_box failed: {exc}")
-                    pass
+        fld = obj.Proxy._resolve_source_field(obj)
+        if fld:
+            try:
+                bb_min, bb_max = fld.bounding_box()
+            except Exception as exc:  # safe: bounding_box is optional; falls back to the node's frame
+                fld_logger.debug(f"[array_tool] bounding_box failed: {exc}")
+                pass
         if bb_min is None or bb_max is None:
-            c_src = FreeCAD.Vector(source.Placement.Base) if (source and hasattr(source, "Placement")) else FreeCAD.Vector(0, 0, 0)
+            c_src = FreeCAD.Vector(0, 0, 0)
         else:
             c_src = (bb_min + bb_max) * 0.5
 
@@ -417,7 +409,7 @@ class ArrayTool(DirectionGizmoMixin, FldSdfModifierToolBase):
             sx = getattr(obj, "SpacingX", 20.0) if cx > 1 else 0.0
             sy = getattr(obj, "SpacingY", 20.0) if cy > 1 else 0.0
             sz = getattr(obj, "SpacingZ", 20.0) if cz > 1 else 0.0
-            return c_src + FreeCAD.Vector(sx, sy, sz)
+            return frame.world_point(c_src + FreeCAD.Vector(sx, sy, sz))
         else:
             # Step mode: T_1(c_src)
             c = FreeCAD.Vector(getattr(obj, "StepCenterX", 0.0), getattr(obj, "StepCenterY", 0.0), getattr(obj, "StepCenterZ", 0.0))
@@ -439,18 +431,13 @@ class ArrayTool(DirectionGizmoMixin, FldSdfModifierToolBase):
             planar_part = off - rise_comp * a_hat
             planar_len = planar_part.Length
             disp = u_hat * planar_len + a_hat * rise_comp - c * scale
-            return c + rot_mat.multVec(disp + c_src * scale)
+            return frame.world_point(c + rot_mat.multVec(disp + c_src * scale))
 
     def _gizmo_origin_prop_names(self):
         mode = getattr(self._target_obj, "Mode", "Grid")
         if mode == "Step":
             return ("StepX", "StepY", "StepZ")
         return ("SpacingX", "SpacingY", "SpacingZ")
-
-    def _gizmo_axes(self):
-        """Global X/Y/Z: SpacingX/Y/Z, StepX/Y/Z and StepAxis are world components and
-        the array has no local frame yet, so Local and World give the same axes."""
-        return world_axes()
 
     def _gizmo_snapshot_props(self):
         return ("SpacingX", "SpacingY", "SpacingZ", "StepX", "StepY", "StepZ",

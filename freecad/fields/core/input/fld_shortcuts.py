@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
-"""Pure functions for keyboard shortcuts on menu trees (INP-B07)."""
+"""Pure functions for keyboard shortcuts on menu trees."""
 from typing import Optional, Tuple
 from PySide import QtCore, QtGui
 
@@ -27,7 +27,7 @@ _MODIFIER_MASK = (
 
 
 def _normalise(combo_int):
-    """Keypad Enter is Return, on both sides of a match (INP-207)."""
+    """Keypad Enter is Return, on both sides of a match."""
     key = combo_int & ~_MODIFIER_MASK
     if key == _key_combo_int(QtCore.Qt.Key_Enter):
         return (combo_int & _MODIFIER_MASK) | _key_combo_int(QtCore.Qt.Key_Return)
@@ -72,19 +72,34 @@ def sequence_of(shortcut: Optional[str]) -> Optional[int]:
         return None
 
 
-def find(items, event_dict) -> Tuple[Optional[MenuItem], bool]:
+class FindResult(tuple):
+    """What `find` returns: unpacks as `(item, matched)`, and carries `labels`, the labels
+    of every leaf on the key when two or more share it (empty otherwise), and `shortcut`,
+    that key as its first leaf spells it (None unless there is a duplicate)."""
+
+    def __new__(cls, item, matched, labels=(), shortcut=None):
+        self = super().__new__(cls, (item, matched))
+        self.labels = tuple(labels)
+        self.shortcut = shortcut
+        return self
+
+
+def find(items, event_dict, *, log=True) -> Tuple[Optional[MenuItem], bool]:
     """Look up an event in a menu tree.
 
     Walks depth-first, submenus included regardless of their enabled state.
-    Returns (item, matched):
+    Returns a FindResult, which unpacks as (item, matched):
       - matched is True if >= 1 leaf matches the event sequence.
-      - item is that leaf if exactly 1 matches; if >= 2 match, item is None
-        and fld_logger.error logs both/all labels.
+      - item is that leaf if exactly 1 matches; if >= 2 match, item is None,
+        fld_logger.error logs both/all labels (only when `log` is True), and
+        `.labels` holds them either way.
       - If 0 matches, returns (None, False).
+    `log=False` is for a lookup that only decides whether to claim the key (the
+    ShortcutOverride path): the key-press lookup that follows logs the duplicate once.
     """
     seq = event_sequence(event_dict)
     if seq is None:
-        return None, False
+        return FindResult(None, False)
 
     matches = []
 
@@ -104,11 +119,12 @@ def find(items, event_dict) -> Tuple[Optional[MenuItem], bool]:
     _walk(items)
 
     if not matches:
-        return None, False
+        return FindResult(None, False)
     if len(matches) == 1:
-        return matches[0], True
+        return FindResult(matches[0], True)
 
-    labels = ", ".join(repr(m.label) for m in matches)
-    fld_logger.error(
-        f"[Shortcuts] Duplicate shortcut {matches[0].shortcut!r} on items: {labels}")
-    return None, True
+    if log:
+        labels = ", ".join(repr(m.label) for m in matches)
+        fld_logger.error(
+            f"[Shortcuts] Duplicate shortcut {matches[0].shortcut!r} on items: {labels}")
+    return FindResult(None, True, [m.label for m in matches], matches[0].shortcut)

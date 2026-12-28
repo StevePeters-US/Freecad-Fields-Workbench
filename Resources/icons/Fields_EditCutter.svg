@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="targetGrey" x1="6" y1="26" x2="36" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+    <linearGradient id="cutterOrange" x1="26" y1="8" x2="54" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </linearGradient>
+  </defs>
+  <!-- Context Target Body (Aluminium Grey) -->
+  <path d="M 8,26 L 24,26 A 16,16 0 0 0 38,40 L 38,56 L 8,56 Z" style="fill:url(#targetGrey);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 10,28 L 23,28 A 18,18 0 0 0 36,41 L 36,54 L 10,54 Z" style="fill:none;stroke:#eeeeec;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Active Ghost Cutter (Orange Signature with Crosshatch + 2px Outline) -->
+  <circle cx="40" cy="22" r="14" style="fill:url(#cutterOrange);stroke:#321900;stroke-width:2"/>
+  <circle cx="40" cy="22" r="12" style="fill:none;stroke:#fcaf3e;stroke-width:2"/>
+  <line x1="32" y1="14" x2="48" y2="30" style="stroke:#321900;stroke-width:2;stroke-linecap:round"/>
+  <line x1="30" y1="22" x2="40" y2="32" style="stroke:#321900;stroke-width:2;stroke-linecap:round"/>
+  <line x1="40" y1="12" x2="50" y2="22" style="stroke:#321900;stroke-width:2;stroke-linecap:round"/>
+  <!-- Blue Transform Gizmo Arrow on Cutter -->
+  <path d="M 40,36 L 40,52 L 34,46 M 40,52 L 46,46" style="fill:none;stroke:#0b1521;stroke-width:4;stroke-linecap:round;stroke-linejoin:round"/>
+  <path d="M 40,36 L 40,52 L 34,46 M 40,52 L 46,46" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
+</svg>

@@ -1,0 +1,469 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/gingerbread_house",
+  "name": "Gingerbread House",
+  "category": "Seasonal",
+  "private": false,
+  "outputs": [
+   "Base",
+   "Upper",
+   "Details",
+   "Border"
+  ],
+  "default_layers": {
+   "Base": [
+    1,
+    "Cut"
+   ],
+   "Upper": [
+    2,
+    "Cut"
+   ],
+   "Details": [
+    2,
+    "Score"
+   ],
+   "Border": [
+    3,
+    "Cut"
+   ]
+  },
+  "presets": {
+   "Classic Cottage": {
+    "house_width": 0.62,
+    "wall_height": 0.36,
+    "roof_height": 0.36,
+    "roof_overhang": 0.1,
+    "include_chimney": true,
+    "include_windows": true,
+    "include_attic_window": true,
+    "include_roof_trim": true
+   },
+   "Tall Chalet": {
+    "house_width": 0.54,
+    "wall_height": 0.34,
+    "roof_height": 0.44,
+    "roof_overhang": 0.12,
+    "include_chimney": true,
+    "include_windows": true,
+    "include_attic_window": true,
+    "include_roof_trim": true
+   },
+   "Minimal Structure": {
+    "house_width": 0.64,
+    "wall_height": 0.38,
+    "roof_height": 0.32,
+    "roof_overhang": 0.08,
+    "include_chimney": false,
+    "include_windows": true,
+    "include_attic_window": false,
+    "include_roof_trim": false
+   }
+  },
+  "description": "Compositional Gingerbread House assembled from house_structure and house_openings subgraphs with scale, place, noise, and miter border."
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {"default": 40.0, "integer": false, "label": "Size", "max": 1000000.0, "min": 0.0, "name": "target_size", "section": "Placement", "step": 1.0, "tooltip": "Size of the shape in mm."},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting target_size."
+  },
+  {
+   "id": "in_house_width",
+   "type": "graph_input_number",
+   "params": {"default": 0.62, "integer": false, "label": "Wall Width", "max": 0.85, "min": 0.4, "name": "house_width", "section": "Shape", "step": 0.02, "tooltip": "Width of the house walls."},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting house_width."
+  },
+  {
+   "id": "in_wall_height",
+   "type": "graph_input_number",
+   "params": {"default": 0.36, "integer": false, "label": "Wall Height", "max": 0.55, "min": 0.22, "name": "wall_height", "section": "Shape", "step": 0.02, "tooltip": "Height of the vertical walls below the eaves."},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting wall_height."
+  },
+  {
+   "id": "in_roof_height",
+   "type": "graph_input_number",
+   "params": {"default": 0.36, "integer": false, "label": "Roof Pitch Height", "max": 0.55, "min": 0.18, "name": "roof_height", "section": "Shape", "step": 0.02, "tooltip": "Height of the gabled roof peak above the eaves."},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Exposed setting roof_height."
+  },
+  {
+   "id": "in_roof_overhang",
+   "type": "graph_input_number",
+   "params": {"default": 0.1, "integer": false, "label": "Roof Overhang", "max": 0.2, "min": 0.02, "name": "roof_overhang", "section": "Shape", "step": 0.01, "tooltip": "Horizontal overhang of the icing roof eaves past the walls."},
+   "visible": true,
+   "pos": [-600.0, 480.0],
+   "comment": "Exposed setting roof_overhang."
+  },
+  {
+   "id": "in_include_chimney",
+   "type": "graph_input_bool",
+   "params": {"default": true, "label": "Chimney", "name": "include_chimney", "section": "Shape", "tooltip": "Include a chimney on the right roof slope."},
+   "visible": true,
+   "pos": [-600.0, 600.0],
+   "comment": "Exposed setting include_chimney."
+  },
+  {
+   "id": "in_include_windows",
+   "type": "graph_input_bool",
+   "params": {"default": true, "label": "Windows", "name": "include_windows", "section": "Shape", "tooltip": "Include arched side windows with cross panes."},
+   "visible": true,
+   "pos": [-600.0, 720.0],
+   "comment": "Exposed setting include_windows."
+  },
+  {
+   "id": "in_include_attic_window",
+   "type": "graph_input_bool",
+   "params": {"default": true, "label": "Gable Peppermint Window", "name": "include_attic_window", "section": "Shape", "tooltip": "Include a circular window in the upper gable."},
+   "visible": true,
+   "pos": [-600.0, 840.0],
+   "comment": "Exposed setting include_attic_window."
+  },
+  {
+   "id": "in_include_roof_trim",
+   "type": "graph_input_bool",
+   "params": {"default": true, "label": "Roof Icing Trim", "name": "include_roof_trim", "section": "Shape", "tooltip": "Include the overhanging roof icing trim outline."},
+   "visible": true,
+   "pos": [-600.0, 960.0],
+   "comment": "Exposed setting include_roof_trim."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [1080.0, -320.0],
+   "comment": "Exposed setting angle_deg."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [1080.0, -200.0],
+   "comment": "Exposed setting pos_x."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [1080.0, -80.0],
+   "comment": "Exposed setting pos_y."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [1080.0, 40.0],
+   "comment": "Exposed setting flip_x."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [1080.0, 160.0],
+   "comment": "Exposed setting flip_y."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "perlin", "smooth_value", "organic_wave"], "default": "none", "label": "Noise type", "name": "noise_type", "section": "Advanced", "tooltip": "Roughens the outline with this noise; none leaves it clean."},
+   "visible": true,
+   "pos": [1680.0, -320.0],
+   "comment": "Exposed setting noise_type."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Strength", "max": 50.0, "min": 0.0, "name": "noise_strength", "section": "Advanced", "step": 0.5, "tooltip": "Maximum displacement distance in mm."},
+   "visible": true,
+   "pos": [1680.0, -200.0],
+   "comment": "Exposed setting noise_strength."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {"default": 20.0, "integer": false, "label": "Scale", "max": 200.0, "min": 0.1, "name": "noise_scale", "section": "Advanced", "step": 5.0, "tooltip": "Size of the noise features in mm (smaller is tighter)."},
+   "visible": true,
+   "pos": [1680.0, -80.0],
+   "comment": "Exposed setting noise_scale."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {"default": 0, "integer": true, "label": "Seed", "max": 2147483647, "min": 0, "name": "noise_seed", "section": "Advanced", "step": 1, "tooltip": "Different seeds give different wobbles."},
+   "visible": true,
+   "pos": [1680.0, 40.0],
+   "comment": "Exposed setting noise_seed."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Octaves", "max": 4, "min": 1, "name": "noise_octaves", "section": "Advanced", "step": 1, "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."},
+   "visible": true,
+   "pos": [1680.0, 160.0],
+   "comment": "Exposed setting noise_octaves."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {"default": 0.5, "integer": false, "label": "Roughness", "max": 0.9, "min": 0.1, "name": "noise_roughness", "section": "Advanced", "step": 0.1, "tooltip": "How much each finer layer adds."},
+   "visible": true,
+   "pos": [1680.0, 280.0],
+   "comment": "Exposed setting noise_roughness."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Border offset", "max": 1000000.0, "min": -1000000.0, "name": "border_offset_mm", "section": "Advanced", "step": 0.5, "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."},
+   "visible": true,
+   "pos": [2280.0, -240.0],
+   "comment": "Exposed setting border_offset_mm."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {"choices": ["round", "miter"], "default": "miter", "label": "Border join", "name": "border_join", "section": "Advanced", "tooltip": "Corner style of the border offset: round or miter (squared)."},
+   "visible": true,
+   "pos": [2280.0, -120.0],
+   "comment": "Exposed setting border_join."
+  },
+  {
+   "id": "structure",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/house_structure"},
+   "visible": true,
+   "pos": [-160.0, 200.0],
+   "comment": "House gabled body, overhanging roof icing cap, chimney, and base trim."
+  },
+  {
+   "id": "openings",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/house_openings"},
+   "visible": true,
+   "pos": [-160.0, 620.0],
+   "comment": "House front door, side windows, attic window, and doorknob details."
+  },
+  {
+   "id": "upper_1",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [200.0, 320.0],
+   "comment": "Combines body and roof icing cap."
+  },
+  {
+   "id": "upper_2",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [440.0, 380.0],
+   "comment": "Combines body+roof with chimney."
+  },
+  {
+   "id": "upper_raw",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [680.0, 440.0],
+   "comment": "Combines structural cutouts with door and windows."
+  },
+  {
+   "id": "details_raw",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [440.0, 680.0],
+   "comment": "Combines base snow trim line and opening details."
+  },
+  {
+   "id": "base_scaled",
+   "type": "scale_to_size_2d",
+   "params": {"target_size": 40.0, "center": true},
+   "visible": true,
+   "pos": [860.0, 160.0],
+   "comment": "Normalizes Base silhouette to target_size mm and centers at origin."
+  },
+  {
+   "id": "upper_scaled",
+   "type": "scale_to_size_2d",
+   "params": {"target_size": 40.0, "center": true},
+   "visible": true,
+   "pos": [860.0, 440.0],
+   "comment": "Normalizes Upper facade contours to target_size mm and centers at origin."
+  },
+  {
+   "id": "details_scaled",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "ty": 0.0, "angle_deg": 0.0, "scale_x": 40.0, "scale_y": 40.0, "pivot_x": 0.0, "pivot_y": 0.0},
+   "visible": true,
+   "pos": [860.0, 680.0],
+   "comment": "Scales score details to target_size mm."
+  },
+  {
+   "id": "base_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1380.0, 160.0],
+   "comment": "Applies flip, rotation, and translation to Base."
+  },
+  {
+   "id": "upper_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1380.0, 440.0],
+   "comment": "Applies flip, rotation, and translation to Upper."
+  },
+  {
+   "id": "details_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1380.0, 680.0],
+   "comment": "Applies flip, rotation, and translation to Details."
+  },
+  {
+   "id": "base_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1980.0, 160.0],
+   "comment": "Applies optional organic deform noise to Base."
+  },
+  {
+   "id": "upper_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1980.0, 440.0],
+   "comment": "Applies optional organic deform noise to Upper."
+  },
+  {
+   "id": "details_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1980.0, 680.0],
+   "comment": "Applies optional organic deform noise to Details."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {"border_join": "miter"},
+   "visible": true,
+   "pos": [2540.0, 60.0],
+   "comment": "Miter-cornered offset outline around the base silhouette."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Base", "Upper", "Details", "Border"]},
+   "visible": true,
+   "pos": [2900.0, 360.0],
+   "comment": "Emits Base, Upper, Details, and Border named outputs."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_house_width", "from_socket": "Value", "to_node": "structure", "to_socket": "house_width"},
+  {"from_node": "in_wall_height", "from_socket": "Value", "to_node": "structure", "to_socket": "wall_height"},
+  {"from_node": "in_roof_height", "from_socket": "Value", "to_node": "structure", "to_socket": "roof_height"},
+  {"from_node": "in_roof_overhang", "from_socket": "Value", "to_node": "structure", "to_socket": "roof_overhang"},
+  {"from_node": "in_include_chimney", "from_socket": "Value", "to_node": "structure", "to_socket": "include_chimney"},
+  {"from_node": "in_include_roof_trim", "from_socket": "Value", "to_node": "structure", "to_socket": "include_roof_trim"},
+
+  {"from_node": "in_house_width", "from_socket": "Value", "to_node": "openings", "to_socket": "house_width"},
+  {"from_node": "in_wall_height", "from_socket": "Value", "to_node": "openings", "to_socket": "wall_height"},
+  {"from_node": "in_roof_height", "from_socket": "Value", "to_node": "openings", "to_socket": "roof_height"},
+  {"from_node": "in_include_windows", "from_socket": "Value", "to_node": "openings", "to_socket": "include_windows"},
+  {"from_node": "in_include_attic_window", "from_socket": "Value", "to_node": "openings", "to_socket": "include_attic_window"},
+
+  {"from_node": "structure", "from_socket": "Body", "to_node": "upper_1", "to_socket": "A"},
+  {"from_node": "structure", "from_socket": "Roof", "to_node": "upper_1", "to_socket": "B"},
+  {"from_node": "upper_1", "from_socket": "Shape", "to_node": "upper_2", "to_socket": "A"},
+  {"from_node": "structure", "from_socket": "Chimney", "to_node": "upper_2", "to_socket": "B"},
+  {"from_node": "upper_2", "from_socket": "Shape", "to_node": "upper_raw", "to_socket": "A"},
+  {"from_node": "openings", "from_socket": "Cutouts", "to_node": "upper_raw", "to_socket": "B"},
+
+  {"from_node": "structure", "from_socket": "Trim", "to_node": "details_raw", "to_socket": "A"},
+  {"from_node": "openings", "from_socket": "Details", "to_node": "details_raw", "to_socket": "B"},
+
+  {"from_node": "structure", "from_socket": "Body", "to_node": "base_scaled", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "base_scaled", "to_socket": "target_size"},
+
+  {"from_node": "upper_raw", "from_socket": "Shape", "to_node": "upper_scaled", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "upper_scaled", "to_socket": "target_size"},
+
+  {"from_node": "details_raw", "from_socket": "Shape", "to_node": "details_scaled", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "details_scaled", "to_socket": "scale_x"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "details_scaled", "to_socket": "scale_y"},
+
+  {"from_node": "base_scaled", "from_socket": "Shape", "to_node": "base_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "base_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "base_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "base_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "base_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "base_place", "to_socket": "flip_y"},
+
+  {"from_node": "upper_scaled", "from_socket": "Shape", "to_node": "upper_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "upper_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "upper_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "upper_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "upper_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "upper_place", "to_socket": "flip_y"},
+
+  {"from_node": "details_scaled", "from_socket": "Shape", "to_node": "details_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "details_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "details_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "details_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "details_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "details_place", "to_socket": "flip_y"},
+
+  {"from_node": "base_place", "from_socket": "Layers", "to_node": "base_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "base_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "upper_place", "from_socket": "Layers", "to_node": "upper_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "upper_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "details_place", "from_socket": "Layers", "to_node": "details_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "base_noise", "from_socket": "Layers", "to_node": "border", "to_socket": "Layers"},
+  {"from_node": "in_border_offset_mm", "from_socket": "Value", "to_node": "border", "to_socket": "border_offset_mm"},
+  {"from_node": "in_border_join", "from_socket": "Value", "to_node": "border", "to_socket": "border_join"},
+
+  {"from_node": "base_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Base"},
+  {"from_node": "upper_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Upper"},
+  {"from_node": "details_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Details"},
+  {"from_node": "border", "from_socket": "Cut", "to_node": "out", "to_socket": "Border"}
+ ]
+}

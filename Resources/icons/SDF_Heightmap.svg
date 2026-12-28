@@ -1,15 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <radialGradient id="heightmapGrad" cx="30%" cy="30%" r="70%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#e0e0e0"/>
-        </radialGradient>
-    </defs>
-    <!-- Original flat surface boundary (dashed) -->
-    <path d="M 8 48 L 56 48" style="fill:none;stroke:#ffaa00;stroke-width:2;stroke-dasharray:4,4"/>
-    <!-- Displaced surface/mountain profile (solid) -->
-    <path d="M 8 48 L 8 42 C 16 42, 20 16, 28 16 C 36 16, 40 32, 48 32 C 52 32, 54 48, 56 48 Z" style="fill:url(#heightmapGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Vertical displacement lines representing projection/height vectors -->
-    <line x1="28" y1="48" x2="28" y2="16" style="stroke:#ffaa00;stroke-width:1.5;stroke-dasharray:3,3"/>
-    <line x1="48" y1="48" x2="48" y2="32" style="stroke:#ffaa00;stroke-width:1.5;stroke-dasharray:3,3"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="hmLitSlope" x1="10" y1="14" x2="32" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="1" style="stop-color:#3465a4"/>
+    </linearGradient>
+    <linearGradient id="hmShadeSlope" x1="30" y1="20" x2="54" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Isometric Base Slab Front Skirt Faces -->
+  <polygon points="8,40 32,52 32,56 8,44" style="fill:#3465a4;stroke:none"/>
+  <polygon points="32,52 56,40 56,44 32,56" style="fill:#204a87;stroke:none"/>
+
+  <!-- Twin-Peak 3D Mountain Heightmap Relief Facets -->
+  <!-- Peak 1 Lit Left Slope -->
+  <path d="M 8,40 C 14,34 18,22 24,14 L 28,38 L 32,52 Z" style="fill:url(#hmLitSlope);stroke:none"/>
+  <!-- Peak 1 Shaded Right Slope to Saddle -->
+  <path d="M 24,14 C 28,22 30,26 33,28 L 32,52 L 28,38 Z" style="fill:#204a87;stroke:none"/>
+  <!-- Peak 2 Lit Left Slope -->
+  <path d="M 33,28 C 36,24 38,22 40,20 L 42,38 L 32,52 Z" style="fill:url(#hmLitSlope);stroke:none"/>
+  <!-- Peak 2 Shaded Right Slope -->
+  <path d="M 40,20 C 46,28 50,36 56,40 L 32,52 L 42,38 Z" style="fill:url(#hmShadeSlope);stroke:none"/>
+
+  <!-- 2px Inner Ridge & Top-Left Slope Highlights -->
+  <path d="M 10,39 C 15,33 19,23 24,16" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 34,29 L 40,22" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <line x1="10" y1="42" x2="31" y2="53" style="stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+
+  <!-- Outer Contour & Internal Terrain Ridges (2px Dark Blue #0b1521) -->
+  <path d="M 8,44 L 8,40 C 14,34 18,22 24,14 C 28,22 30,26 33,28 C 36,24 38,22 40,20 C 46,28 50,36 56,40 L 56,44 L 32,56 Z" style="fill:none;stroke:#0b1521;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+  <polyline points="8,40 32,52 56,40" style="fill:none;stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <polyline points="24,14 28,38 32,52 42,38 40,20" style="fill:none;stroke:#0b1521;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+
+  <!-- Upward Orange Displacement Arrow at Top-Right -->
+  <line x1="49" y1="24" x2="49" y2="12" style="stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <line x1="49" y1="24" x2="49" y2="12" style="stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <polygon points="49,6 43,14 55,14" style="fill:#fcaf3e;stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
 </svg>

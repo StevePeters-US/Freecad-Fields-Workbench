@@ -19,14 +19,17 @@ from freecad.fields.core.input.gizmo.models import SnapSettings
 class FldGizmoHost:
     """Fields' `GizmoHost`. `view` is the 3D view; `root` the Coin node to draw under."""
 
-    def __init__(self, view, root, exclude=()):
+    def __init__(self, view, root, exclude=(), in_open_step=None):
         self.view = view
         self.root = root
+        # Called at each transaction request: True when the tool already holds one open for the
+        # whole session (a new work plane). The drag then joins that step: opening another would
+        # commit it early, and a commit or abort here would end it.
+        self._in_open_step = in_open_step
         self.exclude = list(exclude)   # objects whose vertices never snap
         self._layer = None             # the SoAnnotation the gizmo draws under, made on demand
         self._readout = FldReadout()   # the HUD box, its label made on first use
         self._doc = None               # the document a transaction was opened on
-        self._tx = None                # FreeCAD's (name, id) for it, from getActiveTransaction
 
     # --- screen and rays ------------------------------------------------------------
 
@@ -54,9 +57,8 @@ class FldGizmoHost:
     def ctrl_held(self):
         return fld_snap.snap_active()
 
-    def shift_held(self):
-        from PySide import QtCore, QtWidgets
-        return bool(QtWidgets.QApplication.keyboardModifiers() & QtCore.Qt.ShiftModifier)
+    def scale_held(self):
+        return FldInputManager.get_instance().is_scale_key_down()
 
     def snap_settings(self):
         return SnapSettings(
@@ -79,8 +81,8 @@ class FldGizmoHost:
     # --- drawing and feedback -------------------------------------------------------
 
     def scene_root(self):
-        """An SoAnnotation under `root`, so geometry never hides the gizmo
-        (universal_gizmo geometry.md). Made on first use; `dispose` removes it."""
+        """An SoAnnotation under `root`, so geometry never hides the gizmo.
+        Made on first use; `dispose` removes it."""
         if self._layer is None and self.root is not None:
             from pivy import coin
             self._layer = coin.SoAnnotation()
@@ -109,7 +111,7 @@ class FldGizmoHost:
             fld_logger.debug(f"FldGizmoHost.status: status bar failed: {e}")
 
     def readout(self, text):
-        """The HUD strip at the bottom of the view (D-53); None hides it. See `FldReadout`."""
+        """The HUD strip at the bottom of the view; None hides it. See `FldReadout`."""
         if text is None:
             self._readout.hide()
         else:
@@ -123,6 +125,9 @@ class FldGizmoHost:
 
     def open_transaction(self, name):
         """Open `name` on the active document, remembering which one it was."""
+        if self._in_open_step is not None and self._in_open_step():
+            self._doc = None
+            return
         self._doc = FreeCAD.ActiveDocument
         if self._doc is not None:
             self._doc.openTransaction(name)

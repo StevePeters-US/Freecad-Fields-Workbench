@@ -1,0 +1,248 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:utility/pin_prongs",
+  "name": "Laser Bed Pin Prongs",
+  "category": "Utility",
+  "private": true,
+  "outputs": [
+   "Prongs"
+  ],
+  "description": "Reusable split spring prongs with center slot and optional circular stress-relief keyhole (authored in mm)."
+ },
+ "nodes": [
+  {
+   "id": "in_hole_size_mm",
+   "type": "graph_input_number",
+   "params": {"name": "hole_size_mm", "label": "Hole Size (mm)", "default": 8.0, "min": 2.0, "max": 20.0, "step": 0.5, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Pin body width in mm."
+  },
+  {
+   "id": "in_pin_length_mm",
+   "type": "graph_input_number",
+   "params": {"name": "pin_length_mm", "label": "Pin Length (mm)", "default": 18.0, "min": 8.0, "max": 40.0, "step": 1.0, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Length of the spring prongs below y = 0 in mm."
+  },
+  {
+   "id": "in_slot_width_mm",
+   "type": "graph_input_number",
+   "params": {"name": "slot_width_mm", "label": "Slot Width (mm)", "default": 1.2, "min": 0.3, "max": 4.0, "step": 0.1, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Gap between the two spring prongs in mm."
+  },
+  {
+   "id": "in_relief_diameter_mm",
+   "type": "graph_input_number",
+   "params": {"name": "relief_diameter_mm", "label": "Relief Hole (mm)", "default": 2.2, "min": 0.0, "max": 6.0, "step": 0.2, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Circular stress-relief cutout diameter at top of slot."
+  },
+  {
+   "id": "in_taper_ratio",
+   "type": "graph_input_number",
+   "params": {"name": "taper_ratio", "label": "Tip Taper", "default": 0.85, "min": 0.55, "max": 1.1, "step": 0.05, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 480.0],
+   "comment": "Prong width at the tip relative to hole size."
+  },
+  {
+   "id": "prong_h",
+   "type": "math_2d",
+   "params": {"operation": "add", "b": 1.0},
+   "visible": true,
+   "pos": [-340.0, 120.0],
+   "comment": "Prong body height overlapping y = 0 by 1 mm for clean union with head."
+  },
+  {
+   "id": "half_len",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": -0.5},
+   "visible": true,
+   "pos": [-340.0, 200.0],
+   "comment": "-0.5 * pin_length_mm."
+  },
+  {
+   "id": "prong_cy",
+   "type": "math_2d",
+   "params": {"operation": "add", "b": 0.5},
+   "visible": true,
+   "pos": [-140.0, 200.0],
+   "comment": "Prong body center Y (0.5 - 0.5 * pin_length_mm)."
+  },
+  {
+   "id": "tip_r_raw",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.15},
+   "visible": true,
+   "pos": [-340.0, 0.0],
+   "comment": "Proportional prong corner radius."
+  },
+  {
+   "id": "tip_r",
+   "type": "math_2d",
+   "params": {"operation": "min", "b": 1.5},
+   "visible": true,
+   "pos": [-140.0, 0.0],
+   "comment": "Clamped prong corner radius (<= 1.5 mm)."
+  },
+  {
+   "id": "max_slot",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.42},
+   "visible": true,
+   "pos": [-340.0, 280.0],
+   "comment": "Maximum structural slot width (0.42 * hole_size_mm)."
+  },
+  {
+   "id": "slot_w",
+   "type": "math_2d",
+   "params": {"operation": "min"},
+   "visible": true,
+   "pos": [-140.0, 280.0],
+   "comment": "Effective slot width."
+  },
+  {
+   "id": "slot_cy",
+   "type": "math_2d",
+   "params": {"operation": "sub", "b": 1.6},
+   "visible": true,
+   "pos": [-140.0, 340.0],
+   "comment": "Slot center Y extending below the head."
+  },
+  {
+   "id": "relief_r_raw",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-340.0, 420.0],
+   "comment": "Half of relief_diameter_mm."
+  },
+  {
+   "id": "relief_r",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 0.1},
+   "visible": true,
+   "pos": [-140.0, 420.0],
+   "comment": "Clamped relief circle radius (>= 0.1 mm so circle stays valid when gated off)."
+  },
+  {
+   "id": "relief_cy_pos",
+   "type": "math_2d",
+   "params": {"operation": "add", "b": 0.6},
+   "visible": true,
+   "pos": [40.0, 420.0],
+   "comment": "relief_r + 0.6."
+  },
+  {
+   "id": "relief_cy_clamped",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 1.2},
+   "visible": true,
+   "pos": [220.0, 420.0],
+   "comment": "max(1.2, relief_r + 0.6)."
+  },
+  {
+   "id": "relief_cy",
+   "type": "math_2d",
+   "params": {"operation": "neg"},
+   "visible": true,
+   "pos": [400.0, 420.0],
+   "comment": "Relief keyhole center Y below y = 0."
+  },
+  {
+   "id": "prong_body",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [220.0, 80.0],
+   "comment": "Outer prong body."
+  },
+  {
+   "id": "slot_rect",
+   "type": "rectangle",
+   "params": {"center_x": 0.0, "filled": false},
+   "visible": true,
+   "pos": [220.0, 240.0],
+   "comment": "Center spring slot cutout."
+  },
+  {
+   "id": "relief_circle",
+   "type": "circle",
+   "params": {"center_x": 0.0, "filled": false},
+   "visible": true,
+   "pos": [600.0, 420.0],
+   "comment": "Circular stress-relief keyhole cutout."
+  },
+  {
+   "id": "relief_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [820.0, 420.0],
+   "comment": "Gates the relief hole off when relief_diameter_mm == 0."
+  },
+  {
+   "id": "prongs_slotted",
+   "type": "combine_2d",
+   "params": {"operation": "cut"},
+   "visible": true,
+   "pos": [540.0, 160.0],
+   "comment": "Cuts the center spring slot from the prong body."
+  },
+  {
+   "id": "prongs_final",
+   "type": "combine_2d",
+   "params": {"operation": "cut"},
+   "visible": true,
+   "pos": [1060.0, 240.0],
+   "comment": "Cuts the optional circular stress-relief keyhole."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Prongs"]},
+   "visible": true,
+   "pos": [1300.0, 240.0],
+   "comment": "Emits the split spring prongs contour."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_pin_length_mm", "from_socket": "Value", "to_node": "prong_h", "to_socket": "a"},
+  {"from_node": "in_pin_length_mm", "from_socket": "Value", "to_node": "half_len", "to_socket": "a"},
+  {"from_node": "half_len", "from_socket": "Value", "to_node": "prong_cy", "to_socket": "a"},
+  {"from_node": "in_hole_size_mm", "from_socket": "Value", "to_node": "tip_r_raw", "to_socket": "a"},
+  {"from_node": "tip_r_raw", "from_socket": "Value", "to_node": "tip_r", "to_socket": "a"},
+  {"from_node": "in_hole_size_mm", "from_socket": "Value", "to_node": "max_slot", "to_socket": "a"},
+  {"from_node": "in_slot_width_mm", "from_socket": "Value", "to_node": "slot_w", "to_socket": "a"},
+  {"from_node": "max_slot", "from_socket": "Value", "to_node": "slot_w", "to_socket": "b"},
+  {"from_node": "half_len", "from_socket": "Value", "to_node": "slot_cy", "to_socket": "a"},
+  {"from_node": "in_relief_diameter_mm", "from_socket": "Value", "to_node": "relief_r_raw", "to_socket": "a"},
+  {"from_node": "relief_r_raw", "from_socket": "Value", "to_node": "relief_r", "to_socket": "a"},
+  {"from_node": "relief_r", "from_socket": "Value", "to_node": "relief_cy_pos", "to_socket": "a"},
+  {"from_node": "relief_cy_pos", "from_socket": "Value", "to_node": "relief_cy_clamped", "to_socket": "a"},
+  {"from_node": "relief_cy_clamped", "from_socket": "Value", "to_node": "relief_cy", "to_socket": "a"},
+  {"from_node": "in_hole_size_mm", "from_socket": "Value", "to_node": "prong_body", "to_socket": "width"},
+  {"from_node": "prong_h", "from_socket": "Value", "to_node": "prong_body", "to_socket": "height"},
+  {"from_node": "prong_cy", "from_socket": "Value", "to_node": "prong_body", "to_socket": "center_y"},
+  {"from_node": "tip_r", "from_socket": "Value", "to_node": "prong_body", "to_socket": "corner_radius"},
+  {"from_node": "slot_w", "from_socket": "Value", "to_node": "slot_rect", "to_socket": "width"},
+  {"from_node": "prong_h", "from_socket": "Value", "to_node": "slot_rect", "to_socket": "height"},
+  {"from_node": "slot_cy", "from_socket": "Value", "to_node": "slot_rect", "to_socket": "center_y"},
+  {"from_node": "relief_r", "from_socket": "Value", "to_node": "relief_circle", "to_socket": "radius"},
+  {"from_node": "relief_cy", "from_socket": "Value", "to_node": "relief_circle", "to_socket": "center_y"},
+  {"from_node": "relief_circle", "from_socket": "Shape", "to_node": "relief_switch", "to_socket": "Shape"},
+  {"from_node": "in_relief_diameter_mm", "from_socket": "Value", "to_node": "relief_switch", "to_socket": "enabled"},
+  {"from_node": "prong_body", "from_socket": "Shape", "to_node": "prongs_slotted", "to_socket": "A"},
+  {"from_node": "slot_rect", "from_socket": "Shape", "to_node": "prongs_slotted", "to_socket": "B"},
+  {"from_node": "prongs_slotted", "from_socket": "Shape", "to_node": "prongs_final", "to_socket": "A"},
+  {"from_node": "relief_switch", "from_socket": "Shape", "to_node": "prongs_final", "to_socket": "B"},
+  {"from_node": "prongs_final", "from_socket": "Shape", "to_node": "out", "to_socket": "Prongs"}
+ ]
+}

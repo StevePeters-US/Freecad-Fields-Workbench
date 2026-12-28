@@ -1,0 +1,532 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:ornaments/parametric_star",
+  "name": "Star (Parametric)",
+  "category": "Ornaments",
+  "private": false,
+  "outputs": [
+   "Outline",
+   "Border"
+  ],
+  "presets": {
+   "Classic 5-Point": {
+    "points": 5,
+    "inner_radius": 0.42,
+    "staggered_height": 0.0,
+    "smoothness": 0.0,
+    "randomness": 0.0,
+    "seed": 1
+   },
+   "Compass Rose": {
+    "points": 8,
+    "inner_radius": 0.32,
+    "staggered_height": 0.45,
+    "smoothness": 0.0,
+    "randomness": 0.0,
+    "seed": 1
+   },
+   "North Star Sparkle": {
+    "points": 4,
+    "inner_radius": 0.22,
+    "staggered_height": 0.0,
+    "smoothness": 0.15,
+    "randomness": 0.0,
+    "seed": 1
+   },
+   "Organic Flower Star": {
+    "points": 7,
+    "inner_radius": 0.5,
+    "staggered_height": 0.2,
+    "smoothness": 0.75,
+    "randomness": 0.35,
+    "seed": 4
+   },
+   "Burst (12-Point)": {
+    "points": 12,
+    "inner_radius": 0.55,
+    "staggered_height": 0.35,
+    "smoothness": 0.0,
+    "randomness": 0.25,
+    "seed": 2
+   }
+  },
+  "description": "Star (Parametric): compositional star with wired inner_radius, staggered_height, smoothness, randomness, seed, scaling, placement, noise and miter border."
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {"default": 40.0, "integer": false, "label": "Size", "max": 1000000.0, "min": 0.0, "name": "target_size", "section": "Placement", "step": 1.0, "tooltip": "Size of the shape in mm."},
+   "visible": true,
+   "pos": [1300.0, 150.0],
+   "comment": "Exposed setting 'Size' (saved key target_size); scales the joined star."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [1820.0, 0.0],
+   "comment": "Exposed setting 'Angle' (saved key angle_deg); drives Place."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [1820.0, 150.0],
+   "comment": "Exposed setting 'Position X' (saved key pos_x); drives Place."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [1820.0, 300.0],
+   "comment": "Exposed setting 'Position Y' (saved key pos_y); drives Place."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [1820.0, 450.0],
+   "comment": "Exposed setting 'Flip X' (saved key flip_x); drives Place."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [1820.0, 600.0],
+   "comment": "Exposed setting 'Flip Y' (saved key flip_y); drives Place."
+  },
+  {
+   "id": "in_points",
+   "type": "graph_input_number",
+   "params": {"default": 5, "integer": true, "label": "Points", "max": 24, "min": 3, "name": "points", "section": "Shape", "step": 1, "tooltip": "Number of outer star points."},
+   "visible": true,
+   "pos": [-260.0, -150.0],
+   "comment": "Exposed setting 'Points' (saved key points); drives Radial Array count."
+  },
+  {
+   "id": "in_inner_radius",
+   "type": "graph_input_number",
+   "params": {"default": 0.42, "integer": false, "label": "Inner Radius", "max": 0.9, "min": 0.1, "name": "inner_radius", "section": "Shape", "step": 0.02, "tooltip": "Valley radius ratio relative to outer radius."},
+   "visible": true,
+   "pos": [-260.0, 0.0],
+   "comment": "Exposed setting 'Inner Radius' (saved key inner_radius); drives hub radius and arm width."
+  },
+  {
+   "id": "in_staggered_height",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Staggered Height", "max": 0.8, "min": 0.0, "name": "staggered_height", "section": "Shape", "step": 0.05, "tooltip": "Alternating long/short point reduction (0 = uniform)."},
+   "visible": true,
+   "pos": [-260.0, 150.0],
+   "comment": "Exposed setting 'Staggered Height' (saved key staggered_height); drives intermediate staggered star arms."
+  },
+  {
+   "id": "in_smoothness",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Smoothness", "max": 1.5, "min": 0.0, "name": "smoothness", "section": "Shape", "step": 0.05, "tooltip": "Tip and valley rounding (0 = crisp star, >1.0 overdrives)."},
+   "visible": true,
+   "pos": [-260.0, 300.0],
+   "comment": "Exposed setting 'Smoothness' (saved key smoothness); drives rounded tip caps and valley fillet."
+  },
+  {
+   "id": "in_randomness",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Randomness", "max": 2.0, "min": 0.0, "name": "randomness", "section": "Shape", "step": 0.05, "tooltip": "Per-point angular, radial, and valley randomness (>1.0 overdrives)."},
+   "visible": true,
+   "pos": [-260.0, 450.0],
+   "comment": "Exposed setting 'Randomness' (saved key randomness); drives organic star perturbation."
+  },
+  {
+   "id": "in_seed",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Variation Seed", "max": 9999, "min": 0, "name": "seed", "section": "Shape", "step": 1, "tooltip": "Seed for star point randomness."},
+   "visible": true,
+   "pos": [-260.0, 600.0],
+   "comment": "Exposed setting 'Variation Seed' (saved key seed); seeds organic star perturbation."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "perlin", "smooth_value", "organic_wave"], "default": "none", "label": "Noise type", "name": "noise_type", "section": "Advanced", "tooltip": "Roughens the outline with this noise; none leaves it clean."},
+   "visible": true,
+   "pos": [2340.0, 0.0],
+   "comment": "Exposed setting 'Noise type' (saved key noise_type); drives Noise."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Strength", "max": 50.0, "min": 0.0, "name": "noise_strength", "section": "Advanced", "step": 0.5, "tooltip": "Maximum displacement distance in mm."},
+   "visible": true,
+   "pos": [2340.0, 150.0],
+   "comment": "Exposed setting 'Strength' (saved key noise_strength); drives Noise."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {"default": 20.0, "integer": false, "label": "Scale", "max": 200.0, "min": 0.1, "name": "noise_scale", "section": "Advanced", "step": 5.0, "tooltip": "Size of the noise features in mm (smaller is tighter)."},
+   "visible": true,
+   "pos": [2340.0, 300.0],
+   "comment": "Exposed setting 'Scale' (saved key noise_scale); drives Noise."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {"default": 0, "integer": true, "label": "Seed", "max": 2147483647, "min": 0, "name": "noise_seed", "section": "Advanced", "step": 1, "tooltip": "Different seeds give different wobbles."},
+   "visible": true,
+   "pos": [2340.0, 450.0],
+   "comment": "Exposed setting 'Seed' (saved key noise_seed); drives Noise."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Octaves", "max": 4, "min": 1, "name": "noise_octaves", "section": "Advanced", "step": 1, "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."},
+   "visible": true,
+   "pos": [2340.0, 600.0],
+   "comment": "Exposed setting 'Octaves' (saved key noise_octaves); drives Noise."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {"default": 0.5, "integer": false, "label": "Roughness", "max": 0.9, "min": 0.1, "name": "noise_roughness", "section": "Advanced", "step": 0.1, "tooltip": "How much each finer layer adds."},
+   "visible": true,
+   "pos": [2340.0, 750.0],
+   "comment": "Exposed setting 'Roughness' (saved key noise_roughness); drives Noise."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Border offset", "max": 1000000.0, "min": -1000000.0, "name": "border_offset_mm", "section": "Advanced", "step": 0.5, "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."},
+   "visible": true,
+   "pos": [2860.0, 0.0],
+   "comment": "Exposed setting 'Border offset' (saved key border_offset_mm); drives Border."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {"choices": ["round", "miter"], "default": "miter", "label": "Border join", "name": "border_join", "section": "Advanced", "tooltip": "Corner style of the border offset: round or miter (squared)."},
+   "visible": true,
+   "pos": [2860.0, 150.0],
+   "comment": "Exposed setting 'Border join' (saved key border_join); drives Border."
+  },
+  {
+   "id": "m_hub_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.42, "b": 0.5},
+   "visible": true,
+   "pos": [0.0, 0.0],
+   "comment": "Hub radius = inner_radius * 0.5."
+  },
+  {
+   "id": "m_arm_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.42, "b": 0.55},
+   "visible": true,
+   "pos": [0.0, 120.0],
+   "comment": "Primary arm base width proportional to inner_radius."
+  },
+  {
+   "id": "m_arm_len",
+   "type": "math_2d",
+   "params": {"operation": "sub", "a": 0.52, "b": 0.21},
+   "visible": true,
+   "pos": [0.0, 240.0],
+   "comment": "Primary arm length from hub edge to outer radius 0.5."
+  },
+  {
+   "id": "m_arm_r",
+   "type": "math_2d",
+   "params": {"operation": "lerp", "a": 0.5, "b": 0.21, "t": 0.5},
+   "visible": true,
+   "pos": [0.0, 360.0],
+   "comment": "Radial array placement radius for primary arms."
+  },
+  {
+   "id": "m_smooth_cap_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.0, "b": 0.06},
+   "visible": true,
+   "pos": [0.0, 480.0],
+   "comment": "Tip rounding cap radius from smoothness."
+  },
+  {
+   "id": "m_smooth_cap_safe",
+   "type": "math_2d",
+   "params": {"operation": "max", "a": 0.0, "b": 0.005},
+   "visible": true,
+   "pos": [180.0, 480.0],
+   "comment": "Clamp tip cap radius positive for CircleNode."
+  },
+  {
+   "id": "m_stagger_scale",
+   "type": "math_2d",
+   "params": {"operation": "lerp", "a": 1.0, "b": 0.35, "t": 0.0},
+   "visible": true,
+   "pos": [0.0, 600.0],
+   "comment": "Secondary arm length scale from staggered_height."
+  },
+  {
+   "id": "m_stagger_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.35, "b": 1.0},
+   "visible": true,
+   "pos": [180.0, 600.0],
+   "comment": "Radial array placement radius for staggered arms."
+  },
+  {
+   "id": "m_stagger_angle_step",
+   "type": "math_2d",
+   "params": {"operation": "div", "a": 180.0, "b": 5.0},
+   "visible": true,
+   "pos": [0.0, 720.0],
+   "comment": "Half-step angular offset 180 / points."
+  },
+  {
+   "id": "m_stagger_start_angle",
+   "type": "math_2d",
+   "params": {"operation": "add", "a": 90.0, "b": 36.0},
+   "visible": true,
+   "pos": [180.0, 720.0],
+   "comment": "Start angle for staggered intermediate arms."
+  },
+  {
+   "id": "m_rand_mm",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.0, "b": 0.04},
+   "visible": true,
+   "pos": [1300.0, 300.0],
+   "comment": "Randomness displacement fraction."
+  },
+  {
+   "id": "m_rand_strength",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 0.0, "b": 40.0},
+   "visible": true,
+   "pos": [1480.0, 300.0],
+   "comment": "Randomness displacement in mm."
+  },
+  {
+   "id": "m_rand_scale",
+   "type": "math_2d",
+   "params": {"operation": "mul", "a": 40.0, "b": 0.35},
+   "visible": true,
+   "pos": [1480.0, 420.0],
+   "comment": "Organic wave scale proportional to target_size."
+  },
+  {
+   "id": "arm",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:ornaments/star_arm", "generator_params": {"arm_length": 0.31, "arm_width": 0.23}},
+   "visible": true,
+   "pos": [360.0, 0.0],
+   "comment": "Private Star Arm part generator producing one star point."
+  },
+  {
+   "id": "arm_scaled",
+   "type": "transform_2d",
+   "params": {"angle_deg": 0.0, "pivot_x": 0.0, "pivot_y": 0.0, "scale_x": 1.0, "scale_y": 1.0, "tx": 0.0, "ty": 0.0},
+   "visible": true,
+   "pos": [520.0, 0.0],
+   "comment": "Scales arm width/length dynamically from inner_radius."
+  },
+  {
+   "id": "tip_cap",
+   "type": "circle",
+   "params": {"center_x": 0.31, "center_y": 0.0, "filled": true, "radius": 0.005},
+   "visible": true,
+   "pos": [360.0, 220.0],
+   "comment": "Rounded tip cap circle driven by smoothness."
+  },
+  {
+   "id": "tip_cap_sw",
+   "type": "switch_2d",
+   "params": {"enabled": false},
+   "visible": true,
+   "pos": [520.0, 220.0],
+   "comment": "Enables rounded tip cap when smoothness > 0."
+  },
+  {
+   "id": "arm_final",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [680.0, 0.0],
+   "comment": "Unions star arm with optional smoothness tip cap."
+  },
+  {
+   "id": "array",
+   "type": "radial_array_2d",
+   "params": {"center_x": 0.0, "center_y": 0.0, "count": 5, "include_endpoint": false, "radius": 0.35, "rotate_items": true, "start_angle_deg": 90.0, "sweep_angle_deg": 360.0},
+   "visible": true,
+   "pos": [860.0, 0.0],
+   "comment": "Repeats the primary Star Arm radially around the center by Points."
+  },
+  {
+   "id": "arm_stagger",
+   "type": "transform_2d",
+   "params": {"angle_deg": 0.0, "pivot_x": 0.0, "pivot_y": 0.0, "scale_x": 0.7, "scale_y": 0.7, "tx": 0.0, "ty": 0.0},
+   "visible": true,
+   "pos": [680.0, 240.0],
+   "comment": "Shortened secondary arm for staggered star points."
+  },
+  {
+   "id": "array_stagger",
+   "type": "radial_array_2d",
+   "params": {"center_x": 0.0, "center_y": 0.0, "count": 5, "include_endpoint": false, "radius": 0.25, "rotate_items": true, "start_angle_deg": 126.0, "sweep_angle_deg": 360.0},
+   "visible": true,
+   "pos": [860.0, 240.0],
+   "comment": "Repeats the shortened staggered arms between primary arms."
+  },
+  {
+   "id": "stagger_sw",
+   "type": "switch_2d",
+   "params": {"enabled": false},
+   "visible": true,
+   "pos": [1020.0, 240.0],
+   "comment": "Enables staggered secondary arms when staggered_height > 0."
+  },
+  {
+   "id": "arms_all",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [1040.0, 0.0],
+   "comment": "Unions primary and optional staggered arms."
+  },
+  {
+   "id": "hub",
+   "type": "circle",
+   "params": {"center_x": 0.0, "center_y": 0.0, "filled": true, "radius": 0.21},
+   "visible": true,
+   "pos": [860.0, 440.0],
+   "comment": "Center hub circle driven by inner_radius."
+  },
+  {
+   "id": "join",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [1220.0, 0.0],
+   "comment": "Unions the radial star arms with the center hub circle into one closed outline."
+  },
+  {
+   "id": "scale",
+   "type": "scale_to_size_2d",
+   "params": {"center": true, "target_size": 40.0},
+   "visible": true,
+   "pos": [1560.0, 0.0],
+   "comment": "Uniformly scales the star to Size (target_size) in mm."
+  },
+  {
+   "id": "rand_noise",
+   "type": "noise_2d",
+   "params": {"noise_octaves": 1, "noise_roughness": 0.5, "noise_scale": 14.0, "noise_seed": 1, "noise_strength": 0.0, "noise_type": "organic_wave"},
+   "visible": true,
+   "pos": [1820.0, -140.0],
+   "comment": "Deterministic organic star randomness driven by randomness and seed."
+  },
+  {
+   "id": "place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2080.0, 0.0],
+   "comment": "Flips, rotates about the origin, then moves into position (Flip, Angle, Position)."
+  },
+  {
+   "id": "noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2600.0, 0.0],
+   "comment": "Organic wobble on every line, in mm (Noise settings)."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {"border_join": "miter"},
+   "visible": true,
+   "pos": [3120.0, 0.0],
+   "comment": "Miter-cornered offset outline around the star (Border offset, Border join)."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Outline", "Border"]},
+   "visible": true,
+   "pos": [3640.0, 0.0],
+   "comment": "Result handed back to the layer graph as Outline and Border."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_inner_radius", "from_socket": "Value", "to_node": "m_hub_r", "to_socket": "a"},
+  {"from_node": "m_hub_r", "from_socket": "Value", "to_node": "hub", "to_socket": "radius"},
+  {"from_node": "in_inner_radius", "from_socket": "Value", "to_node": "m_arm_w", "to_socket": "a"},
+  {"from_node": "m_hub_r", "from_socket": "Value", "to_node": "m_arm_len", "to_socket": "b"},
+  {"from_node": "m_hub_r", "from_socket": "Value", "to_node": "m_arm_r", "to_socket": "b"},
+  {"from_node": "in_smoothness", "from_socket": "Value", "to_node": "m_smooth_cap_r", "to_socket": "a"},
+  {"from_node": "m_smooth_cap_r", "from_socket": "Value", "to_node": "m_smooth_cap_safe", "to_socket": "a"},
+  {"from_node": "m_smooth_cap_safe", "from_socket": "Value", "to_node": "tip_cap", "to_socket": "radius"},
+  {"from_node": "tip_cap", "from_socket": "Shape", "to_node": "tip_cap_sw", "to_socket": "Shape"},
+  {"from_node": "in_smoothness", "from_socket": "Value", "to_node": "tip_cap_sw", "to_socket": "enabled"},
+  {"from_node": "arm", "from_socket": "Outline", "to_node": "arm_scaled", "to_socket": "Shape"},
+  {"from_node": "m_arm_w", "from_socket": "Value", "to_node": "arm_scaled", "to_socket": "scale_y"},
+  {"from_node": "arm_scaled", "from_socket": "Shape", "to_node": "arm_final", "to_socket": "A"},
+  {"from_node": "tip_cap_sw", "from_socket": "Shape", "to_node": "arm_final", "to_socket": "B"},
+  {"from_node": "arm_final", "from_socket": "Shape", "to_node": "array", "to_socket": "Shape"},
+  {"from_node": "in_points", "from_socket": "Value", "to_node": "array", "to_socket": "count"},
+  {"from_node": "m_arm_r", "from_socket": "Value", "to_node": "array", "to_socket": "radius"},
+  {"from_node": "in_staggered_height", "from_socket": "Value", "to_node": "m_stagger_scale", "to_socket": "t"},
+  {"from_node": "m_arm_r", "from_socket": "Value", "to_node": "m_stagger_r", "to_socket": "a"},
+  {"from_node": "m_stagger_scale", "from_socket": "Value", "to_node": "m_stagger_r", "to_socket": "b"},
+  {"from_node": "in_points", "from_socket": "Value", "to_node": "m_stagger_angle_step", "to_socket": "b"},
+  {"from_node": "m_stagger_angle_step", "from_socket": "Value", "to_node": "m_stagger_start_angle", "to_socket": "b"},
+  {"from_node": "arm_final", "from_socket": "Shape", "to_node": "arm_stagger", "to_socket": "Shape"},
+  {"from_node": "m_stagger_scale", "from_socket": "Value", "to_node": "arm_stagger", "to_socket": "scale_x"},
+  {"from_node": "m_stagger_scale", "from_socket": "Value", "to_node": "arm_stagger", "to_socket": "scale_y"},
+  {"from_node": "arm_stagger", "from_socket": "Shape", "to_node": "array_stagger", "to_socket": "Shape"},
+  {"from_node": "in_points", "from_socket": "Value", "to_node": "array_stagger", "to_socket": "count"},
+  {"from_node": "m_stagger_r", "from_socket": "Value", "to_node": "array_stagger", "to_socket": "radius"},
+  {"from_node": "m_stagger_start_angle", "from_socket": "Value", "to_node": "array_stagger", "to_socket": "start_angle_deg"},
+  {"from_node": "array_stagger", "from_socket": "Shape", "to_node": "stagger_sw", "to_socket": "Shape"},
+  {"from_node": "in_staggered_height", "from_socket": "Value", "to_node": "stagger_sw", "to_socket": "enabled"},
+  {"from_node": "array", "from_socket": "Shape", "to_node": "arms_all", "to_socket": "A"},
+  {"from_node": "stagger_sw", "from_socket": "Shape", "to_node": "arms_all", "to_socket": "B"},
+  {"from_node": "arms_all", "from_socket": "Shape", "to_node": "join", "to_socket": "A"},
+  {"from_node": "hub", "from_socket": "Shape", "to_node": "join", "to_socket": "B"},
+  {"from_node": "join", "from_socket": "Shape", "to_node": "scale", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "scale", "to_socket": "target_size"},
+  {"from_node": "in_randomness", "from_socket": "Value", "to_node": "m_rand_mm", "to_socket": "a"},
+  {"from_node": "m_rand_mm", "from_socket": "Value", "to_node": "m_rand_strength", "to_socket": "a"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "m_rand_strength", "to_socket": "b"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "m_rand_scale", "to_socket": "a"},
+  {"from_node": "scale", "from_socket": "Shape", "to_node": "rand_noise", "to_socket": "Layers"},
+  {"from_node": "m_rand_strength", "from_socket": "Value", "to_node": "rand_noise", "to_socket": "noise_strength"},
+  {"from_node": "m_rand_scale", "from_socket": "Value", "to_node": "rand_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_seed", "from_socket": "Value", "to_node": "rand_noise", "to_socket": "noise_seed"},
+  {"from_node": "rand_noise", "from_socket": "Layers", "to_node": "place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "place", "to_socket": "flip_y"},
+  {"from_node": "place", "from_socket": "Layers", "to_node": "noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "noise", "to_socket": "noise_roughness"},
+  {"from_node": "noise", "from_socket": "Layers", "to_node": "border", "to_socket": "Layers"},
+  {"from_node": "in_border_offset_mm", "from_socket": "Value", "to_node": "border", "to_socket": "border_offset_mm"},
+  {"from_node": "in_border_join", "from_socket": "Value", "to_node": "border", "to_socket": "border_join"},
+  {"from_node": "noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Outline"},
+  {"from_node": "border", "from_socket": "Cut", "to_node": "out", "to_socket": "Border"}
+ ]
+}

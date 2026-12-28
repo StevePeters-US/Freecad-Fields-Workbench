@@ -5,8 +5,8 @@ import math
 import numpy as np
 from collections import defaultdict, deque
 
-# Re-exported so every existing `from freecad.fields.core.sdf.sdf.cage import X` keeps working
-# after the ST-006 split. Do not prune this list without grepping first --
+# Re-exported so every existing `from freecad.fields.core.sdf.sdf.cage import X` keeps working.
+# Do not prune this list without grepping first --
 # several entries are private names imported by tools and tests.
 from freecad.fields.core.sdf.sdf.cage_topology import (  # noqa: F401
     MAX_CAGE_FACES, HandleType, Vertex, Face, HalfEdge, CageTopology,
@@ -24,14 +24,26 @@ from freecad.fields.core.sdf.sdf.cage_patch_math import (  # noqa: F401
     _closest_on_bilinear_batch, _closest_on_face_batch, _closest_on_tri_face_batch,
 )
 
-class BVHNode:
-    def __init__(self, face_indices, bmin, bmax):
-        self.face_indices = face_indices
-        self.bmin = bmin
-        self.bmax = bmax
-        self.left = None
-        self.right = None
-        self.face_count = 0
+#: Cells along each patch side in the tessellation that signs a "winding" cage.
+WINDING_SUBDIVISIONS = 6
+
+#: Point-triangle pairs solved at once by the winding number (bounds its memory).
+_WINDING_PAIRS = 400_000
+
+
+def _solid_angle_winding(tris, q):
+    """Winding number of the triangles (T, 3, 3) at the points `q` (N, 3)."""
+    out = np.empty(len(q), dtype=np.float64)
+    block = max(1, _WINDING_PAIRS // len(tris))
+    for start in range(0, len(q), block):
+        p = q[start:start + block, None, :]
+        a, b, c = (tris[None, :, k, :] - p for k in range(3))
+        al, bl, cl = (np.sqrt(np.einsum("ijk,ijk->ij", x, x)) for x in (a, b, c))
+        det = np.einsum("ijk,ijk->ij", np.cross(a, b), c)
+        denom = (al * bl * cl + np.einsum("ijk,ijk->ij", a, b) * cl
+                 + np.einsum("ijk,ijk->ij", b, c) * al + np.einsum("ijk,ijk->ij", c, a) * bl)
+        out[start:start + block] = np.arctan2(det, denom).sum(axis=1) / (2.0 * np.pi)
+    return out
 
 
 #: A float32 cage bake costs nx*ny*nz*4 bytes and there is one per converted solid,
@@ -44,6 +56,15 @@ BAKE_MEMORY_BUDGET_MB = 16
 #: (C2S-016). Consequence: get_model_tolerance() can only ever *coarsen* the
 #: bake, never refine it.
 MIN_BAKE_CELL_MM = 0.5
+#: Points along each side of a face that tell which faces a query can skip.
+SURFACE_SAMPLES = 12
+#: The bake solves every how-many-th point along an axis first (`_volume_on`).
+BAKE_STRIDE = 4
+#: Points a bake solves together.
+BAKE_BLOCK = 12000
+#: Memory for the volumes of cages baked before (`_kept_volume`).
+KEPT_VOLUMES_MB = 256
+_kept_volumes = {}
 
 
 class SdfCageField(SdfField):
@@ -562,34 +583,112 @@ class SdfCageField(SdfField):
 
         T = self.vertices[np.asarray(tris, dtype=np.int64)]
         vol = float(np.einsum("ij,ij->i", np.cross(T[:, 0], T[:, 1]), T[:, 2]).sum())
+        flip = -1.0 if vol < 0.0 else 1.0
         if vol < 0.0:
             T = T[:, ::-1, :]
         self._winding_tris = np.ascontiguousarray(T, dtype=np.float64)  # (T, 3, 3)
+
+        # Which way each face ended up, for its lens (_winding_lenses).
+        signs, ti = [], 0
+        for f in self._face_verts:
+            if len(f) not in (3, 4):
+                signs.append(flip)
+                continue
+            first = [f[0], f[1], f[2]]
+            signs.append(flip if tris[ti] == first else -flip)
+            ti += len(f) - 2
+        self._winding_face_signs = signs
         return self._winding_tris
 
-    def _compute_winding_number(self, q):
-        T_pts = self._cage_triangles()
-        if len(T_pts) == 0:
+    def _winding_lenses(self, patch_type):
+        """(lenses, tolerance) for the winding number of the curved surface.
+
+        A lens is (bmin, bmax, sign, triangles): the closed shell between a face's patch and
+        the flat triangles `_cage_triangles` uses for it. Its winding number is 0 outside its
+        box, so only the points in the box pay for it. `tolerance` bounds how far the
+        tessellation is from the patches.
+        """
+        cached = getattr(self, "_winding_lens_cache", None)
+        if cached is not None and cached[0] == patch_type:
+            return cached[1], cached[2]
+
+        self._cage_triangles()
+        S = WINDING_SUBDIVISIONS
+        lenses, sag = [], 0.0
+
+        def side(a, b):
+            """Fill between edge a-b's curve and its chord, fanned from the lower vertex so
+            that the two faces on the edge cancel."""
+            P0, P1, P2, P3 = self._edge_bezier_for_pair(min(a, b), max(a, b))
+            curve = _bez3_b(P0, P1, P2, P3, np.arange(S + 1) / S)
+            fan = [(curve[0], curve[k + 1], curve[k]) for k in range(1, S)]
+            return fan if a < b else [(x, z, y) for x, y, z in fan]
+
+        for fi, f in enumerate(self._face_verts):
+            ctrl = self._face_cached_ctrl_pts[fi]
+            if ctrl is None:
+                continue
+            fine = []
+            if len(f) == 4:
+                steps = np.linspace(0.0, 1.0, 2 * S + 1)
+                s, t = (x.ravel() for x in np.meshgrid(steps, steps, indexing="ij"))
+                grid = _eval_patch_grad_b(*ctrl, s, t, patch_type)[0].reshape((2 * S + 1, 2 * S + 1, 3))
+                g = grid[::2, ::2]
+                sag = max(sag,
+                          np.linalg.norm(grid[1::2, 1::2] - (g[:-1, :-1] + g[1:, 1:]) / 2, axis=-1).max(),
+                          np.linalg.norm(grid[1::2, ::2] - (g[:-1] + g[1:]) / 2, axis=-1).max(),
+                          np.linalg.norm(grid[::2, 1::2] - (g[:, :-1] + g[:, 1:]) / 2, axis=-1).max())
+                for a in range(S):
+                    for b in range(S):
+                        fine.append((g[a, b], g[a + 1, b], g[a + 1, b + 1]))
+                        fine.append((g[a, b], g[a + 1, b + 1], g[a, b + 1]))
+                v = self.vertices[list(f)]
+                flat = [(v[0], v[1], v[2]), (v[0], v[2], v[3])]
+            else:
+                g = {(i, j): _bez_tri3(*ctrl, i / S, j / S, (S - i - j) / S)
+                     for i in range(S + 1) for j in range(S + 1 - i)}
+                for i in range(S):
+                    for j in range(S - i):
+                        cells = [((i, j), (i + 1, j), (i, j + 1))]
+                        if j < S - 1 - i:
+                            cells.append(((i + 1, j), (i + 1, j + 1), (i, j + 1)))
+                        for cell in cells:
+                            tri = tuple(g[k] for k in cell)
+                            fine.append(tri)
+                            u, w = (sum(k[n] for k in cell) / (3.0 * S) for n in (0, 1))
+                            middle = _bez_tri3(*ctrl, u, w, 1.0 - u - w)
+                            sag = max(sag, np.linalg.norm(middle - sum(tri) / 3.0))
+                flat = [tuple(self.vertices[list(f)])]
+            shell = fine + [(x, z, y) for x, y, z in flat]
+            for i in range(len(f)):
+                shell += side(f[i], f[(i + 1) % len(f)])
+            tris = np.array(shell, dtype=np.float64)
+            size = np.ptp(tris.reshape((-1, 3)), axis=0)
+            flat_face = np.abs(np.linalg.det(tris - tris[0, 0])).sum() <= 1e-9 * max(1.0, size.max() ** 3)
+            if not flat_face:
+                lenses.append((tris.reshape((-1, 3)).min(axis=0), tris.reshape((-1, 3)).max(axis=0),
+                               self._winding_face_signs[fi], tris))
+
+        tolerance = 1.5 * float(sag) + 1e-3
+        self._winding_lens_cache = (patch_type, lenses, tolerance)
+        return lenses, tolerance
+
+    def _compute_winding_number(self, q, patch_type=0):
+        """Winding number of the patch surface at the points `q` (N, 3)."""
+        flat = self._cage_triangles()
+        if len(flat) == 0:
             return np.zeros(len(q), dtype=np.float64)
-        
-        N = len(q)
-        a = T_pts[None, :, 0, :] - q[:, None, :]
-        b = T_pts[None, :, 1, :] - q[:, None, :]
-        c = T_pts[None, :, 2, :] - q[:, None, :]
-        
-        al = np.linalg.norm(a, axis=-1)
-        bl = np.linalg.norm(b, axis=-1)
-        cl = np.linalg.norm(c, axis=-1)
-        
-        det = np.sum(np.cross(a, b) * c, axis=-1)
-        denom = al * bl * cl + np.sum(a * b, axis=-1) * cl + np.sum(b * c, axis=-1) * al + np.sum(c * a, axis=-1) * bl
-        
-        omega = 2.0 * np.arctan2(det, denom)
-        omega_sum = np.sum(omega, axis=1)
-        return omega_sum / (4.0 * np.pi)
+        w = _solid_angle_winding(flat, q)
+        for bmin, bmax, sign, tris in self._winding_lenses(patch_type)[0]:
+            inside = np.all((q >= bmin) & (q <= bmax), axis=1)
+            if inside.any():
+                w[inside] += sign * _solid_angle_winding(tris, q[inside])
+        return w
 
     def recompute_face_aabbs(self):
         self._winding_tris = None
+        self._winding_lens_cache = None
+        self._surface_tree = None
         self._baked_volume = None
         self.geometry_version = getattr(self, "geometry_version", 0) + 1
         self._face_aabbs = []
@@ -611,7 +710,7 @@ class SdfCageField(SdfField):
             bmax = np.max(pts, axis=0)
             self._face_aabbs.append((bmin, bmax))
 
-        # CP-019: Cache whole-cage AABB
+        # Cache whole-cage AABB
         if len(self.vertices) > 0:
             all_pts = np.vstack([self.vertices, self.handles])
             self._cage_aabb = (np.min(all_pts, axis=0), np.max(all_pts, axis=0))
@@ -696,6 +795,33 @@ class SdfCageField(SdfField):
         res = self._evaluate_local_grid(q_batch, patch_type=patch_type, simplify=simplify)
         return float(res[0])
 
+    def _surface_samples(self, patch_type):
+        """(a k-d tree of SURFACE_SAMPLES x SURFACE_SAMPLES points on every face, the faces' lower
+        corners, their upper ones). A patch can bulge out of its control points' box, so the
+        corners take in its points as well, and a little more for what lies between them."""
+        cached = getattr(self, "_surface_tree", None)
+        if cached is not None and cached[0] == patch_type:
+            return cached[1:]
+        from scipy.spatial import cKDTree
+        side = np.linspace(0.0, 1.0, SURFACE_SAMPLES)
+        s, t = (x.ravel() for x in np.meshgrid(side, side, indexing="ij"))
+        lo, hi = (np.array([box[k] for box in self._face_aabbs], dtype=np.float64) for k in (0, 1))
+        found = [self.vertices[sorted({v for f in self._face_verts for v in f})]]
+        for i, (f, ctrl) in enumerate(zip(self._face_verts, self._face_cached_ctrl_pts)):
+            if ctrl is None or len(f) not in (3, 4):
+                continue
+            if len(f) == 4:
+                pts = _eval_patch_grad_b(*ctrl, s, t, patch_type)[0]
+            else:
+                inside = s + t <= 1.0 + 1e-9
+                pts = np.array([_bez_tri3(*ctrl, a, b, 1.0 - a - b) for a, b in zip(s[inside], t[inside])])
+            found.append(pts)
+            slack = 0.02 * np.ptp(pts, axis=0).max()
+            lo[i] = np.minimum(lo[i], pts.min(axis=0) - slack)
+            hi[i] = np.maximum(hi[i], pts.max(axis=0) + slack)
+        self._surface_tree = (patch_type, cKDTree(np.concatenate(found)), lo, hi)
+        return self._surface_tree[1:]
+
     def _evaluate_local_grid(self, q, patch_type=None, simplify=None):
         if patch_type is None:
             from freecad.fields.core.fld_settings import get_cage_patch_type
@@ -710,8 +836,9 @@ class SdfCageField(SdfField):
         best_d = np.full(N, 1e30, dtype=np.float64)
         best_signed = np.full(N, 1e30, dtype=np.float64)
 
-        # CP-019: Far-field AABB shortcut
+        # Far-field AABB shortcut
         FAR_MARGIN = 5.0
+        far = np.zeros(N, dtype=bool)
         if getattr(self, "_cage_aabb", None) is not None:
             bmin, bmax = self._cage_aabb
             diff_min = bmin[None, :] - q
@@ -727,18 +854,18 @@ class SdfCageField(SdfField):
         if not self._face_aabbs:
             return np.zeros(N, dtype=np.float32)
 
-        bmins = np.array([aabb[0] for aabb in self._face_aabbs])
-        bmaxs = np.array([aabb[1] for aabb in self._face_aabbs])
-
+        tree, bmins, bmaxs = self._surface_samples(patch_type)
         diff_min = bmins[None, :, :] - q[:, None, :]
         diff_max = q[:, None, :] - bmaxs[None, :, :]
         d_box = np.sqrt(np.sum(np.maximum(0.0, np.maximum(diff_min, diff_max))**2, axis=-1))
 
         face_order = np.argsort(d_box.min(axis=0))
+        # No face is asked whose box is further than some point of the surface.
+        reach = tree.query(q)[0] * (1.0 + 1e-6) + 1e-6
 
         _missing_edges = 0
         for fi in face_order:
-            mask = d_box[:, fi] < best_d
+            mask = d_box[:, fi] < np.minimum(best_d, reach)
             if not mask.any():
                 continue
 
@@ -779,19 +906,25 @@ class SdfCageField(SdfField):
                 better_hit = hit[better]
                 better_norm = norm[better]
 
-                if getattr(self, "sign_mode", "closest") == "winding":
-                    w = self._compute_winding_number(better_q)
-                    winding_sign = np.where(w >= 0.5, -1.0, 1.0)
-                    closest_sign = np.where(((better_q - better_hit) * better_norm).sum(-1) >= 0.0, 1.0, -1.0)
-                    blend_mask = np.abs(w - 0.5) < 0.1
-                    sign = np.where(blend_mask, closest_sign, winding_sign)
-                else:
-                    sign = np.where(((better_q - better_hit) * better_norm).sum(-1) >= 0.0, 1.0, -1.0)
+                sign = np.where(((better_q - better_hit) * better_norm).sum(-1) >= 0.0, 1.0, -1.0)
                 better_signed = dist[better] * sign
 
                 idx = np.flatnonzero(mask)[better]
                 best_d[idx] = dist[better]
                 best_signed[idx] = better_signed
+
+        if getattr(self, "sign_mode", "closest") == "winding":
+            # The winding number signs every point but those on the surface, where the
+            # tessellation's error would show: they keep the closest patch's normal sign.
+            # Far points (beyond FAR_MARGIN) are outside already.
+            near = self._winding_lenses(patch_type)[1]
+            solved = np.flatnonzero((best_d > near) & ~far)
+            if len(solved):
+                w = self._compute_winding_number(q[solved], patch_type)
+                # About one half only beside an open sheet: there the closest patch's side counts.
+                sure = np.abs(w - 0.5) >= 0.1
+                solved, w = solved[sure], w[sure]
+                best_signed[solved] = np.where(w >= 0.5, -best_d[solved], best_d[solved])
 
         if _missing_edges:
             from freecad.fields.core import fld_logger
@@ -841,7 +974,8 @@ class SdfCageField(SdfField):
             self.vertices.copy(), self.handles.copy(), net.face_verts_flat, net.face_sizes,
             edges=list(self._edges), placement=self.placement,
             handle_types=list(self._handle_types),
-            edge_straight=list(self._edge_straight) if hasattr(self, "_edge_straight") else None)
+            edge_straight=list(self._edge_straight) if hasattr(self, "_edge_straight") else None,
+            edge_sharpness=list(self._edge_sharpness))
         clone.sign_mode = getattr(self, "sign_mode", "closest")
         clone.simplify = False
         clone.geometry_version = getattr(self, "geometry_version", 0) + 1
@@ -940,6 +1074,76 @@ class SdfCageField(SdfField):
 
         self.recompute_face_aabbs()
 
+    def _evaluate_many(self, points):
+        """`evaluate_grid` for a bake's many points: in blocks that fit the processor's cache, on
+        several cores (numpy lets go of the interpreter while it calculates)."""
+        if len(points) <= BAKE_BLOCK:
+            return self.evaluate_grid(points)
+        import os
+        from concurrent.futures import ThreadPoolExecutor
+        blocks = [points[i:i + BAKE_BLOCK] for i in range(0, len(points), BAKE_BLOCK)]
+        first = self.evaluate_grid(blocks[0])       # alone: it fills the caches the others read
+        with ThreadPoolExecutor(max(1, min(8, (os.cpu_count() or 2) - 1))) as pool:
+            return np.concatenate([first, *pool.map(self.evaluate_grid, blocks[1:])])
+
+    def _volume_on(self, zs, ys, xs):
+        """(nz, ny, nx) float32 distances on the grid of these axes: exact near the surface,
+        elsewhere interpolated from every BAKE_STRIDE-th point.
+
+        A distance changes by at most 1 mm per mm, so between points `s` apart the interpolated
+        value is off by less than sqrt(3) / 2 * s: a point whose value is further from 0 than
+        that is on the side it says. The band kept exact is that plus two cells.
+        """
+        def all_points(z, y, x):
+            gz, gy, gx = np.meshgrid(z, y, x, indexing="ij")
+            return np.column_stack([gx.ravel(), gy.ravel(), gz.ravel()])
+
+        axes = (zs, ys, xs)
+        shape = tuple(len(a) for a in axes)
+        if min(shape) <= 4 * BAKE_STRIDE:
+            return np.ascontiguousarray(self._evaluate_many(all_points(*axes)).astype(np.float32).reshape(shape))
+        picks = [np.unique(np.append(np.arange(0, n, BAKE_STRIDE), n - 1)) for n in shape]
+        vol = self._evaluate_many(all_points(*(a[p] for a, p in zip(axes, picks)))).reshape([len(p) for p in picks])
+        for k, (n, pick) in enumerate(zip(shape, picks)):       # linear along one axis at a time
+            at = np.arange(n)
+            hi = np.clip(np.searchsorted(pick, at), 1, len(pick) - 1)
+            f = (at - pick[hi - 1]) / (pick[hi] - pick[hi - 1])
+            f = f.reshape([-1 if i == k else 1 for i in range(3)])
+            vol = np.take(vol, hi - 1, axis=k) * (1.0 - f) + np.take(vol, hi, axis=k) * f
+        step = max(float(a[1] - a[0]) for a in axes)
+        near = np.nonzero(np.abs(vol) < (0.87 * BAKE_STRIDE + 2.0) * step)
+        vol = np.ascontiguousarray(vol, dtype=np.float32)
+        if len(near[0]):
+            vol[near] = self._evaluate_many(np.column_stack([xs[near[2]], ys[near[1]], zs[near[0]]]))
+        return vol
+
+    def _shape_digest(self, *more):
+        """A digest of everything `evaluate_grid` goes by, and of the arrays `more`."""
+        import hashlib
+        from freecad.fields.core.fld_settings import get_cage_patch_type
+        pl = self.placement
+        what = hashlib.sha1(repr((
+            self._face_verts, self._edges, self._edge_straight, self._edge_sharpness,
+            self.sign_mode, bool(getattr(self, "simplify", False)), get_cage_patch_type(),
+            None if pl is None else (pl.Base.x, pl.Base.y, pl.Base.z, *pl.Rotation.Q))).encode())
+        for a in (self.vertices, self.handles, *more):
+            what.update(repr(a.shape).encode() + np.ascontiguousarray(a).tobytes())
+        return what.hexdigest()
+
+    def _kept_volume(self, zs, ys, xs):
+        """`_volume_on`, or what it gave for a cage of the same shape: a rebuild of the part (a
+        cut, an undo, a stroke beside the cage) makes a new field of the same numbers, and a bake
+        takes seconds. Read-only: it is shared."""
+        key = self._shape_digest(zs, ys, xs)
+        vol = _kept_volumes.pop(key, None)
+        if vol is None:
+            vol = self._volume_on(zs, ys, xs)
+            vol.flags.writeable = False
+        _kept_volumes[key] = vol            # the last used is the last to go
+        while sum(v.nbytes for v in _kept_volumes.values()) > KEPT_VOLUMES_MB * 1024 * 1024:
+            _kept_volumes.pop(next(iter(_kept_volumes)))
+        return vol
+
     def bake_volume(self, resolution=None, pad_frac=0.05):
         """Bake the cage SDF onto a uniform 3D grid.
 
@@ -1026,11 +1230,7 @@ class SdfCageField(SdfField):
         ys = np.linspace(cmin.y, cmax.y, ny)
         zs = np.linspace(cmin.z, cmax.z, nz)
 
-        grid_z, grid_y, grid_x = np.meshgrid(zs, ys, xs, indexing='ij')
-        pts = np.column_stack([grid_x.ravel(), grid_y.ravel(), grid_z.ravel()])
-
-        vals = self.evaluate_grid(pts).astype(np.float32)
-        vol = np.ascontiguousarray(vals.reshape((nz, ny, nx)))
+        vol = self._kept_volume(zs, ys, xs)
 
         baked = {
             "nx": nx,
@@ -1053,15 +1253,22 @@ class SdfCageField(SdfField):
         """Cheap identity: no allocation, no copy. Bumps with geometry_version."""
         if len(self.vertices) == 0:
             return None
+        return f"cage_{self.field_uid}_{getattr(self, 'geometry_version', 0)}_{self._bake_setting()}"
+
+    def texture3d_content_key(self):
+        """The same for two cages of the same shape and bake setting."""
+        return f"cage_{self._shape_digest()}_{self._bake_setting()}" if len(self.vertices) else None
+
+    def _bake_setting(self):
         res = getattr(self, "bake_resolution", None)
         if res is None:
             from freecad.fields.core.fld_settings import (
                 get_voxel_grid_resolution, get_model_tolerance)
             res = f"auto{int(get_voxel_grid_resolution())}_{float(get_model_tolerance()):g}"
-        return f"cage_{self.field_uid}_{getattr(self, 'geometry_version', 0)}_{res}"
+        return res
 
     def texture3d_data(self):
-        """3D texture payload for SceneVolume bake: R32F distance grid."""
+        """3D texture payload for the volume bake: R32F distance grid."""
         baked = self.bake_volume(resolution=getattr(self, "bake_resolution", None))
         if not baked:
             return None
@@ -1095,17 +1302,16 @@ class SdfCageField(SdfField):
         func_name = ctx.get_unique_name("cage_lookup")
         helper_body = f"""
 float {func_name}(vec3 p) {{
-    vec3 uvw = (p - {u_cmin}) / max({u_cmax} - {u_cmin}, vec3(1e-6));
-    if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) {{
-        // Outside the baked box: an analytic distance to the box itself is a valid
-        // conservative underestimate, so the marcher still steps safely.
-        vec3 q = max({u_cmin} - p, p - {u_cmax});
-        return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
-    }}
+    // Outside the baked box: from its nearest point c the cage lies at a right angle or more to
+    // the way here, so its distance is at least the hypotenuse of the two. The way to c alone is
+    // nearly nothing beside the box, and a coarse voxel there took the box's side for a surface.
+    vec3 c = clamp(p, {u_cmin}, {u_cmax});
+    vec3 uvw = (c - {u_cmin}) / max({u_cmax} - {u_cmin}, vec3(1e-6));
     // Trilinear: map node [0, 1] to texel center [(0.5)/res, (res-0.5)/res]
     vec3 uvw_tex = (uvw * ({u_cres} - vec3(1.0)) + vec3(0.5)) / {u_cres};
     vec3 clamped_uvw = clamp(uvw_tex, vec3(0.5) / {u_cres}, ({u_cres} - vec3(0.5)) / {u_cres});
-    return texture({tex_name}, clamped_uvw).r;
+    float d = texture({tex_name}, clamped_uvw).r, away = length(p - c);
+    return (away > 0.0) ? length(vec2(away, max(d, 0.0))) : d;
 }}
 """
         ctx.add_custom_helper(func_name, helper_body)
