@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="ellipse2d" x1="8" y1="16" x2="56" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+  </defs>
+  <!-- Filled 2D Elliptical Profile Band with 2px Outline -->
+  <ellipse cx="32" cy="32" rx="24" ry="16" style="fill:url(#ellipse2d);stroke:#302b00;stroke-width:2"/>
+  <!-- 2px Inner Highlight -->
+  <ellipse cx="32" cy="32" rx="22" ry="14" style="fill:none;stroke:#fce94f;stroke-width:2"/>
+  <!-- Interior Cutout Showing 2D Profile Nature -->
+  <ellipse cx="32" cy="32" rx="16" ry="8" style="fill:#eeeeec;stroke:#302b00;stroke-width:2"/>
+  <!-- Minor & Major Axis Handles -->
+  <circle cx="32" cy="16" r="4" style="fill:#eeeeec;stroke:#302b00;stroke-width:2"/>
+  <circle cx="56" cy="32" r="4" style="fill:#fcaf3e;stroke:#321900;stroke-width:2"/>
+</svg>

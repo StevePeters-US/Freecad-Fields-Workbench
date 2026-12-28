@@ -1,20 +1,45 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 import FreeCAD
 from PySide import QtGui, QtWidgets, QtCore
+from freecad.fields.core.graph.modifier_access import one_undo_step
 from freecad.fields.tools.fld_base import DragTimerMixin
 from freecad.fields.tools.fld_sdf_tool_base import FldSdfModifierToolBase, DirectionGizmoMixin
 import os
 from freecad.fields.core import fld_logger
 from freecad.fields.core.input.fld_gui_utils import DynamicLimitSlider
 from freecad.fields.tools.primitive_creator_base import GIZMO_HIT_TOLERANCE_MULT
-from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
+from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip, set_param_key, make_checkbox
 from pivy import coin
+
+
+def heightmap_start_dir(current_path="") -> str:
+    """Where the image browser opens: the folder of the image already chosen,
+    else the addon's bundled textures. Passing "" drops the dialog in whatever
+    the process's cwd happens to be, which for FreeCAD is rarely useful."""
+    from freecad.fields import RESOURCES_DIR
+    if current_path:
+        folder = os.path.dirname(current_path)
+        if os.path.isdir(folder):
+            return folder
+    textures = os.path.join(RESOURCES_DIR, "Textures")
+    return textures if os.path.isdir(textures) else ""
+
+
+def ask_heightmap_image(parent=None, current_path="", title="Open Heightmap Image") -> str:
+    """The image file the user picks for a heightmap or a material, or "" when cancelled. The one
+    place the image file dialog opens (the Add command, the panel's Browse, the Image Texture
+    card); tests replace it."""
+    from PySide import QtWidgets
+    path, _ = QtWidgets.QFileDialog.getOpenFileName(
+        parent, title, heightmap_start_dir(current_path),
+        "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff);;All Files (*)")
+    return path or ""
 
 
 class PlainNumberLineEdit(QtWidgets.QLineEdit):
     """A bare-float line edit with mouse-wheel nudging -- no FreeCAD units.
 
-    Was `_QuantityLineEdit` (CR-051): despite the old name, this never parsed
+    Was `_QuantityLineEdit`: despite the old name, this never parsed
     `FreeCAD.Units.Quantity` the way `primitive_panel.QuantityLineEdit` does --
     it always used a plain `float(self.text())`. Its 3 call sites (`dir_x`/
     `dir_y`/`dir_z`) hold direction-vector components, which are genuinely
@@ -67,6 +92,7 @@ class HeightmapTaskPanel:
         img_layout.addWidget(self._img_preview)
 
         browse_btn = QtWidgets.QPushButton("Browse…")
+        set_param_key(browse_btn, "browse")
         browse_btn.clicked.connect(self._on_browse)
         img_layout.addWidget(browse_btn)
 
@@ -75,22 +101,29 @@ class HeightmapTaskPanel:
         p_layout = QtWidgets.QFormLayout(params_group)
         self.layout.addWidget(params_group)
 
-        self.amp_slider = DynamicLimitSlider(value=0.5, min_val=0.0, max_val=1.0, step=0.01, decimals=3)
+        self.amp_slider = DynamicLimitSlider(value=0.5, min_val=0.0, max_val=1.0, step=0.01, decimals=3, expressions=True,
+                                             key="amplitude")
         self.amp_slider.valueChanged.connect(self._on_params_changed)
         self.amp_slider.limitsChanged.connect(self._on_limits_changed)
         p_layout.addRow("Amplitude:", self.amp_slider)
+        self.tool.bind_expression(self.amp_slider, "amplitude")
 
-        self.sizex_slider = DynamicLimitSlider(value=100.0, min_val=1.0, max_val=500.0, step=1.0, decimals=1)
+        self.sizex_slider = DynamicLimitSlider(value=100.0, min_val=1.0, max_val=500.0, step=1.0, decimals=1, expressions=True,
+                                               key="size_x")
         self.sizex_slider.valueChanged.connect(self._on_params_changed)
         self.sizex_slider.limitsChanged.connect(self._on_limits_changed)
         p_layout.addRow("Size X:", self.sizex_slider)
+        self.tool.bind_expression(self.sizex_slider, "size_x")
 
-        self.sizey_slider = DynamicLimitSlider(value=100.0, min_val=1.0, max_val=500.0, step=1.0, decimals=1)
+        self.sizey_slider = DynamicLimitSlider(value=100.0, min_val=1.0, max_val=500.0, step=1.0, decimals=1, expressions=True,
+                                               key="size_y")
         self.sizey_slider.valueChanged.connect(self._on_params_changed)
         self.sizey_slider.limitsChanged.connect(self._on_limits_changed)
         p_layout.addRow("Size Y:", self.sizey_slider)
+        self.tool.bind_expression(self.sizey_slider, "size_y")
 
-        self.cutoff_slider = DynamicLimitSlider(value=0.0, min_val=-1.0, max_val=1.0, step=0.05, decimals=2)
+        self.cutoff_slider = DynamicLimitSlider(value=0.0, min_val=-1.0, max_val=1.0, step=0.05, decimals=2, expressions=True,
+                                                key="facing_cutoff")
         self.cutoff_slider.setToolTip(
             rich_tooltip(
                 "HeightmapTaskPanel",
@@ -102,33 +135,22 @@ class HeightmapTaskPanel:
         )
         self.cutoff_slider.valueChanged.connect(self._on_params_changed)
         p_layout.addRow("Facing Cutoff:", self.cutoff_slider)
+        self.tool.bind_expression(self.cutoff_slider, "facing_cutoff")
 
-        self.tile_check = QtWidgets.QCheckBox("Tile texture")
-        self.tile_check.setChecked(True)
-        self.tile_check.setToolTip(
-            rich_tooltip(
+        self.tile_check = make_checkbox(
+            "Tile texture",
+            checked=True,
+            tooltip=rich_tooltip(
                 "HeightmapTaskPanel",
                 QT_TRANSLATE_NOOP(
                     "HeightmapTaskPanel",
                     "Repeats the heightmap image across the surface. Unchecked clamps to the edges.",
                 ),
-            )
+            ),
+            key="tile",
         )
-        self.tile_check.stateChanged.connect(self._on_params_changed)
+        self.tile_check.toggled.connect(self._on_params_changed)
         p_layout.addRow("", self.tile_check)
-
-        self.group_btn = QtWidgets.QPushButton("Additive")
-        self.group_btn.clicked.connect(self._on_group_toggled)
-        self.group_btn.setToolTip(
-            rich_tooltip(
-                "HeightmapTaskPanel",
-                QT_TRANSLATE_NOOP(
-                    "HeightmapTaskPanel",
-                    "Switches the object between the additive and subtractive group.",
-                ),
-            )
-        )
-        p_layout.addRow("Group:", self.group_btn)
 
         # ── Direction ──────────────────────────────────────────────────────────
         dir_group = QtWidgets.QGroupBox("Displacement Direction")
@@ -136,16 +158,19 @@ class HeightmapTaskPanel:
         self.layout.addWidget(dir_group)
 
         self.dir_x = PlainNumberLineEdit()
+        set_param_key(self.dir_x, "direction.x")
         self.dir_x.step = 0.1
         self.dir_x.editingFinished.connect(self._on_dir_changed)
         dir_layout.addRow("X:", self.dir_x)
 
         self.dir_y = PlainNumberLineEdit()
+        set_param_key(self.dir_y, "direction.y")
         self.dir_y.step = 0.1
         self.dir_y.editingFinished.connect(self._on_dir_changed)
         dir_layout.addRow("Y:", self.dir_y)
 
         self.dir_z = PlainNumberLineEdit()
+        set_param_key(self.dir_z, "direction.z")
         self.dir_z.step = 0.1
         self.dir_z.editingFinished.connect(self._on_dir_changed)
         dir_layout.addRow("Z:", self.dir_z)
@@ -168,7 +193,7 @@ class HeightmapTaskPanel:
         for w in (self.dir_x, self.dir_y, self.dir_z):
             w.blockSignals(True)
 
-        # Limits are already initialized by FldHeightmapProxy.__init__
+        # Limits are already initialized by the modifier node
 
         self.amp_slider.setLimits(obj.AmplitudeMin, obj.AmplitudeMax)
         self.amp_slider.setValue(getattr(obj, "Amplitude", 5.0))
@@ -189,11 +214,15 @@ class HeightmapTaskPanel:
         self.tile_check.blockSignals(False)
         for w in (self.dir_x, self.dir_y, self.dir_z):
             w.blockSignals(False)
+        self.tool.refresh_expressions()
 
-        self.group_btn.setText(getattr(obj, "Group", "Additive"))
         self._update_image_preview(getattr(obj, "ImagePath", "") or "")
 
-    def _update_image_preview(self, path):
+    def _update_image_preview(self, stored):
+        """Show the image stored as `stored` (relative to the document, or absolute): its name
+        and a thumbnail; "Image not found: <name>" when it is set but the file is missing."""
+        from freecad.fields.core.sdf.sdf.heightmap import resolve_heightmap_path
+        path = resolve_heightmap_path(stored, self._doc()) if stored else ""
         if path and os.path.isfile(path):
             self._img_name_label.setText(os.path.basename(path))
             pix = QtGui.QPixmap(path)
@@ -202,40 +231,36 @@ class HeightmapTaskPanel:
                                     QtCore.Qt.SmoothTransformation)
                 self._img_preview.setPixmap(scaled)
                 return
+        elif stored:
+            self._img_name_label.setText(f"Image not found: {os.path.basename(str(stored))}")
+            self._img_preview.setPixmap(QtGui.QPixmap())
+            return
         self._img_name_label.setText("No image loaded")
         self._img_preview.setPixmap(QtGui.QPixmap())
 
     # ── Signal handlers ───────────────────────────────────────────────────────
 
-    @staticmethod
-    def _browse_start_dir(current_path=""):
-        """Where the image browser opens: the folder of the image already chosen,
-        else the addon's bundled textures. Passing "" drops the dialog in whatever
-        the process's cwd happens to be, which for FreeCAD is rarely useful."""
-        import os
-        from freecad.fields import RESOURCES_DIR
-        if current_path:
-            folder = os.path.dirname(current_path)
-            if os.path.isdir(folder):
-                return folder
-        textures = os.path.join(RESOURCES_DIR, "Textures")
-        return textures if os.path.isdir(textures) else ""
+    def _doc(self):
+        """The document of the node being edited, or None."""
+        return getattr(self.tool._target_obj, "Document", None)
 
     def _on_browse(self):
+        from freecad.fields.core.sdf.sdf.heightmap import (
+            heightmap_store_path, resolve_heightmap_path)
         obj = self.tool._target_obj
         if not obj:
             return
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self.form, "Open Heightmap Image", self._browse_start_dir(getattr(obj, "ImagePath", "") or ""),
-            "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff);;All Files (*)"
-        )
+        current = resolve_heightmap_path(getattr(obj, "ImagePath", "") or "", self._doc())
+        import freecad.fields.tools.heightmap_tool as heightmap_tool
+        path = heightmap_tool.ask_heightmap_image(self.form, current)
         if not path:
             return
-        obj.ImagePath = path
-        self._update_image_preview(path)
+        obj.ImagePath = heightmap_store_path(path, self._doc())
+        self._update_image_preview(obj.ImagePath)
         self.tool._commit_changes()
 
-    def _on_params_changed(self):
+    @one_undo_step
+    def _on_params_changed(self, *_):
         obj = self.tool._target_obj
         if not obj:
             return
@@ -246,6 +271,7 @@ class HeightmapTaskPanel:
         obj.Tile = self.tile_check.isChecked()
         self.tool._commit_changes()
 
+    @one_undo_step
     def _on_limits_changed(self, _min, _max):
         obj = self.tool._target_obj
         if not obj:
@@ -256,14 +282,7 @@ class HeightmapTaskPanel:
         obj.SizeMax = self.sizex_slider._max_spin.value()
         self.tool._commit_changes()
 
-    def _on_group_toggled(self):
-        obj = self.tool._target_obj
-        if not obj or not hasattr(obj, "Group"):
-            return
-        obj.Group = "Subtractive" if getattr(obj, "Group", "Additive") == "Additive" else "Additive"
-        self.group_btn.setText(obj.Group)
-        self.tool._commit_changes()
-
+    @one_undo_step
     def _on_dir_changed(self):
         import math
         try:
@@ -309,33 +328,15 @@ class HeightmapTaskPanel:
 # ── Tool ──────────────────────────────────────────────────────────────────────
 
 class HeightmapTool(DirectionGizmoMixin, FldSdfModifierToolBase, DragTimerMixin):
-    SNAPSHOT_PROPERTIES = [
-        ("ImagePath", ""),
-        ("Amplitude", 5.0),
-        ("SizeX", 100.0),
-        ("SizeY", 100.0),
-        ("FacingCutoff", 0.0),
-        ("Tile", True),
-        ("Group", "Additive"),
-        ("DirectionX", 0.0),
-        ("DirectionY", 0.0),
-        ("DirectionZ", 1.0),
-        ("OriginX", 0.0),
-        ("OriginY", 0.0),
-        ("OriginZ", 0.0),
-    ]
-
     def get_command_id(self):
         return "Fields_EditObject"
 
-    def get_handled_types(self):
-        return ["FldHeightmapProxy"]
-
     def _gizmo_pivot(self):
+        """The world centre: the node's Origin, mapped out of its param frame."""
         obj = self._target_obj
-        if obj and hasattr(obj, "OriginX"):
-            return FreeCAD.Vector(obj.OriginX, obj.OriginY, obj.OriginZ)
-        return super()._gizmo_pivot()
+        if not obj:
+            return FreeCAD.Vector(0, 0, 0)
+        return obj.param_transform().world_point(FreeCAD.Vector(obj.OriginX, obj.OriginY, obj.OriginZ))
 
     def _gizmo_origin_prop_names(self):
         return ("OriginX", "OriginY", "OriginZ")
@@ -352,10 +353,6 @@ class HeightmapTool(DirectionGizmoMixin, FldSdfModifierToolBase, DragTimerMixin)
 
     def _make_panel(self):
         return HeightmapTaskPanel(self)
-
-    def _after_group_toggle(self, obj):
-        super()._after_group_toggle(obj)
-        self._draw_visuals()
 
     def edit_object(self, obj):
         super().edit_object(obj)
@@ -375,6 +372,12 @@ class HeightmapTool(DirectionGizmoMixin, FldSdfModifierToolBase, DragTimerMixin)
         self._draw_direction_arrow()
         self._draw_amp_sphere()
 
+    def _remove_node_visuals(self):
+        super()._remove_node_visuals()
+        if self._amp_sphere_root:
+            self.points_root.removeChild(self._amp_sphere_root)
+            self._amp_sphere_root = self._amp_sphere_node = None
+
     def _draw_amp_sphere(self):
         """Draw a draggable sphere at origin + direction * amplitude."""
         if self._amp_sphere_root:
@@ -386,20 +389,12 @@ class HeightmapTool(DirectionGizmoMixin, FldSdfModifierToolBase, DragTimerMixin)
         self.points_root.addChild(self._amp_sphere_root)
 
         obj = self._target_obj
-        if not obj:
+        if not obj or self._node_gone():
             return
 
-        source = getattr(obj, "Source", None)
-        origin = source.Placement.Base if source else FreeCAD.Vector(0, 0, 0)
-        dir_vec = FreeCAD.Vector(obj.DirectionX, obj.DirectionY, obj.DirectionZ)
-        if dir_vec.Length < 1e-8:
-            dir_vec = FreeCAD.Vector(0, 0, 1)
-        else:
-            dir_vec.normalize()
-        sphere_pos = origin + dir_vec * getattr(obj, "Amplitude", 5.0)
+        sphere_pos = self._get_amp_sphere_pos()
 
-        grp = getattr(obj, "Group", "Additive")
-        color = (1.0, 0.9, 0.2) if grp != "Subtractive" else (0.2, 1.0, 0.6)
+        color = (1.0, 0.9, 0.2)
 
         mat = coin.SoMaterial()
         mat.diffuseColor.setValue(*color)
@@ -418,29 +413,18 @@ class HeightmapTool(DirectionGizmoMixin, FldSdfModifierToolBase, DragTimerMixin)
 
     def _get_amp_sphere_pos(self):
         obj = self._target_obj
-        if not obj:
+        if not obj or self._node_gone():
             return None
-        source = getattr(obj, "Source", None)
-        origin = source.Placement.Base if source else FreeCAD.Vector(0, 0, 0)
-        dir_vec = FreeCAD.Vector(obj.DirectionX, obj.DirectionY, obj.DirectionZ)
-        if dir_vec.Length < 1e-8:
-            dir_vec = FreeCAD.Vector(0, 0, 1)
-        else:
-            dir_vec.normalize()
+        origin, dir_vec = self._get_origin_and_dir()
         return origin + dir_vec * getattr(obj, "Amplitude", 5.0)
 
     def _get_origin_and_dir(self):
+        """The amplitude sphere's base and axis, in world: the gizmo pivot (the node's Origin)
+        and the arrow's unit direction (the param-frame Direction, +Z when zero)."""
         obj = self._target_obj
         if not obj:
             return FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(0, 0, 1)
-        source = getattr(obj, "Source", None)
-        origin = source.Placement.Base if source else FreeCAD.Vector(0, 0, 0)
-        dir_vec = FreeCAD.Vector(obj.DirectionX, obj.DirectionY, obj.DirectionZ)
-        if dir_vec.Length < 1e-8:
-            dir_vec = FreeCAD.Vector(0, 0, 1)
-        else:
-            dir_vec.normalize()
-        return origin, dir_vec
+        return self._gizmo_pivot(), self._gizmo_direction_vector()
 
     # ── Input handling ────────────────────────────────────────────────────────
 
@@ -508,10 +492,6 @@ class HeightmapTool(DirectionGizmoMixin, FldSdfModifierToolBase, DragTimerMixin)
         self._commit_changes()
 
     # ── Commit / restore ──────────────────────────────────────────────────────
-
-    def _update_render_field(self, renderer, label, sdf_field):
-        renderer.register_heightmap_texture(label, getattr(self._target_obj, "ImagePath", "") or "")
-        super()._update_render_field(renderer, label, sdf_field)
 
     def _do_terminate(self):
         try:

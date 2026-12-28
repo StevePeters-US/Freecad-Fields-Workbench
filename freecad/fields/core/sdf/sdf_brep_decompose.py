@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """B-Rep face decomposition: TopoDS_Face -> Bezier/Coons patch specs.
 
-Split out of sdf_brep_converter.py (CR-060) -- this is the geometry-decomposition
+Split out of sdf_brep_converter.py -- this is the geometry-decomposition
 half of the former "B-Rep and CSG to SDF converter": turning a sketch/wire/face into
 2D profiles and 3-/4-corner patch specifications, with exact analytic decomposers for
 planar, cylindrical and conical faces and a generic triangulated fallback for
@@ -502,7 +502,7 @@ def _triangulate_polygon(corners, edge_handles=None):
     return specs
 
 
-# NOT reusing sdf_prism.extrude_frame() for the ref/ex/ey frame built here (CR-027):
+# NOT reusing sdf_prism.extrude_frame() for the ref/ex/ey frame built here:
 # _cylinder_face_to_patch_specs's `is_reversed` probe takes the dot of a real
 # B-Rep-measured normal against `ex` specifically -- swapping to extrude_frame()'s
 # different seed-vector convention would rotate `ex` to point a different way for

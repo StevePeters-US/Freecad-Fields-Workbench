@@ -32,7 +32,7 @@ class SdfRendererDelegate:
     def on_prefs_changed(self, renderer, show_wire, lw):
         """Apply line-width/debug-visibility prefs to the SDF bbox/corner overlay.
 
-        CR-054: `show_wire` is SDF-specific (this delegate's own bbox/corner
+        `show_wire` is SDF-specific (this delegate's own bbox/corner
         wireframe toggle) -- `CurveRendererDelegate`/`CageSurfaceRendererDelegate`
         take just `(renderer, lw)`, not because they were left out of an update,
         but because neither has an equivalent overlay to gate. `fld_renderer.py`
@@ -86,6 +86,10 @@ class SdfRendererDelegate:
             h_style = coin.SoDrawStyle()
             h_style.lineWidth = 1
             h_style.linePattern = 0x0F0F
+            self._sdf_wire_style = h_style
+            # Wireframe toggle gates the bbox edge lines.
+            self._sdf_wide_switch = coin.SoSwitch()
+            self._sdf_wide_switch.addChild(corner_sep)
             corner_sep.addChild(h_style)
 
             self._sdf_handle_coords = coin.SoCoordinate3()
@@ -93,7 +97,12 @@ class SdfRendererDelegate:
             self._sdf_handle_lines = coin.SoLineSet()
             corner_sep.addChild(self._sdf_handle_lines)
 
-            sep.addChild(corner_sep)
+            from freecad.fields.core.fld_settings import get_show_wireframe, get_line_width
+            obj = getattr(renderer.vobj, "Object", None)
+            show_wire = getattr(obj, "ShowWireframe", get_show_wireframe())
+            self._sdf_wide_switch.whichChild = 0 if show_wire else -1
+            h_style.lineWidth = get_line_width()
+            sep.addChild(self._sdf_wide_switch)
 
             # Wrapper switch for debug visuals (bbox + corners)
             from freecad.fields.core.fld_settings import get_render_debug_mode

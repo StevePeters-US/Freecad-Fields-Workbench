@@ -1,10 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <!-- Base Shape -->
-    <path d="M 16 12 L 48 12 L 48 44 L 16 44 Z" style="fill:#e0e0e0;stroke:#000000;stroke-width:2"/>
-    <path d="M 24 20 L 56 20 L 56 52 L 24 52 Z" style="fill:#ffffff;stroke:#000000;stroke-width:1"/>
-    
-    <!-- Slice Plan Lines -->
-    <path d="M 4 32 L 60 32" style="fill:none;stroke:#ffaa00;stroke-width:3"/>
-    <path d="M 4 28 L 60 28" style="fill:none;stroke:#ffaa00;stroke-width:1;stroke-dasharray:2,2"/>
-    <path d="M 4 36 L 60 36" style="fill:none;stroke:#ffaa00;stroke-width:1;stroke-dasharray:2,2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="greySolid" x1="16" y1="8" x2="48" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="0.5" style="stop-color:#d3d7cf"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+  </defs>
+  <!-- Back halves of 3 Orange contour slices -->
+  <path d="M 8 20 A 24 4 0 0 1 56 20" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 8 20 A 24 4 0 0 1 56 20" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 8 32 A 24 4 0 0 1 56 32" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 8 32 A 24 4 0 0 1 56 32" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 8 44 A 24 4 0 0 1 56 44" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 8 44 A 24 4 0 0 1 56 44" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <!-- Aluminium Grey 3D Cylinder Silhouette -->
+  <path d="M 16 12 A 16 4 0 0 1 48 12 V 52 A 16 4 0 0 1 16 52 Z" style="fill:url(#greySolid);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 18 13 V 51 A 14 3 0 0 0 46 51 V 13" style="fill:none;stroke:#eeeeec;stroke-width:2;stroke-linecap:round"/>
+  <ellipse cx="32" cy="12" rx="16" ry="4" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2"/>
+  <!-- Front halves of 3 Orange contour slices -->
+  <path d="M 8 20 A 24 4 0 0 0 56 20" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 8 20 A 24 4 0 0 0 56 20" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 8 32 A 24 4 0 0 0 56 32" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 8 32 A 24 4 0 0 0 56 32" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 8 44 A 24 4 0 0 0 56 44" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 8 44 A 24 4 0 0 0 56 44" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
 </svg>

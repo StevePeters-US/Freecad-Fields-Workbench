@@ -1,15 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <radialGradient id="bendGrad" cx="30%" cy="30%" r="70%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#e0e0e0"/>
-        </radialGradient>
-    </defs>
-    <!-- Original straight horizontal bar (dashed) -->
-    <rect x="12" y="38" width="40" height="12" style="fill:none;stroke:#ffaa00;stroke-width:1.5;stroke-dasharray:3,3"/>
-    <!-- Bent arching bar -->
-    <path d="M 12 50 C 12 50, 20 22, 32 22 C 44 22, 52 50, 52 50 L 46 50 C 46 50, 40 32, 32 32 C 24 32, 18 50, 18 50 Z" style="fill:url(#bendGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Bend indicator arrow -->
-    <path d="M 32 44 Q 32 20, 32 14" style="fill:none;stroke:#ffaa00;stroke-width:2;stroke-linecap:round"/>
-    <path d="M 28 18 L 32 14 L 36 18" style="fill:none;stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="bendGrad" x1="12" y1="22" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="0.55" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Dashed Grey Horizontal Rest Bar Reference -->
+  <rect x="10" y="44" width="44" height="10" rx="2" style="fill:none;stroke:#888a85;stroke-width:2;stroke-dasharray:4,4"/>
+
+  <!-- Arched Rainbow-Bent Blue Modify Beam -->
+  <path d="M 8,50 C 12,18 52,18 56,50 L 46,52 C 44,30 20,30 18,52 Z" style="fill:url(#bendGrad);stroke:#0b1521;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+
+  <!-- 2px Inner Highlight Along Top Arch -->
+  <path d="M 10,49 C 14,21 50,21 54,49" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+
+  <!-- Upward Orange Bend Indicator Arrow -->
+  <line x1="32" y1="21" x2="32" y2="12" style="stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <line x1="32" y1="21" x2="32" y2="12" style="stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <polygon points="32,6 26,14 38,14" style="fill:#fcaf3e;stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
 </svg>

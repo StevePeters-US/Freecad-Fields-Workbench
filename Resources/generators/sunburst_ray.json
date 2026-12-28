@@ -1,0 +1,142 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:radial/sunburst_ray",
+  "name": "Sunburst Ray",
+  "category": "Radial",
+  "private": true,
+  "outputs": [
+   "Outline",
+   "Score"
+  ],
+  "presets": {},
+  "description": "Sunburst Ray: private part generator producing a single pointed sunburst ray and centre ridge score line."
+ },
+ "nodes": [
+  {
+   "id": "in_arm_width",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.03,
+    "integer": false,
+    "label": "Arm Width",
+    "max": 0.25,
+    "min": 0.005,
+    "name": "arm_width",
+    "section": "Shape",
+    "step": 0.005,
+    "tooltip": "Ray base width parameter."
+   },
+   "visible": true,
+   "pos": [
+    -300.0,
+    0.0
+   ],
+   "comment": "Exposed setting arm_width."
+  },
+  {
+   "id": "in_branch_length_ratio",
+   "type": "graph_input_number",
+   "params": {
+    "default": 0.35,
+    "integer": false,
+    "label": "Branch Length",
+    "max": 0.85,
+    "min": 0.1,
+    "name": "branch_length_ratio",
+    "section": "Shape",
+    "step": 0.02,
+    "tooltip": "Secondary ray proportion parameter."
+   },
+   "visible": true,
+   "pos": [
+    -300.0,
+    150.0
+   ],
+   "comment": "Exposed setting branch_length_ratio."
+  },
+  {
+   "id": "ray",
+   "type": "polyline",
+   "params": {
+    "closed": true,
+    "filled": true,
+    "points": [
+     [
+      0.0,
+      -0.045
+     ],
+     [
+      0.5,
+      0.0
+     ],
+     [
+      0.0,
+      0.045
+     ]
+    ]
+   },
+   "visible": true,
+   "pos": [
+    120.0,
+    0.0
+   ],
+   "comment": "Pointed triangular sunburst ray extending along +X to radius 0.5."
+  },
+  {
+   "id": "ridge",
+   "type": "polyline",
+   "params": {
+    "closed": false,
+    "filled": false,
+    "points": [
+     [
+      0.1,
+      0.0
+     ],
+     [
+      0.45,
+      0.0
+     ]
+    ]
+   },
+   "visible": true,
+   "pos": [
+    120.0,
+    220.0
+   ],
+   "comment": "Centre score ridge line along the sunburst ray."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {
+    "outputs": [
+     "Outline",
+     "Score"
+    ]
+   },
+   "visible": true,
+   "pos": [
+    520.0,
+    100.0
+   ],
+   "comment": "Emits the single sunburst ray Outline and Score."
+  }
+ ],
+ "wires": [
+  {
+   "from_node": "ray",
+   "from_socket": "Shape",
+   "to_node": "out",
+   "to_socket": "Outline"
+  },
+  {
+   "from_node": "ridge",
+   "from_socket": "Shape",
+   "to_node": "out",
+   "to_socket": "Score"
+  }
+ ]
+}

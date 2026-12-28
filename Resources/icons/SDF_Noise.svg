@@ -1,14 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <radialGradient id="noiseGrad" cx="30%" cy="30%" r="70%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#e0e0e0"/>
-        </radialGradient>
-    </defs>
-    
-    <!-- Base Shape Outline before modifier (dashed rectangle) -->
-    <rect x="14" y="24" width="36" height="26" style="fill:none;stroke:#ffaa00;stroke-width:1.5;stroke-dasharray:3,3"/>
-    
-    <!-- Shape deformed by sine wave noise (solid with gradient fill) -->
-    <path d="M 14 50 L 14 32 Q 18.5 24, 23 32 T 32 32 T 41 32 T 50 32 L 50 50 Z" style="fill:url(#noiseGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <radialGradient id="noiseBlob" cx="25" cy="24" r="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="0.55" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </radialGradient>
+  </defs>
+
+  <!-- 6-Lobe Sinusoidally Displaced Blue Modify Sphere/Blob -->
+  <path d="M 57,32 C 57,36.5 49.8,38 48,41 C 46.2,44 48.4,51.8 44.5,54 C 40.6,56.2 35.5,50 32,50 C 28.5,50 23.4,56.2 19.5,54 C 15.6,51.8 17.8,44 16,41 C 14.2,38 7,36.5 7,32 C 7,27.5 14.2,26 16,23 C 17.8,20 15.6,12.2 19.5,10 C 23.4,7.8 28.5,14 32,14 C 35.5,14 40.6,7.8 44.5,10 C 48.4,12.2 46.2,20 48,23 C 49.8,26 57,27.5 57,32 Z" style="fill:url(#noiseBlob);stroke:#0b1521;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+
+  <!-- 2px Inner Highlight Inset Contour -->
+  <path d="M 55,32 C 55,36 48,37.5 46,40 C 44,42.5 46.5,49.8 43.5,52 C 40,54.2 35,48 32,48 C 29,48 24,54.2 20.5,52 C 17.5,49.8 20,42.5 18,40 C 16,37.5 9,36 9,32 C 9,28 16,26.5 18,24 C 20,21.5 17.5,14.2 20.5,12 C 24,9.8 29,16 32,16 C 35,16 40,9.8 43.5,12 C 46.5,14.2 44,21.5 46,24 C 48,26.5 55,28 55,32 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+
+  <!-- Dashed Orange Undisturbed Base Sphere Circle Reference -->
+  <circle cx="32" cy="32" r="20" style="fill:none;stroke:#ce5c00;stroke-width:2;stroke-dasharray:4,4"/>
 </svg>

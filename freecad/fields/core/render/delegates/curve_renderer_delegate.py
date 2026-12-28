@@ -12,6 +12,7 @@ except ImportError:
 
 from freecad.fields.core.render.field_appearance import DEFAULT_ADDITIVE_COLOR
 from freecad.fields.core.render.delegates import add_to_scene
+from freecad.fields.core.graph.curve_access import is_curve_object, read_curve
 
 
 class CurveRendererDelegate:
@@ -24,7 +25,7 @@ class CurveRendererDelegate:
         self._dm_point_spheres = []  # FldPoint instances for control points and handles
 
     def on_prefs_changed(self, renderer, lw):
-        """Apply line-width prefs. No `show_wire` param (CR-054): unlike
+        """Apply line-width prefs. No `show_wire` param: unlike
         `SdfRendererDelegate`, this delegate has no debug wireframe overlay to
         gate -- see that delegate's `on_prefs_changed` docstring for why the
         arity differs deliberately across delegates.
@@ -65,7 +66,7 @@ class CurveRendererDelegate:
         if not coin: return
 
         if not self._ctrl_coords:
-            if hasattr(fp, "ShapeType") and fp.ShapeType == "curve":
+            if is_curve_object(fp):
                 self.setup_coin_overlay(renderer)
         if not self._ctrl_coords:
             return
@@ -76,20 +77,16 @@ class CurveRendererDelegate:
             fld_pt.undraw()
         self._dm_point_spheres.clear()
 
-        has_nodes = hasattr(fp, "ControlNodes") and fp.ControlNodes
-        if has_nodes:
-            inv_pl = fp.Placement.inverse()
-            pts = [inv_pl.multVec(node.Coordinates) for node in fp.ControlNodes if node is not None]
-        else:
-            pts = list(fp.Points) if hasattr(fp, "Points") else []
+        data = read_curve(fp)
+        pts = list(data.points) if data is not None else []
 
         if not pts:
             self._ctrl_coords.point.setNum(0)
             self._ctrl_lines.numVertices.setNum(0)
             return
-        h_in = list(fp.HandleIn) if hasattr(fp, "HandleIn") else []
-        h_out = list(fp.HandleOut) if hasattr(fp, "HandleOut") else []
-        h_types = list(fp.HandleTypes) if hasattr(fp, "HandleTypes") else []
+        h_in = list(data.h_in)
+        h_out = list(data.h_out)
+        h_types = list(data.h_types)
         edit_mode = getattr(fp, "EditMode", False)
 
         # Colors for handle types:

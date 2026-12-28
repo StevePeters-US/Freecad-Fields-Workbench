@@ -3,7 +3,154 @@
 
 from PySide import QtCore, QtGui, QtWidgets
 from freecad.fields.core import fld_logger
-from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
+from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip, set_param_key
+
+
+class _ExpressionBoxMixin:
+    """A number box that also accepts `=<expression>` text.
+
+    "=" alone is still being typed (Intermediate); "=" and a name is a finished expression
+    (Acceptable), so Enter reaches editingFinished. `valueFromText` keeps the typed text in
+    `_typed_expr` and returns the current value, so Qt does not replace the text with a number;
+    the owner reads `_typed_expr` in its editingFinished handler and clears it. Any other text is
+    parsed as a number as usual.
+
+    Expression API (shared by `DynamicLimitSlider` and any binder): `expressionTyped(text)` on
+    finishing an "=" text (no `valueChanged`); while driven, a plain number emits
+    `expressionCleared(v)` before `valueChanged(v)` and frees the box; `setDriven`/`isDriven`.
+    The box handles its own signals only; an owner that reads `_typed_expr` (a graph card's
+    `_field_spin`) keeps its own editingFinished path and does not connect to these signals.
+    """
+
+    expressionTyped = QtCore.Signal(str)
+    expressionCleared = QtCore.Signal(float)
+
+    _expr_action = None   # FreeCAD's f(x) action while driven; see show_driven
+    _typed_expr = None    # the "=" text Qt is about to replace; read by the owner's finished()
+    _expr_pending = False  # an "=" text parsed and not yet reported by expressionTyped
+    _driven = False
+    _user_edit = False    # set while a typed number or a step is being applied
+    _free_tip = ""        # the tooltip to restore when no longer driven
+    _lock_when_driven = False   # True: a driven box ignores stepBy (a graph card's boxes)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Connected first, so these run before any owner's slots on the same signals.
+        self.valueChanged.connect(self._on_value_changed)
+        self.editingFinished.connect(self._on_editing_finished)
+
+    def isDriven(self):
+        """True while an expression drives the value."""
+        return self._driven
+
+    def setDriven(self, text, value=None):
+        """Mark the box driven by `text` showing `value`, or (falsy `text`) free again.
+
+        The box stays editable (the only place to change the expression). Emits nothing.
+        """
+        if text:
+            if not self._driven:
+                self._free_tip = self.toolTip()
+            show_driven(self, text)
+        elif self._driven:
+            # Freeing a box that was never driven leaves its mark and tooltip alone.
+            show_driven(self, None)
+            self.setToolTip(self._free_tip)
+        self._driven = bool(text)
+        if value is not None:
+            self.blockSignals(True)
+            try:
+                self.setValue(self._box_value(value))
+            finally:
+                self.blockSignals(False)
+
+    def _box_value(self, value):
+        """`value` as this box takes it (the float box: as is)."""
+        return value
+
+    def _on_value_changed(self, v):
+        user, self._user_edit = self._user_edit, False
+        if self._driven and user:
+            # Only a user edit frees the box; a programmatic setValue keeps the expression.
+            # The binder hears the expression go before it hears the number.
+            self.expressionCleared.emit(float(v))
+            self.setDriven(None)
+
+    def _on_editing_finished(self):
+        # Qt has already replaced an "=" text by the box's value; valueFromText kept the text.
+        self._user_edit = False   # a parse that changed nothing must not arm the next setValue
+        if self._expr_pending:
+            self._expr_pending = False
+            text = self._typed_expr
+            if text and text.startswith("="):
+                self.expressionTyped.emit(text)
+
+    def validate(self, text, pos):
+        # "=" alone is still being typed; "=" and a name is a finished expression,
+        # Acceptable so that Enter reaches editingFinished.
+        stripped = text.lstrip()
+        if stripped.startswith("="):
+            state = (QtGui.QValidator.Acceptable if stripped[1:].strip()
+                     else QtGui.QValidator.Intermediate)
+            return (state, text, pos)
+        return super().validate(text, pos)
+
+    def fixup(self, text):
+        if text.lstrip().startswith("="):
+            return text
+        return super().fixup(text)
+
+    def valueFromText(self, text):
+        if text.lstrip().startswith("="):
+            self._typed_expr = text.strip()
+            self._expr_pending = True
+            return self.value()
+        self._user_edit = True   # a typed number; a programmatic setValue never parses text
+        return super().valueFromText(text)
+
+    def stepBy(self, steps):
+        if self._driven and self._lock_when_driven:
+            return   # driven means locked: the wheel and arrows leave it alone
+        self._user_edit = True   # arrows, wheel and Up/Down keys
+        try:
+            super().stepBy(steps)
+        finally:
+            self._user_edit = False
+
+
+class ExpressionDoubleSpinBox(_ExpressionBoxMixin, QtWidgets.QDoubleSpinBox):
+    """The float number box; see `_ExpressionBoxMixin`."""
+
+    expressionTyped = QtCore.Signal(str)
+    expressionCleared = QtCore.Signal(float)
+
+
+class ExpressionSpinBox(_ExpressionBoxMixin, QtWidgets.QSpinBox):
+    """The integer number box; `expressionCleared` carries `float(v)`."""
+
+    expressionTyped = QtCore.Signal(str)
+    expressionCleared = QtCore.Signal(float)
+
+    def _box_value(self, value):
+        # QSpinBox.setValue refuses a float under PySide6; an evaluated expression is a float.
+        return int(round(value))
+
+
+def show_driven(spin, text):
+    """Mark `spin` driven by `text` (FreeCAD's bound-expression icon at the trailing edge, tooltip
+    "=text"), or clear the mark when `text` is falsy. Idempotent: one icon action at most."""
+    action = getattr(spin, "_expr_action", None)
+    if text:
+        spin.setToolTip(f"={text}")
+        if action is None:
+            spin._expr_action = spin.lineEdit().addAction(
+                QtGui.QIcon(":/icons/bound-expression.svg"), QtWidgets.QLineEdit.TrailingPosition)
+    else:
+        spin.setToolTip("")
+        if action is not None:
+            spin.lineEdit().removeAction(action)
+            action.deleteLater()
+            spin._expr_action = None
 
 
 class _DynamicLimitSliderBase(QtWidgets.QWidget):
@@ -17,7 +164,7 @@ class _DynamicLimitSliderBase(QtWidgets.QWidget):
     Subclasses set `_is_int` and declare their own `valueChanged`/
     `limitsChanged` Qt Signal -- a Signal's element type is fixed at class
     definition and can't be parameterized here, so that part alone stays
-    per-subclass (CR-035). Everything else -- layout, both spinboxes, the
+    per-subclass. Everything else -- layout, both spinboxes, the
     QSlider, and every handler -- lives in this base.
 
     `_is_int` branches in exactly two places that are a real algorithmic
@@ -26,14 +173,22 @@ class _DynamicLimitSliderBase(QtWidgets.QWidget):
     range's granularity doesn't depend on its span), while the int slider's
     QSlider range IS `[min, max]` directly (so a value step is one QSlider
     position) -- see `_update_slider_position`/`_on_slider_moved`.
-    `_on_slider_pressed`/`_on_slider_released` were confirmed byte-identical
-    and land here unconditionally, per the CR-035 task's own note.
+    `_on_slider_pressed`/`_on_slider_released` are the same for both.
     """
 
     _STEPS = 1000
     _is_int = False
+    # A drag of the slider handle, press to release: a panel opens one undo step on the
+    # first and closes it on the second (see `FldSdfModifierToolBase._wire_drag_steps`).
+    dragStarted = QtCore.Signal()
+    dragFinished = QtCore.Signal()
+    # Expression mode (`expressions=True`): the value box took `=<text>` / a plain number
+    # replaced a driven value (emitted before `valueChanged`).
+    expressionTyped = QtCore.Signal(str)
+    expressionCleared = QtCore.Signal(float)
 
-    def __init__(self, value, min_val, max_val, step, decimals=3, parent=None):
+    def __init__(self, value, min_val, max_val, step, decimals=3, parent=None, expressions=False,
+                 *, key=None):
         # QtWidgets.QWidget may resolve to `object` itself under a headless
         # test stub that mocks PySide out entirely; object.__init__() takes no
         # args, so passing `parent` there would raise.
@@ -41,6 +196,8 @@ class _DynamicLimitSliderBase(QtWidgets.QWidget):
             super().__init__(parent)
         else:
             super().__init__()
+        if key is not None:
+            set_param_key(self, key)
         self._value = int(value) if self._is_int else value
         self._updating = False
 
@@ -88,11 +245,19 @@ class _DynamicLimitSliderBase(QtWidgets.QWidget):
                     "Current value. Type any number; it may lie outside the limits.",
                 ),
             ),
+            spin_cls=((ExpressionSpinBox if self._is_int else ExpressionDoubleSpinBox)
+                      if expressions else None),
         )
         self._value_spin.setKeyboardTracking(False)
         f = self._value_spin.font()
         f.setBold(True)
         self._value_spin.setFont(f)
+        if key:
+            # The inner controls get their own names, so a script finds them by key.
+            for suffix, inner in (("value", self._value_spin), ("min", self._min_spin),
+                                  ("max", self._max_spin)):
+                inner.setObjectName(f"fld_{key}_{suffix}")
+                inner.setAccessibleName(f"{key} {suffix}")
 
         self._slider.setMinimumWidth(60)
         lay.addWidget(self._value_spin)
@@ -110,9 +275,41 @@ class _DynamicLimitSliderBase(QtWidgets.QWidget):
         self._min_spin.valueChanged.connect(lambda v: self._on_limit_changed(True, v))
         self._max_spin.valueChanged.connect(lambda v: self._on_limit_changed(False, v))
         self._value_spin.valueChanged.connect(self._on_value_typed)
+        if expressions:
+            # The box does the expression work; the slider forwards it and locks the handle.
+            self._value_spin.expressionTyped.connect(self._on_box_typed)
+            self._value_spin.expressionCleared.connect(self._on_box_cleared)
 
-    def _make_limit_spin(self, initial_value, tooltip, width=72, buttons=True):
-        spin_cls = QtWidgets.QSpinBox if self._is_int else QtWidgets.QDoubleSpinBox
+    def isDriven(self):
+        """True while an expression drives the value (handle and limits locked)."""
+        return self._value_spin.isDriven()
+
+    def setDriven(self, text, value=None):
+        """Mark the slider driven by `text` showing `value`, or (falsy `text`) free again.
+
+        Driven: the value box shows `value` with the f(x) icon (`_ExpressionBoxMixin.setDriven`),
+        and the handle and both limit boxes are disabled. Free: the mark goes and they are
+        enabled. Emits nothing.
+        """
+        self._value_spin.setDriven(text)
+        self._lock_handle(bool(text))
+        if value is not None:
+            self.setValue(value)
+
+    def _lock_handle(self, locked):
+        for w in (self._slider, self._min_spin, self._max_spin):
+            w.setEnabled(not locked)
+
+    def _on_box_typed(self, text):
+        self.expressionTyped.emit(text)
+
+    def _on_box_cleared(self, v):
+        self._lock_handle(False)
+        self.expressionCleared.emit(v)
+
+    def _make_limit_spin(self, initial_value, tooltip, width=72, buttons=True, spin_cls=None):
+        if spin_cls is None:
+            spin_cls = QtWidgets.QSpinBox if self._is_int else QtWidgets.QDoubleSpinBox
         spin = spin_cls()
         spin.setRange(-999999, 999999)
         spin.setValue(int(initial_value) if self._is_int else initial_value)
@@ -187,6 +384,7 @@ class _DynamicLimitSliderBase(QtWidgets.QWidget):
             self._updating = False
 
     def _on_slider_pressed(self):
+        self.dragStarted.emit()
         try:
             from freecad.fields.core.render.fld_scene_voxel_renderer import FldSceneVoxelRenderer, _RS_INTERACTIVE
             FldSceneVoxelRenderer.get_instance()._render_state = _RS_INTERACTIVE
@@ -203,6 +401,8 @@ class _DynamicLimitSliderBase(QtWidgets.QWidget):
                 view.redraw()
         except Exception as e:
             fld_logger.debug(f"Failed to restore quality render state: {e}")
+        finally:
+            self.dragFinished.emit()
 
     def _on_limit_changed(self, is_min, new_val):
         """Callback when either limit spinbox is modified; enforces min <= max
@@ -288,7 +488,8 @@ class DynamicLimitSlider(_DynamicLimitSliderBase):
     limitsChanged = QtCore.Signal(float, float)
     _is_int = False
 
-    def __init__(self, value, min_val, max_val, step=0.1, decimals=3, parent=None):
+    def __init__(self, value, min_val, max_val, step=0.1, decimals=3, parent=None,
+                 expressions=False, *, key=None):
         """Initializes the DynamicLimitSlider.
 
         Args:
@@ -298,8 +499,10 @@ class DynamicLimitSlider(_DynamicLimitSliderBase):
             step (float): The step size for spinboxes.
             decimals (int): Number of decimals for spinbox display.
             parent (QWidget, optional): Parent widget.
+            expressions (bool): The value box accepts `=<expression>`; see `setDriven`.
         """
-        super().__init__(value, min_val, max_val, step, decimals=decimals, parent=parent)
+        super().__init__(value, min_val, max_val, step, decimals=decimals, parent=parent,
+                         expressions=expressions, key=key)
 
 
 class DynamicLimitIntSlider(_DynamicLimitSliderBase):
@@ -316,8 +519,10 @@ class DynamicLimitIntSlider(_DynamicLimitSliderBase):
     limitsChanged = QtCore.Signal(int, int)
     _is_int = True
 
-    def __init__(self, value, min_val, max_val, step=1, parent=None):
-        super().__init__(value, min_val, max_val, step, parent=parent)
+    def __init__(self, value, min_val, max_val, step=1, parent=None, expressions=False, *,
+                 key=None):
+        super().__init__(value, min_val, max_val, step, parent=parent, expressions=expressions,
+                         key=key)
 
 
 class NumericLineEdit(QtWidgets.QLineEdit):
@@ -368,10 +573,16 @@ class CompactVector3Widget(QtWidgets.QWidget):
     """A compact horizontal layout widget for entering 3D coordinates (X, Y, Z)."""
     valuesChanged = QtCore.Signal(float, float, float)
 
-    def __init__(self, step=0.1, decimals=3, parent=None):
+    def __init__(self, step=0.1, decimals=3, parent=None, *, key=None, label="", suffix=""):
+        """`label` names each axis input for accessibility ("<label> X"). `suffix` (e.g. " mm")
+        is shown as a small label after each input; the line edits stay plain numbers."""
         super().__init__(parent)
+        if key is not None:
+            set_param_key(self, key)
         self.step = step
         self.decimals = decimals
+        self.label = label
+        self.suffix = suffix
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
@@ -388,6 +599,10 @@ class CompactVector3Widget(QtWidgets.QWidget):
             lbl.setStyleSheet("font-weight: bold; color: palette(text);")
             lay.addWidget(lbl)
             lay.addWidget(inp, 1)
+            if suffix:
+                lay.addWidget(QtWidgets.QLabel(suffix.strip()))
+            if label:
+                inp.setAccessibleName(f"{label} {lbl_text.rstrip(':')}")
             inp.editingFinished.connect(self._on_editing_finished)
 
     def _on_editing_finished(self):
@@ -430,7 +645,7 @@ class CompactVector3Widget(QtWidgets.QWidget):
 class CollapsibleSection(QtWidgets.QWidget):
     """A custom widget representing a collapsible section with a form layout."""
 
-    def __init__(self, title="", parent=None):
+    def __init__(self, title="", parent=None, expanded=True, *, key=None):
         super().__init__(parent)
 
         # Main vertical layout
@@ -443,6 +658,8 @@ class CollapsibleSection(QtWidgets.QWidget):
         # In QToolButton text, '&' is interpreted as an accelerator mnemonic. Escape it to display as '&'.
         display_title = title.replace("&", "&&") if "&&" not in title else title
         self.toggle_button.setText(display_title)
+        if key is not None:
+            set_param_key(self.toggle_button, key)
         self.toggle_button.setCheckable(True)
         self.toggle_button.setChecked(True)
         self.toggle_button.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
@@ -491,6 +708,8 @@ class CollapsibleSection(QtWidgets.QWidget):
         self.main_layout.addWidget(self.content_area)
 
         self.toggle_button.clicked.connect(self.toggle)
+        if not expanded:
+            self.setExpanded(False)
 
     def toggle(self, checked=None):
         if checked is None:

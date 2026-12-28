@@ -21,6 +21,27 @@ class ExtrudeGizmo:
         self._top_wire = None
         self._connector_lines = None
 
+    def _sync_handles(self, pool, positions, r):
+        """Make `pool` one FldPoint per position at radius `r`: add, move, then drop extras."""
+        while len(pool) < len(positions):
+            pt = FldPoint(positions[len(pool)])
+            pt.draw_point(self.points_root, r, color=EXTRUDE_GIZMO_COLOR)
+            pool.append(pt)
+        for pt, pos in zip(pool, positions):
+            pt.position = pos
+            pt.update_draw(radius=r)
+        while len(pool) > len(positions):
+            pool.pop().undraw()
+
+    def _sync_ring(self, wire, samples):
+        """Draw `samples` as a closed loop on `wire`, creating it on first use; returns it."""
+        pts = [FreeCAD.Vector(*p) for p in samples]
+        pts.append(pts[0])
+        if wire is None:
+            wire = FldLineSet(self.points_root, color=EXTRUDE_GIZMO_COLOR, width=2.0)
+        wire.update_lines(pts)
+        return wire
+
     def update(self, base_ring, top_ring, base_handles=None, top_handles=None, handle_radius=0.5):
         """
         Updates the gizmo geometry given 3D base ring vertices and top ring vertices,
@@ -43,47 +64,15 @@ class ExtrudeGizmo:
 
         # Handle spheres at vertices
         r = float(handle_radius)
-        while len(self._base_fld_pts) < len(base_ctrl):
-            ctrl_pt = FldPoint(base_ctrl[len(self._base_fld_pts)])
-            ctrl_pt.draw_point(self.points_root, r, color=EXTRUDE_GIZMO_COLOR)
-            self._base_fld_pts.append(ctrl_pt)
-        while len(self._top_fld_pts) < len(top_ctrl):
-            ctrl_pt = FldPoint(top_ctrl[len(self._top_fld_pts)])
-            ctrl_pt.draw_point(self.points_root, r, color=EXTRUDE_GIZMO_COLOR)
-            self._top_fld_pts.append(ctrl_pt)
-
-        for i, pt in enumerate(base_ctrl):
-            self._base_fld_pts[i].position = pt
-            self._base_fld_pts[i].update_draw(radius=r)
-        for i, pt in enumerate(top_ctrl):
-            self._top_fld_pts[i].position = pt
-            self._top_fld_pts[i].update_draw(radius=r)
-
-        # Trim unused handle spheres if count decreased
-        while len(self._base_fld_pts) > len(base_ctrl):
-            ctrl_pt = self._base_fld_pts.pop()
-            ctrl_pt.undraw()
-        while len(self._top_fld_pts) > len(top_ctrl):
-            ctrl_pt = self._top_fld_pts.pop()
-            ctrl_pt.undraw()
+        self._sync_handles(self._base_fld_pts, base_ctrl, r)
+        self._sync_handles(self._top_fld_pts, top_ctrl, r)
 
         # Tessellate rings using bezier_ring_samples
         samples_base, _ = bezier_ring_samples(P_base, H_base, n_subdiv=8)
         samples_top, _ = bezier_ring_samples(P_top, H_top, n_subdiv=8)
 
-        wire_base = [FreeCAD.Vector(*p) for p in samples_base]
-        wire_base.append(wire_base[0])  # Close loop
-
-        wire_top = [FreeCAD.Vector(*p) for p in samples_top]
-        wire_top.append(wire_top[0])  # Close loop
-
-        if self._base_wire is None:
-            self._base_wire = FldLineSet(self.points_root, color=EXTRUDE_GIZMO_COLOR, width=2.0)
-        self._base_wire.update_lines(wire_base)
-
-        if self._top_wire is None:
-            self._top_wire = FldLineSet(self.points_root, color=EXTRUDE_GIZMO_COLOR, width=2.0)
-        self._top_wire.update_lines(wire_top)
+        self._base_wire = self._sync_ring(self._base_wire, samples_base)
+        self._top_wire = self._sync_ring(self._top_wire, samples_top)
 
         # Vertical connector lines between corresponding base and top vertices
         conn_pts = []

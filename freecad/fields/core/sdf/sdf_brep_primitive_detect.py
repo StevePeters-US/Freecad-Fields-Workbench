@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """Pristine-CAD-primitive detection: TopoDS_Shape -> exact analytic SdfField, or None.
 
-Split out of sdf_brep_converter.py (CR-060) -- the fast-path half of the former
+Split out of sdf_brep_converter.py -- the fast-path half of the former
 "B-Rep and CSG to SDF converter": recognizing a Box/Sphere/Cylinder/Torus by its
 face census and volume, and returning the exact analytic field instead of falling
 through to the general Bezier/Coons patch decomposition in sdf_brep_decompose.py.

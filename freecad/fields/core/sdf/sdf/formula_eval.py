@@ -7,12 +7,10 @@ and this module owns the first two. Every name in EVAL_NS must mean exactly what
 the GLSL builtin of the same name means, and must agree with its EVAL_NS_NP twin
 on the same inputs INCLUDING NEGATIVE ONES: `mod` shipped with math.fmod's sign
 convention and `min`/`max` with a reduce() that raised on (array, scalar), and
-both survived a green suite because the tests only sampled positives
-(`bug_noise_formula_namespace_drift`, `test_noise_scalar_np_parity.py`).
+both survived a green suite because the tests only sampled positives.
 
 It lives here rather than inside noise.py because it is not about noise --
-`array.py` evaluates domain-fold expressions through the same namespace, and
-`SdfNoiseField` is only its first caller.
+`array.py` evaluates domain-fold expressions through the same namespace.
 """
 import ast
 import functools
@@ -90,75 +88,27 @@ def parse_custom_params(formula_text):
     return params
 
 
-def _format_vec_str(current_val, n):
-    """Format a vec2/vec3-ish value as an n-component comma-separated string,
-    matching whichever of Vector-like / tuple-like / bare-scalar shape it has."""
-    names = "xyz"[:n]
-    if hasattr(current_val, 'x') and all(hasattr(current_val, c) for c in names):
-        return ','.join(f"{getattr(current_val, c):.4f}" for c in names)
-    if isinstance(current_val, (tuple, list)):
-        return ','.join(f"{float(current_val[i]):.4f}" for i in range(n))
-    return ','.join([f"{current_val}"] + ['0.0'] * (n - 1))
-
-
-def _append_range(new_line, min_val, max_val, step_val):
-    """Append ` min max [step]` to a @param comment line, unformatted (matches
-    the vec2/vec3 branches; the scalar float branch formats these itself)."""
-    if min_val is not None and max_val is not None:
-        new_line += f" {min_val} {max_val}"
-        if step_val is not None:
-            new_line += f" {step_val}"
-    return new_line
-
-
-def update_formula_param_comment(formula_text, pname, ptype, current_val, min_val=None, max_val=None, step_val=None):
-    if not formula_text:
-        return formula_text
-    lines = formula_text.splitlines()
-    for i, line in enumerate(lines):
-        # Match this parameter's comment line
-        match = re.match(rf'^(\s*(?://|#)\s*@param\s+{ptype}\s+{pname}\s+)([\d.,-]+)(?:\s+([\d.,-]+)\s+([\d.,-]+)(?:\s+([\d.,-]+))?)?', line)
-        if match:
-            prefix = match.group(1)
-            # Construct new line
-            if ptype == 'bool':
-                new_line = f"{prefix.rstrip()} {1 if current_val else 0} 0 1 1"
-            elif ptype == 'int':
-                new_line = f"{prefix.rstrip()} {int(current_val)}"
-                if min_val is not None and max_val is not None:
-                    new_line += f" {int(min_val)} {int(max_val)}"
-                    if step_val is not None:
-                        new_line += f" {int(step_val)}"
-            elif ptype in ('vec2', 'vec3'):
-                n = 2 if ptype == 'vec2' else 3
-                v_str = _format_vec_str(current_val, n)
-                new_line = f"{prefix.rstrip()} {v_str}"
-                new_line = _append_range(new_line, min_val, max_val, step_val)
-            else:
-                new_line = f"{prefix.rstrip()} {current_val:.3f}"
-                if min_val is not None and max_val is not None:
-                    new_line += f" {min_val:.3f} {max_val:.3f}"
-                    if step_val is not None:
-                        new_line += f" {step_val:.3f}"
-            lines[i] = new_line
-            break
-    return "\n".join(lines)
-
-
-def clean_formula_code(formula_text):
-    if not formula_text:
-        return ""
-    lines = [line.strip() for line in formula_text.splitlines() if line.strip() and not line.strip().startswith("//") and not line.strip().startswith("#")]
-    return "\n".join(lines)
-
-
 _SWIZZLE = re.compile(r"^(?:[xyzw]{1,4}|[rgba]{1,4})$")
 _BOUND_VAR = re.compile(r"^_b\d+$")
 _SAFE_NODES = (
     ast.Expression, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Compare, ast.IfExp,
     ast.Call, ast.Name, ast.Load, ast.Constant, ast.Attribute,
-    ast.operator, ast.unaryop, ast.boolop, ast.cmpop,
+    ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+    ast.UAdd, ast.USub, ast.Not, ast.boolop, ast.cmpop,
 )
+#: Longest formula text compiled; a longer one could exhaust Python's parser.
+MAX_FORMULA_CHARS = 10000
+
+
+class _FloatPowers(ast.NodeTransformer):
+    """`a ** b` becomes `(1.0 * a) ** b`: a power of whole numbers can take gigabytes and
+    never return, a power of floats overflows at once."""
+
+    def visit_BinOp(self, node):
+        self.generic_visit(node)
+        if isinstance(node.op, ast.Pow):
+            node.left = ast.BinOp(ast.Constant(1.0), ast.Mult(), node.left)
+        return node
 
 
 @functools.lru_cache(maxsize=512)
@@ -170,7 +120,15 @@ def safe_compile(expr):
     alone is escaped through `().__class__.__base__.__subclasses__()`. Evaluate the
     result with `{"__builtins__": {}}` as globals, never `{}`, which gets the real
     builtins inserted."""
-    tree = ast.parse(expr, mode="eval")
+    if len(expr) > MAX_FORMULA_CHARS:
+        raise ValueError(f"formula: longer than {MAX_FORMULA_CHARS} characters")
+    try:
+        return _checked_code(ast.parse(expr, mode="eval"))
+    except (RecursionError, MemoryError) as e:
+        raise ValueError("formula: nested too deeply") from e
+
+
+def _checked_code(tree):
     for node in ast.walk(tree):
         if not isinstance(node, _SAFE_NODES):
             raise ValueError(f"formula: {type(node).__name__} is not allowed")
@@ -183,6 +141,14 @@ def safe_compile(expr):
             raise ValueError("formula: only plain calls to named functions are allowed")
         if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float)):
             raise ValueError(f"formula: constant {node.value!r} is not allowed")
+    # Int constants become floats: `9**9**9` would otherwise build a 370-million-digit int
+    # and hang FreeCAD on document open. Float powers overflow at once (OverflowError).
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant) and isinstance(node.value, int)
+                and not isinstance(node.value, bool)):
+            node.value = float(node.value)
+    # floor(), comparisons and an array's `i` and `n` still give whole numbers.
+    tree = ast.fix_missing_locations(_FloatPowers().visit(tree))
     return compile(tree, "<formula>", "eval")
 
 
@@ -202,7 +168,7 @@ def _bdiv(a, b):
 
 
 def eval_bound(formula_text, values):
-    """(peak, slope) from a compiled formula's `// @bound` lines (NV-041), or None
+    """(peak, slope) from a compiled formula's `// @bound` lines, or None
     when it has none or one fails to evaluate. Either number may be inf: the graph
     holds something unboundable (an Expression node, a discontinuous op).
 
@@ -245,7 +211,7 @@ class _GlslVecBase:
     # numpy must defer to our reflected operators: without this, `ndarray * vec3`
     # (a front-face mask times a direction, e.g. Waves' `… * vec3(0, 0, 1)`) is
     # handled by numpy as an object array, the grid eval raises, and every point
-    # falls back to scalar eval, which stalls each CPU pick and extent measure (NV-001).
+    # falls back to scalar eval, which stalls each CPU pick and extent measure.
     __array_ufunc__ = None
 
     def __init__(self, *values):
@@ -352,35 +318,37 @@ _SHARED_EVAL = {
 }
 
 
-EVAL_NS = {
-    "__builtins__": {},
-    "sin": math.sin, "cos": math.cos, "tan": math.tan,
-    "asin": math.asin, "acos": math.acos,
-    "atan": lambda y, x=None: math.atan(y) if x is None else math.atan2(y, x),
-    "sqrt": math.sqrt, "abs": abs, "pow": pow,
-    "exp": math.exp, "log": math.log,
-    "tanh": math.tanh, "sinh": math.sinh, "cosh": math.cosh,
-    "min": min, "max": max,
-    "floor": math.floor, "ceil": math.ceil,
-    "fract": lambda x: x - math.floor(x),
-    "clamp": lambda x, lo, hi: max(lo, min(hi, x)),
-    "mix": lambda a, b, t: a * (1.0 - t) + b * t,
-    # GLSL mod() is x - y*floor(x/y), whose sign follows the DIVISOR. math.fmod's
-    # sign follows the dividend, so it disagreed with both GLSL and the numpy
-    # twin (np.mod) for every negative input -- mod(-3.7, 2.0) gave -1.7 here and
-    # 0.3 on the grid path. Pinned by test_noise_scalar_np_parity.py.
-    "mod": lambda a, b: a - b * math.floor(a / b) if b else 0.0,
-    "sign": lambda x: (1.0 if x > 0 else (-1.0 if x < 0 else 0.0)),
-    "step": lambda edge, x: 0.0 if x < edge else 1.0,
-    "smoothstep": lambda e0, e1, x: (
-        lambda t: t * t * (3 - 2 * t)
-    )(max(0.0, min(1.0, (x - e0) / (e1 - e0) if e1 != e0 else 0.0))),
-    "pi": math.pi,
-    "radians": lambda deg: deg * math.pi / 180.0,
-    "length": _make_length(math.sqrt),
-    "normalize": _make_normalize(math.sqrt),
-    **_SHARED_EVAL,
-}
+def _componentwise(fn):
+    """`fn` with GLSL's vector overloads: applied per component over every vector
+    argument, scalar arguments repeated for each (`clamp(v, 0.0, 1.0)`, `step(e, v)`,
+    `pow(v, w)`). Vector arguments must be the same size, as in GLSL."""
+    def _wrapped(*args):
+        vecs = [a for a in args if isinstance(a, _GlslVecBase)]
+        if not vecs:
+            return fn(*args)
+        cls = type(vecs[0])
+        if any(type(v) is not cls for v in vecs[1:]):
+            raise TypeError("mixed vector sizes: "
+                            + ", ".join(type(v).__name__ for v in vecs))
+        return cls(*(_wrapped(*(getattr(a, f) if isinstance(a, _GlslVecBase) else a
+                                for a in args))
+                     for f in cls._FIELDS))
+    return _wrapped
+
+
+def _smoothstep(e0, e1, x):
+    # GLSL leaves e0 == e1 undefined; both paths step at the edge.
+    if e1 == e0:
+        return 0.0 if x < e0 else 1.0
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _smoothstep_np(e0, e1, x):
+    # The same rule as _smoothstep, over arrays.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return np.where(np.equal(e1, e0), np.where(x < e0, 0.0, 1.0), t * t * (3.0 - 2.0 * t))
 
 
 def _np_fold(op, args):
@@ -394,6 +362,37 @@ def _np_fold(op, args):
     return out
 
 
+_cw = _componentwise
+
+EVAL_NS = {
+    "__builtins__": {},
+    "sin": _cw(math.sin), "cos": _cw(math.cos), "tan": _cw(math.tan),
+    "asin": _cw(math.asin), "acos": _cw(math.acos),
+    "atan": _cw(lambda y, x=None: math.atan(y) if x is None else math.atan2(y, x)),
+    "sqrt": _cw(math.sqrt), "abs": _cw(abs), "pow": _cw(lambda a, b: (1.0 * a) ** b),
+    "exp": _cw(math.exp), "log": _cw(math.log),
+    "tanh": _cw(math.tanh), "sinh": _cw(math.sinh), "cosh": _cw(math.cosh),
+    "min": _cw(lambda *a: min(a)), "max": _cw(lambda *a: max(a)),
+    "floor": _cw(math.floor), "ceil": _cw(math.ceil),
+    "fract": _cw(lambda x: x - math.floor(x)),
+    "clamp": _cw(lambda x, lo, hi: max(lo, min(hi, x))),
+    "mix": lambda a, b, t: a * (1.0 - t) + b * t,
+    # GLSL mod() is x - y*floor(x/y), whose sign follows the DIVISOR. math.fmod's
+    # sign follows the dividend, so it disagreed with both GLSL and the numpy
+    # twin (np.mod) for every negative input -- mod(-3.7, 2.0) gave -1.7 here and
+    # 0.3 on the grid path.
+    "mod": _cw(lambda a, b: a - b * math.floor(a / b) if b else 0.0),
+    "sign": _cw(lambda x: (1.0 if x > 0 else (-1.0 if x < 0 else 0.0))),
+    "step": _cw(lambda edge, x: 0.0 if x < edge else 1.0),
+    "smoothstep": _cw(_smoothstep),
+    "pi": math.pi,
+    "radians": _cw(lambda deg: deg * math.pi / 180.0),
+    "length": _make_length(math.sqrt),
+    "normalize": _make_normalize(math.sqrt),
+    **_SHARED_EVAL,
+}
+
+
 # Vectorized (numpy) counterpart of EVAL_NS — used to evaluate a Custom/simple
 # formula string ONCE over a whole grid array instead of once per point. Most
 # GLSL-style formulas (the only kind these presets are meant to hold) broadcast
@@ -401,25 +400,14 @@ def _np_fold(op, args):
 # functions below. If a formula does something non-vectorizable (e.g. a Python
 # `if/else` ternary on an array), eval() raises and the caller falls back to
 # the guaranteed-correct per-point loop.
-def _vec_aware(fn):
-    """Wraps a function/ufunc so that if called on a _GlslVecBase it maps componentwise,
-    matching GLSL vector-overload semantics."""
-    def _wrapped(x, *args, **kwargs):
-        if isinstance(x, _GlslVecBase):
-            cls = type(x)
-            return cls(*(_wrapped(getattr(x, f), *args, **kwargs) for f in x._FIELDS))
-        return fn(x, *args, **kwargs)
-    return _wrapped
-
-
 EVAL_NS_NP = {
     "__builtins__": {},
-    "sin": _vec_aware(np.sin), "cos": _vec_aware(np.cos), "tan": _vec_aware(np.tan),
-    "asin": _vec_aware(np.arcsin), "acos": _vec_aware(np.arccos),
-    "atan": _vec_aware(lambda y, x=None: np.arctan(y) if x is None else np.arctan2(y, x)),
-    "sqrt": _vec_aware(np.sqrt), "abs": _vec_aware(np.abs), "pow": _vec_aware(np.power),
-    "exp": _vec_aware(np.exp), "log": _vec_aware(np.log),
-    "tanh": _vec_aware(np.tanh), "sinh": _vec_aware(np.sinh), "cosh": _vec_aware(np.cosh),
+    "sin": _cw(np.sin), "cos": _cw(np.cos), "tan": _cw(np.tan),
+    "asin": _cw(np.arcsin), "acos": _cw(np.arccos),
+    "atan": _cw(lambda y, x=None: np.arctan(y) if x is None else np.arctan2(y, x)),
+    "sqrt": _cw(np.sqrt), "abs": _cw(np.abs), "pow": _cw(np.power),
+    "exp": _cw(np.exp), "log": _cw(np.log),
+    "tanh": _cw(np.tanh), "sinh": _cw(np.sinh), "cosh": _cw(np.cosh),
     # Fold pairwise rather than np.minimum.reduce(a): reduce() builds one array
     # out of its argument tuple first, so the ordinary `min(x, 0.5)` -- array
     # against scalar -- raised "inhomogeneous shape". That exception is caught by
@@ -427,49 +415,22 @@ EVAL_NS_NP = {
     # MAX_SCALAR_FALLBACK_POINTS they refuse the per-point fallback and return
     # zeros, so any formula using min()/max() with a constant silently lost its
     # noise on a large grid. Pairwise np.minimum broadcasts instead.
-    "min": lambda *a: _np_fold(np.minimum, a),
-    "max": lambda *a: _np_fold(np.maximum, a),
-    "floor": _vec_aware(np.floor), "ceil": _vec_aware(np.ceil),
-    "fract": _vec_aware(lambda x: x - np.floor(x)),
-    "clamp": _vec_aware(lambda x, lo, hi: np.clip(x, lo, hi)),
+    "min": _cw(lambda *a: _np_fold(np.minimum, a)),
+    "max": _cw(lambda *a: _np_fold(np.maximum, a)),
+    "floor": _cw(np.floor), "ceil": _cw(np.ceil),
+    "fract": _cw(lambda x: x - np.floor(x)),
+    "clamp": _cw(lambda x, lo, hi: np.clip(x, lo, hi)),
     "mix": lambda a, b, t: a * (1.0 - t) + b * t,
-    "mod": _vec_aware(np.mod),
-    "sign": _vec_aware(np.sign),
-    "step": lambda edge, x: np.where(x < edge, 0.0, 1.0),
-    # e1==e0 would divide by zero here; caller wraps in errstate(ignore) +
-    # nan_to_num, matching the scalar EVAL_NS version's try/except -> 0.0.
-    "smoothstep": lambda e0, e1, x: (
-        lambda t: t * t * (3.0 - 2.0 * t)
-    )(np.clip((x - e0) / (e1 - e0), 0.0, 1.0)),
+    "mod": _cw(np.mod),
+    "sign": _cw(np.sign),
+    "step": _cw(lambda edge, x: np.where(x < edge, 0.0, 1.0)),
+    "smoothstep": _cw(_smoothstep_np),
     "pi": math.pi,
-    "radians": _vec_aware(np.radians),
+    "radians": _cw(np.radians),
     "length": _make_length(np.sqrt),
     "normalize": _make_normalize(np.sqrt),
     **_SHARED_EVAL,
 }
-
-
-# Pattern nodes (CN-014) wrap an SdfNoiseNode kernel in the graph as
-# `fld_<kernel>(Position, Amp, Freq)`. The kernel's own signature is
-# `(x, y, z, amp, freq)` -- five scalars, not a vec3 -- so the formula-text
-# binding has to unpack the GlslVec3 the graph always passes as `q`. Bound
-# here, not in noise_nodes/, so a formula/graph typed by hand can call a
-# kernel by name exactly like any builtin (`bug_noise_formula_namespace_drift`:
-# a kernel missing from this namespace would raise and silently contribute 0).
-from freecad.fields.core.sdf.sdf.noise_nodes import NOISE_NODES
-
-
-def _bind_pattern_scalar(kernel):
-    return lambda q, amp, freq: kernel.python_fn(q.x, q.y, q.z, amp, freq)
-
-
-def _bind_pattern_numpy(kernel):
-    return lambda q, amp, freq: kernel.numpy_fn(q.x, q.y, q.z, amp, freq)
-
-
-for _kernel in NOISE_NODES.values():
-    EVAL_NS[_kernel.main_fn_name] = _bind_pattern_scalar(_kernel)
-    EVAL_NS_NP[_kernel.main_fn_name] = _bind_pattern_numpy(_kernel)
 
 
 def _eval_formula_grid_np(formula, custom_params, extra_ns, shape):

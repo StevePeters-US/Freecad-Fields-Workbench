@@ -2,6 +2,8 @@
 """What a `GizmoDelta` does to points: its total rotation, and the map it means on one point or
 on an (N, 3) array. A translation moves by `translation`; a rotation turns about `pivot`; a scale
 scales along the frozen `axes` about `pivot`, by `scale[k]` along axis k."""
+from dataclasses import replace
+
 import FreeCAD
 import numpy as np
 
@@ -13,6 +15,16 @@ def delta_rotation(delta):
     if delta.handle.kind is not Kind.ROTATE:
         return FreeCAD.Rotation()
     return FreeCAD.Rotation(delta.rotation_axis, delta.rotation_deg)
+
+
+#: The smallest factor a scale cube gives a shape that can't be turned inside out.
+MIN_SCALE_FACTOR = 0.01
+
+
+def positive_scale(delta):
+    """`delta` with every scale factor at least MIN_SCALE_FACTOR: a cube dragged past the side
+    that stays still leaves the shape thin instead of asking for a negative size."""
+    return replace(delta, scale={k: max(MIN_SCALE_FACTOR, v) for k, v in delta.scale.items()})
 
 
 def _matrix(delta):

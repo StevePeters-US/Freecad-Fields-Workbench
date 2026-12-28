@@ -31,6 +31,7 @@ from freecad.fields.core.sdf.sdf_composer import (
     UnionField,
     IntersectionField,
     SubtractionField,
+    XorField,
     SmoothUnionField,
     SmoothIntersectionField,
     SmoothSubtractionField,
@@ -256,8 +257,9 @@ def rewrite_for_pair(node: _Node, id_a: int, id_b: int) -> bool:
     if id_a in ids_r and id_b in ids_r:
         return rewrite_for_pair(node.right, id_a, id_b)
 
-    # Subtraction boundary: do not distribute across SubtractionField
-    if isinstance(node.field, SubtractionField):
+    # Subtraction boundary: do not distribute across SubtractionField. XOR distributes over
+    # nothing, so it is a boundary too.
+    if isinstance(node.field, (SubtractionField, XorField)):
         return False
 
     # The pair is split: one in left, one in right
@@ -266,7 +268,8 @@ def rewrite_for_pair(node: _Node, id_a: int, id_b: int) -> bool:
         return True
 
     # Case A: left child is a combinator: (X o Y) o Z -> (X o Z) o (Y o Z)
-    if node.left.kind == "combinator" and node.left.left is not None and node.left.right is not None:
+    if (node.left.kind == "combinator" and node.left.left is not None and node.left.right is not None
+            and not isinstance(node.left.field, (SubtractionField, XorField))):
         orig_left = node.left
         orig_right = node.right
 
@@ -296,7 +299,9 @@ def rewrite_for_pair(node: _Node, id_a: int, id_b: int) -> bool:
         return True
 
     # Case B: right child is a combinator: Z o (X o Y) -> (Z o X) o (Z o Y)
-    if node.right.kind == "combinator" and node.right.left is not None and node.right.right is not None:
+    if (node.right.kind == "combinator" and node.right.left is not None
+            and node.right.right is not None
+            and not isinstance(node.right.field, (SubtractionField, XorField))):
         orig_left = node.left
         orig_right = node.right
 

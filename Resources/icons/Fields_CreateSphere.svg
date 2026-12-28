@@ -1,11 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <radialGradient id="sphereGrad" cx="35%" cy="35%" r="65%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="60%" stop-color="#e0e0e0"/>
-            <stop offset="100%" stop-color="#a0a0a0"/>
-        </radialGradient>
-    </defs>
-    <!-- Base sphere -->
-    <circle cx="32" cy="32" r="22" style="fill:url(#sphereGrad);stroke:#ffaa00;stroke-width:2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <radialGradient id="sphereGrad" cx="24" cy="22" r="30" fx="22" fy="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#ffffff"/>
+      <stop offset="0.25" style="stop-color:#fce94f"/>
+      <stop offset="0.7" style="stop-color:#edd400"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </radialGradient>
+  </defs>
+  <!-- Main Sphere with 2px Dark Yellow Outline -->
+  <circle cx="32" cy="32" r="24" style="fill:url(#sphereGrad);stroke:#302b00;stroke-width:2"/>
+  <!-- 2px Inner Highlight Ring -->
+  <circle cx="32" cy="32" r="22" style="fill:none;stroke:#fce94f;stroke-width:2"/>
+  <!-- Subtle SDF Equator Iso-Contour -->
+  <path d="M 10,32 C 16,40 48,40 54,32" style="fill:none;stroke:#c4a000;stroke-width:2;stroke-linecap:round"/>
 </svg>

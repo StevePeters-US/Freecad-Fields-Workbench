@@ -1,10 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <!-- Pencil body -->
-    <path d="M 44 12 L 52 20 L 24 48 L 16 40 Z" style="fill:#e0e0e0;stroke:#000000;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Pencil tip -->
-    <path d="M 16 40 L 24 48 L 12 52 Z" style="fill:#ffffff;stroke:#000000;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Pencil lead -->
-    <path d="M 16 48 L 20 44 L 12 52 Z" style="fill:#000000;stroke:none"/>
-    <!-- Pencil eraser cap -->
-    <path d="M 44 12 L 52 20 L 56 16 L 48 8 Z" style="fill:#c0c0c0;stroke:#000000;stroke-width:2;stroke-linejoin:round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="blkTop" x1="12" y1="20" x2="38" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="1" style="stop-color:#d3d7cf"/>
+    </linearGradient>
+    <linearGradient id="blkLeft" x1="10" y1="28" x2="26" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#d3d7cf"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+    <linearGradient id="blkRight" x1="26" y1="28" x2="42" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#babdb6"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+  </defs>
+  <!-- Aluminium Grey Isometric Rounded SDF Block (10..42, 20..52) -->
+  <path d="M 26,36 L 10,28 L 10,43 Q 10,45 12,46 L 24,52 Q 26,53 26,51 Z" style="fill:url(#blkLeft);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 26,36 L 42,28 L 42,43 Q 42,45 40,46 L 28,52 Q 26,53 26,51 Z" style="fill:url(#blkRight);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 24,20 Q 26,19 28,20 L 40,26 Q 42,27 42,28 L 26,36 L 10,28 Q 10,27 12,26 Z" style="fill:url(#blkTop);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight on SDF Block -->
+  <path d="M 12,43 L 12,29 L 26,22 L 39,28" style="fill:none;stroke:#eeeeec;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- 3-Axis Universal Gizmo Anchored at (34,30) -->
+  <!-- Upward Blue Axis Arrow -->
+  <path d="M 34,30 L 34,12" style="fill:none;stroke:#0b1521;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 34,30 L 34,12" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <polygon points="34,6 29,14 39,14" style="fill:#729fcf;stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Rightward Orange Axis Arrow -->
+  <path d="M 34,30 L 52,30" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 34,30 L 52,30" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <polygon points="58,30 50,25 50,35" style="fill:#fcaf3e;stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Forward-Left Green Axis Arrow -->
+  <path d="M 34,30 L 22,42" style="fill:none;stroke:#172a04;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 34,30 L 22,42" style="fill:none;stroke:#8ae234;stroke-width:2;stroke-linecap:round"/>
+  <polygon points="18,46 21,37 27,43" style="fill:#8ae234;stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Central Yellow Scale / Origin Cube at (34,30) -->
+  <rect x="29" y="25" width="10" height="10" rx="2" style="fill:#fce94f;stroke:#302b00;stroke-width:2"/>
+  <rect x="31" y="27" width="3" height="3" style="fill:#ffffff;stroke:none"/>
 </svg>

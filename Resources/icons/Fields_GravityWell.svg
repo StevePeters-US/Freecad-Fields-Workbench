@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <radialGradient id="gwBigPlanet" cx="18" cy="30" r="30" fx="16" fy="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#ffffff"/>
+      <stop offset="0.22" style="stop-color:#729fcf"/>
+      <stop offset="0.65" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </radialGradient>
+    <radialGradient id="gwSmallPlanet" cx="48" cy="18" r="14" fx="47" fy="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#ffffff"/>
+      <stop offset="0.25" style="stop-color:#fcaf3e"/>
+      <stop offset="0.7" style="stop-color:#f57900"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Subtle Gravitational Well Ring Behind Planets -->
+  <circle cx="28" cy="34" r="24" style="fill:none;stroke:#888a85;stroke-width:2;stroke-dasharray:4,4"/>
+
+  <!-- Large Blue Planet Opening WideSDF Jaws Toward Top-Right -->
+  <path d="M 6,36 C 6,21 18,12 33,12 C 37,12 40,14 38,18 C 36,22 27,26 26,32 C 25,38 35,38 42,38 C 46,38 48,41 45,45 C 39,53 29,56 20,55 C 11,53 6,45 6,36 Z" style="fill:url(#gwBigPlanet);stroke:#0b1521;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+
+  <!-- 2px Inner Highlight Inside Large Planet & Jaws -->
+  <path d="M 8,36 C 8,23 19,14 33,14 C 35,14 36,15 35,17 C 33,21 25,25 24,32 C 23,39 33,40 42,40 C 44,40 44,42 43,43 C 38,50 29,54 20,53 C 12,51 8,44 8,36 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+
+  <!-- Smaller Orange Planet Stretched Into a Teardrop Being Pulled Into the Jaws -->
+  <path d="M 50,12 C 55,12 58,16 58,21 C 58,26 54,30 49,30 C 43,30 37,31 31,32 C 36,27 40,22 42,17 C 44,14 47,12 50,12 Z" style="fill:url(#gwSmallPlanet);stroke:#321900;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+
+  <!-- 2px Inner Highlight on Small Orange Planet -->
+  <path d="M 50,14 C 54,14 56,17 56,21 C 56,25 53,28 49,28 C 45,28 41,29 37,29 C 40,26 42,22 44,18 C 45,15 48,14 50,14 Z" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+</svg>

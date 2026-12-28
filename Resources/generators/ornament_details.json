@@ -1,0 +1,133 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/ornament_details",
+  "name": "Ornament Details",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Details"
+  ],
+  "description": "Reusable decorative horizontal bands and center dot row for Christmas ornaments."
+ },
+ "nodes": [
+  {
+   "id": "in_dot_count",
+   "type": "graph_input_number",
+   "params": {"name": "dot_count", "label": "Dot Count", "default": 7, "min": 3, "max": 13, "step": 1, "integer": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-500.0, 0.0],
+   "comment": "Number of dots in the center band."
+  },
+  {
+   "id": "band_top_outer",
+   "type": "cubic_bezier_2d",
+   "params": {"x0": -0.33, "y0": 0.14, "cx1": -0.11, "cy1": 0.14, "cx2": 0.11, "cy2": 0.14, "x1": 0.33, "y1": 0.14, "samples": 2},
+   "visible": true,
+   "pos": [-160.0, -160.0],
+   "comment": "Upper outer horizontal stripe."
+  },
+  {
+   "id": "band_top_inner",
+   "type": "cubic_bezier_2d",
+   "params": {"x0": -0.35, "y0": 0.07, "cx1": -0.12, "cy1": 0.07, "cx2": 0.12, "cy2": 0.07, "x1": 0.35, "y1": 0.07, "samples": 2},
+   "visible": true,
+   "pos": [-160.0, -40.0],
+   "comment": "Upper inner horizontal stripe."
+  },
+  {
+   "id": "bands_top",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [120.0, -100.0],
+   "comment": "Upper pair of horizontal stripes."
+  },
+  {
+   "id": "bands_all",
+   "type": "mirror_2d",
+   "params": {"axis": "y", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [380.0, -100.0],
+   "comment": "Mirrors upper horizontal stripes across Y=0."
+  },
+  {
+   "id": "dot_n_minus_1",
+   "type": "math_2d",
+   "params": {"operation": "sub", "b": 1.0},
+   "visible": true,
+   "pos": [-260.0, 140.0],
+   "comment": "dot_count - 1 intervals."
+  },
+  {
+   "id": "dot_intervals",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 1.0},
+   "visible": true,
+   "pos": [-80.0, 140.0],
+   "comment": "Clamped intervals (>= 1)."
+  },
+  {
+   "id": "dot_spacing",
+   "type": "math_2d",
+   "params": {"operation": "div", "a": 0.56},
+   "visible": true,
+   "pos": [100.0, 140.0],
+   "comment": "Horizontal spacing between center dots across [-0.28, +0.28]."
+  },
+  {
+   "id": "dot_circle",
+   "type": "circle",
+   "params": {"center_x": 0.0, "center_y": 0.0, "radius": 0.022, "filled": false},
+   "visible": true,
+   "pos": [-160.0, 260.0],
+   "comment": "Single decorative dot circle."
+  },
+  {
+   "id": "dot_row",
+   "type": "linear_array_2d",
+   "params": {"count_x": 7, "count_y": 1, "spacing_x": 0.093, "spacing_y": 0.0, "angle_deg": 0.0, "row_stagger": 0.0},
+   "visible": true,
+   "pos": [320.0, 220.0],
+   "comment": "Row of center dots."
+  },
+  {
+   "id": "dot_row_centered",
+   "type": "transform_2d",
+   "params": {"tx": -0.28, "ty": 0.0, "angle_deg": 0.0, "scale_x": 1.0, "scale_y": 1.0},
+   "visible": true,
+   "pos": [560.0, 220.0],
+   "comment": "Centers the row of dots horizontally at X=0."
+  },
+  {
+   "id": "details_all",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [820.0, 60.0],
+   "comment": "Combines horizontal bands and center dot row."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Details"]},
+   "visible": true,
+   "pos": [1080.0, 60.0],
+   "comment": "Emits the ornament decorative score strokes."
+  }
+ ],
+ "wires": [
+  {"from_node": "band_top_outer", "from_socket": "Shape", "to_node": "bands_top", "to_socket": "A"},
+  {"from_node": "band_top_inner", "from_socket": "Shape", "to_node": "bands_top", "to_socket": "B"},
+  {"from_node": "bands_top", "from_socket": "Shape", "to_node": "bands_all", "to_socket": "Shape"},
+  {"from_node": "in_dot_count", "from_socket": "Value", "to_node": "dot_n_minus_1", "to_socket": "a"},
+  {"from_node": "dot_n_minus_1", "from_socket": "Value", "to_node": "dot_intervals", "to_socket": "a"},
+  {"from_node": "dot_intervals", "from_socket": "Value", "to_node": "dot_spacing", "to_socket": "b"},
+  {"from_node": "dot_circle", "from_socket": "Shape", "to_node": "dot_row", "to_socket": "Shape"},
+  {"from_node": "dot_row", "from_socket": "Shape", "to_node": "dot_row_centered", "to_socket": "Shape"},
+  {"from_node": "bands_all", "from_socket": "Shape", "to_node": "details_all", "to_socket": "A"},
+  {"from_node": "dot_row_centered", "from_socket": "Shape", "to_node": "details_all", "to_socket": "B"},
+  {"from_node": "details_all", "from_socket": "Shape", "to_node": "out", "to_socket": "Details"}
+ ]
+}

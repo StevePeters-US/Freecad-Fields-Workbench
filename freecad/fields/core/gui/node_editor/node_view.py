@@ -34,16 +34,29 @@ class NodeGraphView(QtWidgets.QGraphicsView):
         self._knife_points = []
         self._suppress_next_context_menu = False
         self._zoom = 1.0
-        self._min_zoom = 0.2
+        self._min_zoom = 0.05
         self._max_zoom = 3.0
 
         # Style background
         self.setBackgroundBrush(QtGui.QBrush(QtGui.QColor("#0f172a")))
 
+    def _make_room(self):
+        """Let the view scroll a viewport past every node on each side, and past where it is now,
+        however long the graph. Asked when a pan starts and when the zoom changes."""
+        seen = self.mapToScene(self.viewport().rect()).boundingRect()
+        w, h = seen.width(), seen.height()
+        room = self.scene().itemsBoundingRect().united(seen).adjusted(-w, -h, w, h)
+        if not self.sceneRect().contains(room):
+            centre = seen.center()
+            self.setSceneRect(room.united(self.sceneRect()))
+            self.centerOn(centre)
+
     def drawBackground(self, painter, rect):
         super().drawBackground(painter, rect)
         # Draw background grid dots
         grid_size = 24.0
+        while grid_size * self._zoom < 12.0:    # zoomed out, every dot would be tens of thousands
+            grid_size *= 2.0
         left = int(rect.left()) - (int(rect.left()) % int(grid_size))
         top = int(rect.top()) - (int(rect.top()) % int(grid_size))
 
@@ -74,7 +87,50 @@ class NodeGraphView(QtWidgets.QGraphicsView):
             painter.drawPath(path)
             painter.restore()
 
+    def _wheel_event_pos(self, event):
+        if hasattr(event, "position"):
+            return event.position().toPoint()
+        return event.pos()
+
+    def _wheel_field_at(self, view_pos):
+        proxy_cls = getattr(QtWidgets, "QGraphicsProxyWidget", None)
+        if proxy_cls is None:
+            return None
+        field_classes = tuple(
+            cls
+            for cls in (
+                getattr(QtWidgets, "QAbstractSpinBox", None),
+                getattr(QtWidgets, "QComboBox", None),
+            )
+            if cls is not None
+        )
+        if not field_classes:
+            return None
+        scene_pos = self.mapToScene(view_pos)
+        for item in self.items(view_pos):
+            if not isinstance(item, proxy_cls):
+                continue
+            root = item.widget()
+            if root is None:
+                continue
+            local_pos = item.mapFromScene(scene_pos).toPoint()
+            w = root.childAt(local_pos) or root
+            while w is not None:
+                if isinstance(w, field_classes) and w.isEnabled():
+                    return w
+                if w is root:
+                    break
+                w = w.parentWidget()
+        return None
+
     def wheelEvent(self, event):
+        target = self._wheel_field_at(self._wheel_event_pos(event))
+        if target is not None:
+            if not target.hasFocus():
+                target.setFocus()
+            super().wheelEvent(event)
+            return
+
         try:
             delta = event.angleDelta().y()
         except AttributeError:
@@ -84,6 +140,7 @@ class NodeGraphView(QtWidgets.QGraphicsView):
         new_zoom = self._zoom * factor
         if self._min_zoom <= new_zoom <= self._max_zoom:
             self._zoom = new_zoom
+            self._make_room()
             self.scale(factor, factor)
         event.accept()
 
@@ -105,6 +162,7 @@ class NodeGraphView(QtWidgets.QGraphicsView):
         modifiers = get_mods()
         if event.button() == QtCore.Qt.MiddleButton or (event.button() == QtCore.Qt.LeftButton and modifiers & QtCore.Qt.AltModifier):
             self._is_panning = True
+            self._make_room()
             self._pan_start = event.pos()
             self.setCursor(QtCore.Qt.ClosedHandCursor)
             event.accept()
@@ -132,7 +190,7 @@ class NodeGraphView(QtWidgets.QGraphicsView):
         mouseReleaseEvent, a move that reports no buttons held, and
         contextMenuEvent. Which of those actually arrives is platform- and
         timing-dependent -- on Windows the release alone proved unreliable,
-        which left the knife live forever once it was the only exit (NE-017).
+        which left the knife live forever once it was the only exit.
         Committing the last segment from each of them, instead of discarding
         the gesture, makes the order they arrive in stop mattering: whichever
         is first ends the cut, and the rest no-op.
@@ -161,7 +219,7 @@ class NodeGraphView(QtWidgets.QGraphicsView):
             if getattr(self, "_is_knife_cutting", False):
                 # No buttons held: the release happened, whether or not its
                 # event reached us. Commit here -- clearing without cutting is
-                # what used to drop the final segment (NE-017).
+                # what used to drop the final segment.
                 self._finish_knife_cut(self.mapToScene(event.pos()))
                 event.accept()
                 return
@@ -186,6 +244,7 @@ class NodeGraphView(QtWidgets.QGraphicsView):
             if (event.pos() - self._rmb_press_pos).manhattanLength() > 5:
                 self._rmb_dragged = True
                 self._is_panning = True
+                self._make_room()
                 self._pan_start = event.pos()
                 self.setCursor(QtCore.Qt.ClosedHandCursor)
 
@@ -216,7 +275,7 @@ class NodeGraphView(QtWidgets.QGraphicsView):
             # A knife gesture that some earlier signal already finished must not
             # fall through to the menu here: _rmb_press_pos was never set for a
             # Ctrl+RMB press, so `was_dragged` is False and this would read a
-            # finished cut as a plain right-click (NE-017).
+            # finished cut as a plain right-click.
             if not was_dragged and not getattr(self, "_suppress_next_context_menu", False):
                 self._show_context_menu(event.pos(), event.globalPos())
                 event.accept()
@@ -231,7 +290,7 @@ class NodeGraphView(QtWidgets.QGraphicsView):
         # is still open when it arrives means this event IS the release -- it can
         # come before, or instead of, mouseReleaseEvent. Commit the cut from it
         # rather than only swallowing the menu, which left the knife live on the
-        # cursor with no way to put it down (NE-017).
+        # cursor with no way to put it down.
         if getattr(self, "_is_knife_cutting", False):
             self._finish_knife_cut(self.mapToScene(event.pos()))
             # This very event is the one _finish_knife_cut wanted suppressed.
@@ -266,13 +325,23 @@ class NodeGraphView(QtWidgets.QGraphicsView):
         if hasattr(parent_dialog, "show_canvas_context_menu"):
             parent_dialog.show_canvas_context_menu(pos, global_pos)
 
+    def zoom_to_rect(self, rect):
+        """Fit scene rect `rect` into the viewport with a 60-unit margin, never zoomed in
+        past _max_zoom (then centred on `rect` at _max_zoom). An empty rect does nothing."""
+        if rect.isEmpty():
+            return
+        self.setSceneRect(self.sceneRect().united(rect.adjusted(-60, -60, 60, 60)))
+        self.fitInView(rect.adjusted(-60, -60, 60, 60), QtCore.Qt.KeepAspectRatio)
+        try:
+            if self.transform().m11() > self._max_zoom:
+                self.resetTransform()
+                self.scale(self._max_zoom, self._max_zoom)
+                self.centerOn(rect.center())
+            self._zoom = max(self._min_zoom, min(self._max_zoom, self.transform().m11()))
+        except Exception as exc:  # safe: transform().m11() query is best-effort cache update
+            fld_logger.debug_throttled("node_view:zoom_to_rect",
+                                       f"[node_view] zoom_to_rect transform query failed: {exc}")
+
     def zoom_to_fit(self):
         """Fit all nodes into the current viewport with a comfortable margin."""
-        rect = self.scene().itemsBoundingRect()
-        if not rect.isEmpty():
-            self.fitInView(rect.adjusted(-60, -60, 60, 60), QtCore.Qt.KeepAspectRatio)
-            try:
-                self._zoom = max(self._min_zoom, min(self._max_zoom, self.transform().m11()))
-            except Exception as exc:  # safe: transform().m11() query is best-effort cache update
-                fld_logger.debug_throttled("node_view:zoom_to_fit", f"[node_view] zoom_to_fit transform query failed: {exc}")
-                pass
+        self.zoom_to_rect(self.scene().itemsBoundingRect())

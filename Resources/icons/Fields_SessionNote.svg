@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="noteOrange" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="1" style="stop-color:#f57900"/>
+    </linearGradient>
+  </defs>
+  <!-- Sticky Note Sheet -->
+  <path d="M 10 8 H 54 V 44 L 42 56 H 10 Z" style="fill:url(#noteOrange);stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 12 54 V 10 H 52 V 43 L 41 54 Z" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Folded Bottom-Right Corner Flap -->
+  <path d="M 42 56 V 44 H 54 Z" style="fill:#ce5c00;stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 3 Horizontal Note Lines -->
+  <line x1="18" y1="20" x2="46" y2="20" style="stroke:#321900;stroke-width:2;stroke-linecap:round"/>
+  <line x1="18" y1="30" x2="46" y2="30" style="stroke:#321900;stroke-width:2;stroke-linecap:round"/>
+  <line x1="18" y1="40" x2="36" y2="40" style="stroke:#321900;stroke-width:2;stroke-linecap:round"/>
+</svg>

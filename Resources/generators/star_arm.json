@@ -1,0 +1,147 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:ornaments/star_arm",
+  "name": "Star Arm",
+  "category": "Ornaments",
+  "private": true,
+  "outputs": [
+   "Outline"
+  ],
+  "presets": {},
+  "description": "Star Arm: private part generator producing a single closed star-arm polygon scaled by arm_length and arm_width."
+ },
+ "nodes": [
+  {
+   "id": "in_arm_length",
+   "type": "graph_input_number",
+   "params": {
+    "default": 20.0,
+    "integer": false,
+    "label": "Arm Length",
+    "max": 1000.0,
+    "min": 0.1,
+    "name": "arm_length",
+    "section": "Shape",
+    "step": 1.0,
+    "tooltip": "Length of a single star arm in mm."
+   },
+   "visible": true,
+   "pos": [
+    -260.0,
+    0.0
+   ],
+   "comment": "Exposed setting 'Arm Length' (saved key arm_length); drives arm X scale."
+  },
+  {
+   "id": "in_arm_width",
+   "type": "graph_input_number",
+   "params": {
+    "default": 10.0,
+    "integer": false,
+    "label": "Arm Width",
+    "max": 1000.0,
+    "min": 0.1,
+    "name": "arm_width",
+    "section": "Shape",
+    "step": 1.0,
+    "tooltip": "Base width of a single star arm in mm."
+   },
+   "visible": true,
+   "pos": [
+    -260.0,
+    150.0
+   ],
+   "comment": "Exposed setting 'Arm Width' (saved key arm_width); drives arm Y scale."
+  },
+  {
+   "id": "arm_poly",
+   "type": "polyline",
+   "params": {
+    "closed": true,
+    "filled": false,
+    "points": [
+     [
+      0.0,
+      -0.5
+     ],
+     [
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.5
+     ]
+    ]
+   },
+   "visible": true,
+   "pos": [
+    0.0,
+    0.0
+   ],
+   "comment": "Unit closed star-arm triangle pointing along +X with base at X=0."
+  },
+  {
+   "id": "scale_arm",
+   "type": "transform_2d",
+   "params": {
+    "angle_deg": 0.0,
+    "pivot_x": 0.0,
+    "pivot_y": 0.0,
+    "scale_x": 20.0,
+    "scale_y": 10.0,
+    "tx": 0.0,
+    "ty": 0.0
+   },
+   "visible": true,
+   "pos": [
+    520.0,
+    0.0
+   ],
+   "comment": "Scales the unit star arm by arm_length (X) and arm_width (Y)."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {
+    "outputs": [
+     "Outline"
+    ]
+   },
+   "visible": true,
+   "pos": [
+    1040.0,
+    0.0
+   ],
+   "comment": "Result handed back as the named Outline shape."
+  }
+ ],
+ "wires": [
+  {
+   "from_node": "arm_poly",
+   "from_socket": "Shape",
+   "to_node": "scale_arm",
+   "to_socket": "Shape"
+  },
+  {
+   "from_node": "in_arm_length",
+   "from_socket": "Value",
+   "to_node": "scale_arm",
+   "to_socket": "scale_x"
+  },
+  {
+   "from_node": "in_arm_width",
+   "from_socket": "Value",
+   "to_node": "scale_arm",
+   "to_socket": "scale_y"
+  },
+  {
+   "from_node": "scale_arm",
+   "from_socket": "Shape",
+   "to_node": "out",
+   "to_socket": "Outline"
+  }
+ ]
+}

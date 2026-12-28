@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <!-- Jagged Dashed Polyline Source -->
+  <polyline points="8,48 18,22 34,38 46,14 56,24" style="fill:none;stroke:#888a85;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Tangent Handle Bar -->
+  <line x1="28" y1="44" x2="44" y2="12" style="fill:none;stroke:#ce5c00;stroke-width:2;stroke-linecap:round"/>
+  <!-- Smooth Fitted Blue Modify S-Curve (6px Outline + 2px Inner) -->
+  <path d="M 8,48 C 16,14 28,44 36,28 C 44,12 50,20 56,24" style="fill:none;stroke:#0b1521;stroke-width:6;stroke-linecap:round"/>
+  <path d="M 8,48 C 16,14 28,44 36,28 C 44,12 50,20 56,24" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <!-- 2 Smooth Tangent Handles -->
+  <circle cx="28" cy="44" r="4" style="fill:#fcaf3e;stroke:#321900;stroke-width:2"/>
+  <circle cx="44" cy="12" r="4" style="fill:#fcaf3e;stroke:#321900;stroke-width:2"/>
+</svg>

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
-"""The universal gizmo's data models (`universal_gizmo` skill, reference/models.md).
+"""The universal gizmo's data models.
 
 Qt-free and Coin-free, so the controller and its maths run headless.
 """
@@ -60,6 +60,19 @@ class HandleId:
             if name.startswith(prefix):
                 return HandleId(kind, tuple(name[len(prefix):]))
         return HandleId(Kind.TRANSLATE, tuple(name))
+
+
+_KIND_LABEL = {Kind.TRANSLATE: "Move", Kind.PLANE: "Move", Kind.ROTATE: "Rotate",
+               Kind.SCALE: "Scale"}
+
+
+def handle_label(name):
+    """A pick-menu label for handle `name`: 'Move X', 'Move XY', 'Rotate Z', 'Scale Y';
+    'Move' for the free move (xyz) and 'Scale' for the uniform cube (scale_xyz)."""
+    h = HandleId.from_name(name)
+    if len(h.axes) == 3:
+        return _KIND_LABEL[h.kind]
+    return f"{_KIND_LABEL[h.kind]} {''.join(h.axes).upper()}"
 
 
 def handle_set(move="", planes=(), rotate="", scale="", uniform_scale=False, free_move=False):
@@ -129,7 +142,7 @@ class SnapSettings:
 class Phase(Enum):
     IDLE = 0
     DRAG = 1
-    TYPED = 2             # typed entry; the mouse drives only the untyped components (D-52)
+    TYPED = 2             # typed entry; the mouse drives only the untyped components
 
 
 @dataclass
@@ -143,9 +156,10 @@ class DragState:
     press_angle: float = 0.0                  # ROTATE: ring angle at the press, radians
     last_angle: float = 0.0                   # ROTATE: unwrapped total so far, radians
     length: float = 1.0                       # gizmo length L frozen at the press (axis SCALE)
-    mouse_delta: Optional[GizmoDelta] = None  # the mouse's last measured (snapped) delta; held edge-on, drives untyped components (D-52)
-    view_dir: Optional[FreeCAD.Vector] = None   # free move: the press ray's direction (D-57)
+    mouse_delta: Optional[GizmoDelta] = None  # the mouse's last snapped delta; drives untyped components
+    view_dir: Optional[FreeCAD.Vector] = None   # free move: the press ray's direction
     typed: Optional["TypedEntry"] = None       # TYPED: the buffers being edited
+    entry: Optional["ParamEntry"] = None  # The target's named parameter, asked at the press
 
 
 @dataclass
@@ -156,8 +170,16 @@ class TypedEntry:
     index: int = 0
 
 
+@dataclass
+class ParamEntry:
+    """A named parameter a drag drives: shown on the HUD, set by typed entry."""
+    label: str
+    unit: str
+    values: list
+
+
 class GizmoTarget(Protocol):
-    """Implemented by a tool. See reference/models.md for the contract."""
+    """Implemented by a tool."""
     def gizmo_frame(self) -> Optional[GizmoFrame]: ...
     def gizmo_handles(self) -> frozenset: ...
     def gizmo_snapshot(self) -> object: ...
@@ -165,22 +187,37 @@ class GizmoTarget(Protocol):
     def gizmo_restore(self, snapshot: object) -> None: ...
     def gizmo_commit(self) -> None: ...
     def gizmo_snap_points(self) -> list: ...
+    def gizmo_entry(self, snapshot: object, handle: HandleId) -> Optional["ParamEntry"]: ...
+        # OPTIONAL. The named parameter a session on `handle` drives, with
+        # its values as the target stands now (call it after gizmo_apply). None for a
+        # handle whose motion isn't the parameter (a radius point's ring or scale cube),
+        # and with no such method: the handle's own entry (Move/Rotate/Scale).
+    def gizmo_apply_entry(self, snapshot: object, values: list) -> None: ...
+        # OPTIONAL, required with gizmo_entry. Called right after
+        # gizmo_apply(snapshot, <the mouse's delta>): set the parameter to
+        # `values` exactly on the target as that apply left it. Don't restore the
+        # snapshot; what the mouse did beyond the parameter (a direction) stays.
+        # Idempotent for equal inputs, since the apply before it is.
+    def gizmo_scale_pivot(self, handle: HandleId, axes: dict) -> Optional[FreeCAD.Vector]: ...
+        # OPTIONAL. Asked once, as a session on an axis scale cube starts: the world point
+        # that stays still, `axes` being the session's. By default the far side of the shape,
+        # so it grows on the cube's side only. None, or no such method: the frame's pivot.
 
 
 class GizmoHost(Protocol):
-    """Provided by the workbench (FldGizmoHost). See reference/models.md."""
+    """Provided by the workbench (FldGizmoHost)."""
     def ray(self, pos): ...
     def mouse_pos(self): ...
     def to_screen(self, p): ...
     def handle_scale(self, at) -> float: ...
     def ctrl_held(self) -> bool: ...
-    def shift_held(self) -> bool: ...
+    def scale_held(self) -> bool: ...
     def snap_settings(self) -> SnapSettings: ...
     def step_snap(self, kind: str, notches: int) -> float: ...
     def vertex_candidates(self, near) -> list: ...
     def scene_root(self): ...
     def status(self, text) -> None: ...
-    def readout(self, text) -> None: ...   # HUD strip, bottom of the view (D-53); None hides
+    def readout(self, text) -> None: ...   # HUD strip, bottom of the view; None hides
     def open_transaction(self, name: str) -> None: ...
     def commit_transaction(self) -> None: ...
     def abort_transaction(self) -> None: ...

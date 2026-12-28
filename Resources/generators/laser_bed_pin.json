@@ -1,0 +1,319 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:utility/laser_bed_pin",
+  "name": "Laser Bed Pin",
+  "category": "Utility",
+  "private": false,
+  "outputs": [
+   "Outline",
+   "Label"
+  ],
+  "default_layers": {
+   "Outline": [
+    1,
+    "Cut"
+   ],
+   "Label": [
+    1,
+    "Score"
+   ]
+  },
+  "presets": {
+   "8mm T-Head": {
+    "hole_size_mm": 8.0,
+    "head_style": "t_head",
+    "pin_length_mm": 18.0,
+    "head_width_mm": 24.0,
+    "head_height_mm": 5.5,
+    "slot_width_mm": 1.2,
+    "relief_diameter_mm": 2.2,
+    "taper_ratio": 0.85,
+    "show_label": true
+   },
+   "8mm L-Head (Edge)": {
+    "hole_size_mm": 8.0,
+    "head_style": "l_head",
+    "pin_length_mm": 18.0,
+    "head_width_mm": 18.0,
+    "head_height_mm": 5.5,
+    "slot_width_mm": 1.2,
+    "relief_diameter_mm": 2.2,
+    "taper_ratio": 0.85,
+    "show_label": true
+   },
+   "10mm T-Head": {
+    "hole_size_mm": 10.0,
+    "head_style": "t_head",
+    "pin_length_mm": 20.0,
+    "head_width_mm": 26.0,
+    "head_height_mm": 6.0,
+    "slot_width_mm": 1.4,
+    "relief_diameter_mm": 2.6,
+    "taper_ratio": 0.88,
+    "show_label": true
+   },
+   "5mm Slim T-Head": {
+    "hole_size_mm": 5.0,
+    "head_style": "t_head",
+    "pin_length_mm": 16.0,
+    "head_width_mm": 20.0,
+    "head_height_mm": 5.0,
+    "slot_width_mm": 0.8,
+    "relief_diameter_mm": 1.6,
+    "taper_ratio": 0.82,
+    "show_label": true
+   }
+  },
+  "description": "Compositional Laser Bed Pin assembled from pin_head and pin_prongs subgraphs with boolean union, Hershey score label, and placement."
+ },
+ "nodes": [
+  {
+   "id": "in_hole_size_mm",
+   "type": "graph_input_number",
+   "params": {"default": 8.0, "integer": false, "label": "Hole Size (mm)", "max": 20.0, "min": 2.0, "name": "hole_size_mm", "section": "Shape", "step": 0.5, "tooltip": "Honeycomb bed hole width / pin body width in mm."},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting hole_size_mm."
+  },
+  {
+   "id": "in_head_style",
+   "type": "graph_input_choice",
+   "params": {"choices": ["t_head", "l_head"], "default": "t_head", "label": "Head Style", "name": "head_style", "section": "Shape", "tooltip": "Double-sided T-head or single-sided L-head for edges."},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting head_style."
+  },
+  {
+   "id": "in_pin_length_mm",
+   "type": "graph_input_number",
+   "params": {"default": 18.0, "integer": false, "label": "Pin Length (mm)", "max": 40.0, "min": 8.0, "name": "pin_length_mm", "section": "Shape", "step": 1.0, "tooltip": "Length of the spring prongs below the head in mm."},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting pin_length_mm."
+  },
+  {
+   "id": "in_head_width_mm",
+   "type": "graph_input_number",
+   "params": {"default": 24.0, "integer": false, "label": "Head Width (mm)", "max": 50.0, "min": 10.0, "name": "head_width_mm", "section": "Shape", "step": 1.0, "tooltip": "Total width of the pin head in mm."},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Exposed setting head_width_mm."
+  },
+  {
+   "id": "in_head_height_mm",
+   "type": "graph_input_number",
+   "params": {"default": 5.5, "integer": false, "label": "Head Height (mm)", "max": 15.0, "min": 3.0, "name": "head_height_mm", "section": "Shape", "step": 0.5, "tooltip": "Height of the pin head at its centre in mm."},
+   "visible": true,
+   "pos": [-600.0, 480.0],
+   "comment": "Exposed setting head_height_mm."
+  },
+  {
+   "id": "in_slot_width_mm",
+   "type": "graph_input_number",
+   "params": {"default": 1.2, "integer": false, "label": "Slot Width (mm)", "max": 4.0, "min": 0.3, "name": "slot_width_mm", "section": "Shape", "step": 0.1, "tooltip": "Gap between the two spring prongs in mm."},
+   "visible": true,
+   "pos": [-600.0, 600.0],
+   "comment": "Exposed setting slot_width_mm."
+  },
+  {
+   "id": "in_relief_diameter_mm",
+   "type": "graph_input_number",
+   "params": {"default": 2.2, "integer": false, "label": "Relief Hole (mm)", "max": 6.0, "min": 0.0, "name": "relief_diameter_mm", "section": "Shape", "step": 0.2, "tooltip": "Circular stress-relief cutout diameter at the top of the slot (0 for simple round end)."},
+   "visible": true,
+   "pos": [-600.0, 720.0],
+   "comment": "Exposed setting relief_diameter_mm."
+  },
+  {
+   "id": "in_taper_ratio",
+   "type": "graph_input_number",
+   "params": {"default": 0.85, "integer": false, "label": "Tip Taper", "max": 1.1, "min": 0.55, "name": "taper_ratio", "section": "Shape", "step": 0.05, "tooltip": "Prong width at the tip relative to hole size (< 1 tapers in for easy insertion)."},
+   "visible": true,
+   "pos": [-600.0, 840.0],
+   "comment": "Exposed setting taper_ratio."
+  },
+  {
+   "id": "in_show_label",
+   "type": "graph_input_bool",
+   "params": {"default": true, "label": "Size Label", "name": "show_label", "section": "Shape", "tooltip": "Score the hole size number on the pin head."},
+   "visible": true,
+   "pos": [-600.0, 960.0],
+   "comment": "Exposed setting show_label."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [480.0, -260.0],
+   "comment": "Exposed setting angle_deg."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [480.0, -140.0],
+   "comment": "Exposed setting pos_x."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [480.0, -20.0],
+   "comment": "Exposed setting pos_y."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [480.0, 100.0],
+   "comment": "Exposed setting flip_x."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [480.0, 220.0],
+   "comment": "Exposed setting flip_y."
+  },
+  {
+   "id": "head",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:utility/pin_head"},
+   "visible": true,
+   "pos": [-200.0, 160.0],
+   "comment": "Pin head contour."
+  },
+  {
+   "id": "prongs",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:utility/pin_prongs"},
+   "visible": true,
+   "pos": [-200.0, 440.0],
+   "comment": "Split spring prongs contour."
+  },
+  {
+   "id": "pin_outline",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [140.0, 280.0],
+   "comment": "Unions pin head and split spring prongs into one closed silhouette."
+  },
+  {
+   "id": "label_h_raw",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.52},
+   "visible": true,
+   "pos": [-200.0, 740.0],
+   "comment": "Proportional label height (0.52 * head_height_mm)."
+  },
+  {
+   "id": "label_h",
+   "type": "math_2d",
+   "params": {"operation": "min", "b": 4.2},
+   "visible": true,
+   "pos": [-20.0, 740.0],
+   "comment": "Clamped label height (<= 4.2 mm)."
+  },
+  {
+   "id": "label_cy",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.25},
+   "visible": true,
+   "pos": [-20.0, 840.0],
+   "comment": "Vertical center offset for the label on the head."
+  },
+  {
+   "id": "label_text",
+   "type": "text_2d",
+   "params": {"text": "PIN", "font_mode": "hershey", "hershey_font": "simplex", "height": 2.8, "align": "center"},
+   "visible": true,
+   "pos": [160.0, 740.0],
+   "comment": "Single-line Hershey score label."
+  },
+  {
+   "id": "label_shift",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "angle_deg": 0.0, "scale_x": 1.0, "scale_y": 1.0},
+   "visible": true,
+   "pos": [380.0, 740.0],
+   "comment": "Positions the Hershey label on the pin head."
+  },
+  {
+   "id": "label_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [600.0, 740.0],
+   "comment": "Gates the score label based on show_label."
+  },
+  {
+   "id": "outline_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [840.0, 280.0],
+   "comment": "Applies flip, rotation, and translation to Outline."
+  },
+  {
+   "id": "label_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [840.0, 740.0],
+   "comment": "Applies flip, rotation, and translation to Label."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Outline", "Label"]},
+   "visible": true,
+   "pos": [1140.0, 480.0],
+   "comment": "Emits Outline (Cut) and Label (Score) named outputs."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_head_width_mm", "from_socket": "Value", "to_node": "head", "to_socket": "head_width_mm"},
+  {"from_node": "in_head_height_mm", "from_socket": "Value", "to_node": "head", "to_socket": "head_height_mm"},
+
+  {"from_node": "in_hole_size_mm", "from_socket": "Value", "to_node": "prongs", "to_socket": "hole_size_mm"},
+  {"from_node": "in_pin_length_mm", "from_socket": "Value", "to_node": "prongs", "to_socket": "pin_length_mm"},
+  {"from_node": "in_slot_width_mm", "from_socket": "Value", "to_node": "prongs", "to_socket": "slot_width_mm"},
+  {"from_node": "in_relief_diameter_mm", "from_socket": "Value", "to_node": "prongs", "to_socket": "relief_diameter_mm"},
+  {"from_node": "in_taper_ratio", "from_socket": "Value", "to_node": "prongs", "to_socket": "taper_ratio"},
+
+  {"from_node": "head", "from_socket": "Head", "to_node": "pin_outline", "to_socket": "A"},
+  {"from_node": "prongs", "from_socket": "Prongs", "to_node": "pin_outline", "to_socket": "B"},
+
+  {"from_node": "in_head_height_mm", "from_socket": "Value", "to_node": "label_h_raw", "to_socket": "a"},
+  {"from_node": "label_h_raw", "from_socket": "Value", "to_node": "label_h", "to_socket": "a"},
+  {"from_node": "in_head_height_mm", "from_socket": "Value", "to_node": "label_cy", "to_socket": "a"},
+  {"from_node": "label_text", "from_socket": "Shape", "to_node": "label_shift", "to_socket": "Shape"},
+  {"from_node": "label_cy", "from_socket": "Value", "to_node": "label_shift", "to_socket": "ty"},
+  {"from_node": "label_shift", "from_socket": "Shape", "to_node": "label_switch", "to_socket": "Shape"},
+  {"from_node": "in_show_label", "from_socket": "Value", "to_node": "label_switch", "to_socket": "enabled"},
+
+  {"from_node": "pin_outline", "from_socket": "Shape", "to_node": "outline_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "outline_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "outline_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "outline_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "outline_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "outline_place", "to_socket": "flip_y"},
+
+  {"from_node": "label_switch", "from_socket": "Shape", "to_node": "label_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "label_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "label_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "label_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "label_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "label_place", "to_socket": "flip_y"},
+
+  {"from_node": "outline_place", "from_socket": "Cut", "to_node": "out", "to_socket": "Outline"},
+  {"from_node": "label_place", "from_socket": "Cut", "to_node": "out", "to_socket": "Label"}
+ ]
+}

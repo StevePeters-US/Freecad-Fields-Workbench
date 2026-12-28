@@ -9,6 +9,7 @@ from PySide import QtCore, QtWidgets
 from freecad.fields.core import fld_logger
 from freecad.fields.core.input.input_manager import FldInputManager
 from freecad.fields.core.objects.fld_line import FldLineSet
+from freecad.fields.core.sdf.primitive_sizes import box_corners_local
 from freecad.fields.core.sdf.sdf.box import SdfBoxField
 from freecad.fields.tools.fld_base import ToolState
 from freecad.fields.tools.primitive_creator_base import (
@@ -36,9 +37,6 @@ class BoxCreator(PrimitiveCreatorBase):
         self._height_drag_base = None
         self._profile_end = None
 
-    def _anchor_idx(self):
-        return 0  # index 0 is the center/origin handle; corners are at 1-8
-
     def _first_point(self):
         """The corner the user clicked — points[0] here is a derived centroid.
 
@@ -58,32 +56,47 @@ class BoxCreator(PrimitiveCreatorBase):
             return FreeCAD.Vector(self.points[1])
         return super()._first_point()
 
-    def edit_object(self, obj):
-        super().edit_object(obj)  # loads self.points from obj.Points (world-space corners)
-        # A box committed in "Current Point" mode had its Placement re-based onto
-        # the clicked corner, so recover the click the reload dropped. In
-        # "Center" mode the Base is the centroid and tells us nothing, and
-        # _first_point() falls back to the local min corner.
-        if self._anchor_pt is None and getattr(obj, "OriginMode", None) in ("Current Point", "First Point"):
-            self._anchor_pt = FreeCAD.Vector(obj.Placement.Base)
-        corners = list(getattr(self, "points", []))
-        if len(corners) != 8:
-            fld_logger.warn(
-                f"BoxCreator.edit_object: expected 8 corners from obj.Points, got {len(corners)}. "
-                f"Points property present: {hasattr(obj, 'Points')}, "
-                f"Points count: {len(getattr(obj, 'Points', []))}"
-            )
+    def _load_edit_state(self):
+        """A box from a script may hold its centre too, or two opposite corners only: the tool
+        works on the eight corners, along the node's own axes."""
+        super()._load_edit_state()
+        pts = [self.to_local(p) for p in self.points or []]
+        if getattr(self, "_terminated", False) or len(pts) == 8 or len(pts) < 2:
             return
+        lo = FreeCAD.Vector(*(min(getattr(p, a) for p in pts) for a in "xyz"))
+        hi = FreeCAD.Vector(*(max(getattr(p, a) for p in pts) for a in "xyz"))
+        self.points = [self.to_global(p) for p in box_corners_local((lo + hi) * 0.5, (hi - lo) * 0.5)]
+
+    def _arrange_loaded_points(self):
+        """The 8 loaded world corners become the box's own layout: [centre] + corners
+        (index 0 = origin, 1-8 = corners)."""
+        corners = list(self.points)
         center = FreeCAD.Vector(
             sum(p.x for p in corners) / 8,
             sum(p.y for p in corners) / 8,
             sum(p.z for p in corners) / 8,
         )
-        self.points = [center] + corners  # index 0 = origin, 1-8 = corners
+        self.points = [center] + corners
+
+    def _after_edit_loaded(self):
+        # self.points holds the node's world-space corners (edit_node loaded them).
+        # A box committed in "Current Point" mode had its Placement re-based onto
+        # the clicked corner, so recover the click the reload dropped. In
+        # "Center" mode the Base is the centroid and tells us nothing, and
+        # _first_point() falls back to the local min corner.
+        if self._anchor_pt is None and self._stored_origin_mode() in ("Current Point", "First Point"):
+            self._anchor_pt = FreeCAD.Vector(self.working_plane.Base)
+        corners = list(getattr(self, "points", []))
+        if len(corners) != 8:
+            fld_logger.warn(
+                f"BoxCreator._after_edit_loaded: expected 8 corners from the stored points, got {len(corners)}."
+            )
+            return
+        self._arrange_loaded_points()
         self.current_point = None
         self.state = ToolState.IDLE
         if self._origin_mode in ("Current Point", "First Point") and self.points:
-            origin = FreeCAD.Vector(obj.Placement.Base)
+            origin = FreeCAD.Vector(self.working_plane.Base)
             tol = self._compute_handle_radius(origin)
             nearest = None   # distance of the best handle so far; ties keep the first
             for i in range(1, len(self.points)):
@@ -127,7 +140,7 @@ class BoxCreator(PrimitiveCreatorBase):
             self._rebuild_box_points()
 
     def _stage_entry(self, state):
-        """Size (plane x, plane y) while dragging the footprint; Height after (INP-055)."""
+        """Size (plane x, plane y) while dragging the footprint; Height after."""
         wp = self.working_plane or FreeCAD.Placement()
         if state == ToolState.DRAG_XY and self._anchor_pt is not None and self._profile_end is not None:
             d = wp.Rotation.inverted().multVec(self._profile_end - self._anchor_pt)
@@ -135,7 +148,7 @@ class BoxCreator(PrimitiveCreatorBase):
                               [-1 if d.x < 0 else 1, -1 if d.y < 0 else 1])
         if state == ToolState.DRAG_Z and self._height_drag_base is not None and self.current_point is not None:
             h = self._normal_offset(self.current_point)
-            return StageEntry("Height", "mm", [abs(h)], [-1 if h < 0 else 1])
+            return StageEntry("Height", "mm", [abs(h)], [-1 if h < 0 else 1], signed=True)
         return None
 
     def _stage_point_for(self, state, values):
@@ -152,11 +165,10 @@ class BoxCreator(PrimitiveCreatorBase):
             return
         wp = self.working_plane
         if wp:
-            inv = wp.inverse()
-            loc_a = inv.multVec(self._anchor_pt)
-            loc_b = inv.multVec(self._profile_end)
+            loc_a = self.to_local(self._anchor_pt)
+            loc_b = self.to_local(self._profile_end)
             if self.current_point and self.current_point != self._height_drag_base:
-                loc_h = inv.multVec(self.current_point)
+                loc_h = self.to_local(self.current_point)
                 top_z = loc_h.z
             else:
                 top_z = loc_a.z + 1.0  # minimal height before user sets it
@@ -177,7 +189,7 @@ class BoxCreator(PrimitiveCreatorBase):
         half = FreeCAD.Vector(hx, hy, hz)
         pts_local = self._box_corners_local(center, half)
         if wp:
-            corners = [wp.multVec(lc) for lc in pts_local]
+            corners = [self.to_global(lc) for lc in pts_local]
         else:
             corners = pts_local
         ctr = FreeCAD.Vector(
@@ -193,9 +205,8 @@ class BoxCreator(PrimitiveCreatorBase):
             return
         wp = self.working_plane
         if wp:
-            inv = wp.inverse()
-            loc_a = inv.multVec(self._anchor_pt)
-            loc_b = inv.multVec(self._profile_end)
+            loc_a = self.to_local(self._anchor_pt)
+            loc_b = self.to_local(self._profile_end)
             z = loc_a.z
             corners_local = [
                 FreeCAD.Vector(loc_a.x, loc_a.y, z),
@@ -203,7 +214,7 @@ class BoxCreator(PrimitiveCreatorBase):
                 FreeCAD.Vector(loc_b.x, loc_b.y, z),
                 FreeCAD.Vector(loc_a.x, loc_b.y, z),
             ]
-            corners = [wp.multVec(lc) for lc in corners_local]
+            corners = [self.to_global(lc) for lc in corners_local]
         else:
             a, b = self._anchor_pt, self._profile_end
             corners = [
@@ -237,6 +248,9 @@ class BoxCreator(PrimitiveCreatorBase):
     _AXIS_MIN_CORNERS = {'x': {1, 4, 5, 8}, 'y': {1, 2, 5, 6}, 'z': {1, 2, 3, 4}}
     _AXIS_MAX_CORNERS = {'x': {2, 3, 6, 7}, 'y': {3, 4, 7, 8}, 'z': {5, 6, 7, 8}}
 
+    def _derived_point_indices(self):
+        return frozenset({0})  # the centroid of corners 1-8
+
     def _apply_selection_delta(self, delta):
         """Move the selected corners by `delta`, keeping the box a valid box.
 
@@ -247,17 +261,16 @@ class BoxCreator(PrimitiveCreatorBase):
         or all 8 -- "select all" then G) moves both bounds together, which
         degenerates into translating the whole box on that axis with its
         size unchanged. With exactly one corner selected this reproduces the
-        original single-corner-drag behavior exactly. The anchor (index 0)
-        is never selectable, so it never reaches here.
+        original single-corner-drag behavior exactly. Index 0, the derived
+        centroid, is never selectable (`_derived_point_indices`).
         """
         sel = self._selected_indices & set(range(1, 9))
         start = getattr(self, "_drag_start_points", None)
         if not sel or not start or len(start) < 9:
             return
 
-        wp = self.working_plane
-        inv = wp.inverse() if wp else None
-        local_corners = [inv.multVec(p) if inv else p for p in start[1:9]]
+        inv = self.working_plane.inverse() if self.working_plane else None
+        local_corners = [self.to_local(p) for p in start[1:9]]
         x_min = min(p.x for p in local_corners)
         x_max = max(p.x for p in local_corners)
         y_min = min(p.y for p in local_corners)
@@ -266,6 +279,10 @@ class BoxCreator(PrimitiveCreatorBase):
         z_max = max(p.z for p in local_corners)
 
         local_delta = inv.Rotation.multVec(delta) if inv else FreeCAD.Vector(delta)
+        # The corners above are in stored units (to_local divides by the edit scale), so the
+        # drawn delta is divided the same way, per axis.
+        sx, sy, sz = self._edit_scale
+        local_delta = FreeCAD.Vector(local_delta.x / sx, local_delta.y / sy, local_delta.z / sz)
 
         min_dim = MIN_PRIMITIVE_DIM_MM
         if sel & self._AXIS_MIN_CORNERS['x']:
@@ -291,7 +308,7 @@ class BoxCreator(PrimitiveCreatorBase):
             FreeCAD.Vector(x_max, y_max, z_max),  # 7
             FreeCAD.Vector(x_min, y_max, z_max),  # 8
         ]
-        new_corners = [wp.multVec(p) if wp else p for p in pts_local]
+        new_corners = [self.to_global(p) for p in pts_local]
         new_ctr = FreeCAD.Vector(
             sum(p.x for p in new_corners) / 8.0,
             sum(p.y for p in new_corners) / 8.0,
@@ -307,13 +324,8 @@ class BoxCreator(PrimitiveCreatorBase):
 
     def _field_from_two_corners(self, corner_a_world, corner_b_world):
         """Rebuild SdfBoxField from two opposite world corners."""
-        wp = self.working_plane
-        if wp:
-            inv = wp.inverse()
-            lc_a = inv.multVec(corner_a_world)
-            lc_b = inv.multVec(corner_b_world)
-        else:
-            lc_a, lc_b = corner_a_world, corner_b_world
+        lc_a = self.to_local(corner_a_world)
+        lc_b = self.to_local(corner_b_world)
         cx = (lc_a.x + lc_b.x) / 2.0
         cy = (lc_a.y + lc_b.y) / 2.0
         cz = (lc_a.z + lc_b.z) / 2.0
@@ -347,31 +359,17 @@ class BoxCreator(PrimitiveCreatorBase):
             if len(self.points) < 9:
                 return None
             corners = self.points[1:9]
-            wp = self.working_plane
-            if wp is not None:
-                inv = wp.inverse()
-                return [inv.multVec(p) for p in corners]
-            return list(corners)
+            return [self.to_local(p) for p in corners]
         self._rebuild_box_points()
         if len(self.points) < 9:
             return None
         corners = self.points[1:9]
-        wp = self.working_plane
-        if wp is not None:
-            inv = wp.inverse()
-            return [inv.multVec(p) for p in corners]
-        return list(corners)
+        return [self.to_local(p) for p in corners]
 
     def get_parameters(self):
-        if len(self.points) < 9: return {}
-        local_pts = [self.to_local(p) for p in self.points[1:9]]
-        xs = [p.x for p in local_pts]
-        ys = [p.y for p in local_pts]
-        zs = [p.z for p in local_pts]
-        l = max(xs) - min(xs)
-        w = max(ys) - min(ys)
-        h = max(zs) - min(zs)
-        return {"Length": l, "Width": w, "Height": h}
+        from freecad.fields.core.sdf.primitive_sizes import sizes_from_points
+        local_pts = [self.to_local(p) for p in self.points]
+        return sizes_from_points(self.get_sdf_type(), local_pts)
 
     def _apply_parameters(self, params):
         if len(self.points) < 9:
@@ -399,21 +397,15 @@ class BoxCreator(PrimitiveCreatorBase):
             return True
 
         # Edit mode: resize about the box centre.
-        local_pts = [self.to_local(p) for p in self.points[1:9]]
-        xs = [p.x for p in local_pts]; cx = (max(xs) + min(xs)) / 2
-        ys = [p.y for p in local_pts]; cy = (max(ys) + min(ys)) / 2
-        zs = [p.z for p in local_pts]; cz = (max(zs) + min(zs)) / 2
-        loc_center = FreeCAD.Vector(cx, cy, cz)
-        half = FreeCAD.Vector(l / 2.0, w / 2.0, h / 2.0)
-        new_corners = [self.to_global(p) for p in self._box_corners_local(loc_center, half)]
-        new_ctr = FreeCAD.Vector(
-            sum(p.x for p in new_corners) / 8,
-            sum(p.y for p in new_corners) / 8,
-            sum(p.z for p in new_corners) / 8,
-        )
-        self.points = [new_ctr] + new_corners
+        from freecad.fields.core.sdf.primitive_sizes import points_with_sizes
+        local_pts = [self.to_local(p) for p in self.points]
+        new_local = points_with_sizes(self.get_sdf_type(), local_pts, params)
+        if not new_local:
+            return False
+        self.points = [self.to_global(p) for p in new_local]
         self._update_box_lines()
         return True
+
 
     def _get_edit_preview_field(self):
         if len(self.points) < 9:

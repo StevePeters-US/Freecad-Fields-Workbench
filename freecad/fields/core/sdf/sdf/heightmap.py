@@ -1,7 +1,48 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
+import os
+import zlib
+
 import FreeCAD
 import numpy as np
+from freecad.fields.core.document_paths import may_open
 from freecad.fields.core.sdf.sdf_field import SdfField
+
+# Image paths already reported, so a file that stays missing logs once, not on every rebuild.
+_REPORTED = set()
+
+
+def _doc_folder(doc) -> str:
+    """The folder of the saved document `doc`; "" for an unsaved one or None."""
+    name = getattr(doc, "FileName", "") or ""
+    return os.path.dirname(str(name).replace("\\", "/")) if name else ""
+
+
+def heightmap_store_path(path, doc) -> str:
+    """`path` as it is stored on a Heightmap node: relative to the saved document's folder,
+    with "/" separators, even when it climbs with `..`; the absolute `path` unchanged when
+    the document is unsaved (or on another drive, where no relative path exists)."""
+    path = str(path)
+    folder = _doc_folder(doc)
+    if not folder:
+        return path
+    try:
+        rel = os.path.relpath(path.replace("\\", "/"), folder)
+    except ValueError:
+        return path
+    return rel.replace(os.sep, "/").replace("\\", "/")
+
+
+def resolve_heightmap_path(stored, doc) -> str:
+    """The path to read for the stored `stored`: an absolute one unchanged; a relative one
+    joined to the saved document's folder; a relative one with an unsaved document as is (it
+    will not be found, and load_heightmap_grid warns once); "" for a network path the document
+    may not open (`document_paths.may_open`)."""
+    stored = str(stored)
+    folder = _doc_folder(doc)
+    path = stored
+    if stored and folder and not os.path.isabs(stored):
+        path = os.path.normpath(os.path.join(folder, stored.replace("\\", "/")))
+    return path if may_open(path, doc) else ""
 
 
 def load_heightmap_grid(path):
@@ -13,9 +54,17 @@ def load_heightmap_grid(path):
     Both callers used to be a bare `np.load(path)`, so an ordinary image -- the only
     kind the browse dialog offers -- failed with numpy's "This file contains pickled
     (object) data" message and the heightmap silently rendered flat.
+
+    A path that is not a file warns once per path (`_REPORTED`) and returns None; the
+    two decode failures log once per path too.
     """
     from freecad.fields.core import fld_logger
     if not path:
+        return None
+    if not os.path.isfile(path):
+        if path not in _REPORTED:
+            _REPORTED.add(path)
+            fld_logger.warn(f"Heightmap: image '{path}' not found; the surface is drawn flat.")
         return None
     try:
         if str(path).lower().endswith((".npy", ".npz")):
@@ -27,7 +76,9 @@ def load_heightmap_grid(path):
         from PySide.QtGui import QImage
         img = QImage(path).convertToFormat(QImage.Format_Grayscale8)
         if img.isNull():
-            fld_logger.error(f"load_heightmap_grid: Qt could not decode '{path}'")
+            if path not in _REPORTED:
+                _REPORTED.add(path)
+                fld_logger.error(f"load_heightmap_grid: Qt could not decode '{path}'")
             return None
         w, h = img.width(), img.height()
         # Qt pads each row out to a 4-byte boundary, so the buffer is bytesPerLine
@@ -40,7 +91,9 @@ def load_heightmap_grid(path):
         raw = np.frombuffer(ptr, dtype=np.uint8, count=stride * h).reshape((h, stride))
         return np.ascontiguousarray(raw[:, :w], dtype=np.float32) / 255.0
     except Exception as e:
-        fld_logger.error(f"load_heightmap_grid: failed to load '{path}': {e}")
+        if path not in _REPORTED:
+            _REPORTED.add(path)
+            fld_logger.error(f"load_heightmap_grid: failed to load '{path}': {e}")
         return None
 
 
@@ -53,7 +106,7 @@ class SdfHeightmapField(SdfField):
     and displaces the surface by shifting the evaluation point along the
     direction vector:
 
-        d(p) = d_base(p - h(u, v) * amplitude * direction) / lip
+        d(p) = d_base(p - h(u, v) * amplitude * direction)
 
     This ensures displacement is strictly along the direction axis.
     Side faces (whose normals are perpendicular to direction) are unaffected.
@@ -90,11 +143,11 @@ class SdfHeightmapField(SdfField):
 
     @staticmethod
     def _make_basis(d):
-        # A copy of SdfNoiseField._make_basis without the roll argument (NN-006,
-        # NN-008): deliberately duplicated rather than imported, because the two
+        # A copy of noise_value.make_basis without the roll argument:
+        # deliberately duplicated rather than imported, because the two
         # primitives share no other code. The handedness note lives on the noise
         # copy -- `u.cross(d)` is not a typo for `d.cross(u)`. Keep the two in
-        # step; test_basis_matches_heightmap pins that they agree.
+        # step.
         ref = FreeCAD.Vector(0, 1, 0) if abs(d.x) > 0.9 else FreeCAD.Vector(1, 0, 0)
         u = ref - d * ref.dot(d)
         u = u * (1.0 / u.Length) if u.Length > 1e-8 else FreeCAD.Vector(1, 0, 0)
@@ -130,8 +183,8 @@ class SdfHeightmapField(SdfField):
     def lipschitz(self) -> float:
         """Upper bound on |grad| of the value this field returns.
 
-        The value is returned unscaled — see `SdfNoiseField.lipschitz` for what
-        dividing it costs. The bound rides here, where the octree and the ray
+        The value is returned unscaled — no field divides its value by a
+        Lipschitz bound, because dividing costs the march its step size. The bound rides here, where the octree and the ray
         march's step divisor read it.
         """
         return self.base_field.lipschitz() * self._lip()
@@ -239,7 +292,7 @@ class SdfHeightmapField(SdfField):
 
         # tile vs clamp determines both the function name and the UV expression
         tile_char = "t" if self.tile else "c"
-        fn = f"hmap_{tile_char}_{abs(hash(self.image_path)) & 0xFFFFFF:06x}"
+        fn = f"hmap_{tile_char}_{zlib.crc32(self.image_path.encode()) & 0xFFFFFF:06x}"
         uv_expr = "fract(uv)" if self.tile else "clamp(uv, 0.0, 1.0)"
         ctx.add_custom_helper(fn,
             f"float {fn}(vec3 p, sampler2D tex, float sx, float sy,"

@@ -22,6 +22,8 @@ class GlslContext:
     def __init__(self, prefix=None):
         self._uniforms = []          # [(name, glsl_type, value)]
         self._counter = 0
+        self._surface_ids = {}       # surface id → its uniform's name
+        self.ids_asked = []             # every id `surface_id` was asked for, in order
         self._custom_helpers = {}    # name → GLSL function body string (insertion-ordered)
         self._helper_counter = 0
         self._sampler2d_names = []   # sampler2D uniform names (bound by renderer, not set_uniforms_from_ctx)
@@ -57,6 +59,18 @@ class GlslContext:
         self._uniforms.append((name, glsl_type, value))
         return name
 
+    def surface_id(self, sid) -> str:
+        """The GLSL uint expression of surface id `sid`: a uniform, one per distinct id, so two
+        parts that differ in their ids only compile to the same text and share a program.
+        The unset id stays a literal (`fld_smin` and friends test for it)."""
+        sid = int(sid)
+        if sid == 65535:
+            return "65535u"
+        self.ids_asked.append(sid)
+        if sid not in self._surface_ids:
+            self._surface_ids[sid] = self.uniform("uint", sid)
+        return self._surface_ids[sid]
+
     def sampler2d(self, hint: str, image_path: str = "") -> str:
         """Register a sampler2D uniform with a file path. The renderer binds the texture each frame."""
         name = self.get_unique_name(hint)
@@ -87,7 +101,7 @@ class GlslContext:
         """Register a sampler3D uniform. The renderer binds the texture each frame.
 
         `provider` is the object that supplies the texture data -- normally the field
-        itself. It must implement `texture3d_data()` (see SB-010). Registering without
+        itself. It must implement `texture3d_data()`. Registering without
         a provider means nothing will bind the sampler, which reads as a silently
         black texture rather than an error, so pass one.
         """
@@ -110,7 +124,7 @@ class GlslContext:
         """Bind one uniform to one sampler3D, so the renderer can set it per-frame.
 
         `suffix` is the key the provider's texture3d_data()["uniforms"] uses. Names are
-        NOT matched -- see SB-013 -- because one context compiles a whole tree and two
+        NOT matched, because one context compiles a whole tree and two
         fields of the same class register the same suffix.
         """
         self._sampler3d_uniforms.setdefault(sampler_name, {})[suffix] = uniform_name
@@ -217,9 +231,8 @@ struct ArrayInstance {
 """
 
 _GLSL_FLD_SAMPLE = """
-// A Lipschitz bound is deliberately NOT a member here. TR-018 added one and
-// TR-019 was to consume it in the block scan; TR-019 measured negative and the
-// member went with it (TR-020, 2026-08-28). The reason is worth keeping: every
+// A Lipschitz bound is deliberately NOT a member here. One was added for the
+// block scan, measured no faster, and went. The reason is worth keeping: every
 // site that ever set it set it to `float(self.lipschitz())` -- a Python constant,
 // baked into the literal by the base class and passed as a uniform by the four
 // modifiers -- and every combinator composed it as `max(a.lip, b.lip)`, which is
@@ -228,10 +241,10 @@ _GLSL_FLD_SAMPLE = """
 // point dependence anywhere and no reader at all.
 //
 // A bound that varied WITHIN a field -- a twist being 1-Lipschitz except near
-// its axis -- is a real idea and is what TR-019 was reaching for, but it needs
+// its axis -- is a real idea, but it needs
 // each field to emit a point-dependent expression. It does not follow from
-// carrying a constant through the struct. See the dev repo's bench_lipschitz_reach.md:
-// the headroom that bench found belongs to `LIPSCHITZ_SAFETY`, not to this.
+// carrying a constant through the struct. The headroom there is belongs to
+// `LIPSCHITZ_SAFETY`, not to this.
 struct FldSample {
     float d;
     uint  id;
@@ -244,26 +257,42 @@ FldSample fld_min(FldSample a, FldSample b) {
     return r;
 }
 
+// Intersection: max(a, b). Every surface carries A's id -- the result is A cut
+// down to B, so like a subtraction it reads as one piece of A's material.
+// A's own id is the nearer of A's surfaces, so an A made of several
+// parts keeps each part's id.
 FldSample fld_max(FldSample a, FldSample b) {
     FldSample r;
     r.d   = max(a.d, b.d);
-    r.id  = (a.d >= b.d) ? a.id : b.id;
+    r.id  = a.id;
     return r;
 }
 
-// Subtraction: max(a, -b). The id of the cut surface is the CUTTER's, so a
-// click on the inside of a pocket selects the tool that made it -- which is
-// what the user has to be able to name to bevel it.
+// Subtraction: max(a, -b). Every surface carries A's id, the cut face included:
+// a cut face shows the material it was cut from, and a click on it selects the
+// body you see. The cutter is reached through its see-through ghost.
 FldSample fld_sub(FldSample a, FldSample b) {
     FldSample r;
     r.d   = max(a.d, -b.d);
-    r.id  = (a.d >= -b.d) ? a.id : b.id;
+    r.id  = a.id;
     return r;
 }
 
-// Smooth union. `blend_id` is the surface id of the blend region itself, or
-// 65535u to keep the nearer surface's id. A fillet is a face: it gets its own
-// id so it can be selected, coloured, and (later) re-bevelled.
+// Symmetric difference. |r.d| == min(|a.d|, |b.d|), so the surface a sample lies on is
+// the operand with the smaller |distance|: it gives the id (A on a tie).
+FldSample fld_xor(FldSample a, FldSample b) {
+    FldSample r;
+    r.d   = max(min(a.d, b.d), -max(a.d, b.d));
+    r.id  = (abs(a.d) <= abs(b.d)) ? a.id : b.id;
+    return r;
+}
+
+// Smooth union. `k` (mm) is the polynomial blend band width: blends where
+// |b.d - a.d| < k (max offset -k/4 at a.d == b.d); preserves operand outer
+// poles only while k <= the pole-to-other-operand distance d_ext. `blend_id` is
+// the surface id of the blend region itself, or 65535u to keep the nearer
+// surface's id. A fillet is a face: it gets its own id so it can be selected,
+// coloured, and (later) re-bevelled.
 FldSample fld_smin(FldSample a, FldSample b, float k, uint blend_id) {
     FldSample r;
     float h = clamp(0.5 + 0.5 * (b.d - a.d) / k, 0.0, 1.0);
@@ -277,7 +306,7 @@ FldSample fld_smax(FldSample a, FldSample b, float k, uint blend_id) {
     FldSample r;
     float h = clamp(0.5 - 0.5 * (b.d - a.d) / k, 0.0, 1.0);
     r.d   = mix(b.d, a.d, h) + k * h * (1.0 - h);
-    r.id  = (a.d >= b.d) ? a.id : b.id;
+    r.id  = a.id;
     if (blend_id != 65535u && h > 0.001 && h < 0.999) r.id = blend_id;
     return r;
 }
@@ -286,7 +315,7 @@ FldSample fld_ssub(FldSample a, FldSample b, float k, uint blend_id) {
     FldSample r;
     float h = clamp(0.5 - 0.5 * (a.d + b.d) / k, 0.0, 1.0);
     r.d   = mix(a.d, -b.d, h) + k * h * (1.0 - h);
-    r.id  = (a.d >= -b.d) ? a.id : b.id;
+    r.id  = a.id;
     if (blend_id != 65535u && h > 0.001 && h < 0.999) r.id = blend_id;
     return r;
 }
@@ -304,7 +333,7 @@ def build_compute_shader(expression, ctx, mode):
         f"uniform {glsl_type} {name};"
         for name, glsl_type, _ in ctx.uniforms
     ]
-    if mode in ("point", "bake", "scene_bake", "block_scan"):
+    if mode in ("point", "scene_bake", "block_scan"):
         for sname in getattr(ctx, "sampler2d_names", []):
             uniform_decls_list.append(f"uniform sampler2D {sname};")
         for sname in getattr(ctx, "sampler3d_names", []):
@@ -357,62 +386,29 @@ uniform int u_cage_tri_iters;
 void main() {{
     uint idx = gl_GlobalInvocationID.x;
     if (idx >= u_num_points) return;
+    //FINE_ON
     
     vec3 p = points[idx].xyz;
     // `{expression}` is a bare float here, NOT a FldSample: this mode's only
     // caller is GpuFieldEvaluator, which compiles the field with `to_glsl()`
-    // rather than `to_glsl_sample()`. The TR restructure added a `.d` to both of
-    // this file's `to_glsl`-fed modes without changing those callers, which made
+    // rather than `to_glsl_sample()`. The TR restructure added a `.d` to this
+    // mode's `to_glsl`-fed expression without changing that caller, which made
     // every GpuFieldEvaluator construction fail to compile with "invalid swizzle
     // `d'". If this mode is ever moved onto FldSample, move its caller first.
     distances[idx] = {expression};
 }}
 """
-    elif mode == "bake":
-        return f"""#version 430
-layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
-
-layout(r32f, binding = 0) writeonly uniform image3D u_volume_image;
-
-uniform vec3 u_bbox_min;
-uniform vec3 u_cell_size;
-uniform int u_cage_quad_iters;
-uniform int u_cage_tri_iters;
-
-{uniform_decls}
-
-{struct_decl}
-{ssbo_decls_str}
-
-{fld_sample_decl}
-
-{helper_defs}
-
-// Unlike `scene_bake` this writes the RAW distance -- no band, no clamp. Its
-// consumer is `bake_field_grid`, which wants the field itself, not a narrow-band
-// approximation of it. Do not add a clamp here to make it look like scene_bake.
-void main() {{
-    ivec3 size = imageSize(u_volume_image);
-    ivec3 coords = ivec3(gl_GlobalInvocationID.xyz);
-    if (coords.x >= size.x || coords.y >= size.y || coords.z >= size.z) return;
-    
-    vec3 p = u_bbox_min + vec3(coords) * u_cell_size;
-    // Bare float, not a FldSample -- see the note in mode "point".
-    imageStore(u_volume_image, coords, vec4({expression}, 0.0, 0.0, 0.0));
-}}
-"""
     elif mode == "scene_bake":
+        from freecad.fields.core.sdf.copy_index import HIT_HELPER, STORED_COPIES
+        has_tone = "fld_tone" in ctx._custom_helpers
+        has_copy = not has_tone and HIT_HELPER in ctx._custom_helpers
         normal_code = f"""            // Tetrahedron finite-difference gradient of the unclamped expression.
             //
-            // TR-021/TR-022 added a closed-form `to_glsl_normal()` alongside this
-            // for the six primitives where the gradient is one line, and TR-023
-            // measured it: no difference, +0.2% at best against a gate of +15%
-            // (the dev repo's bench_bake_normals.md). The reason is in that file --
-            // only ~3% of volume voxels are inside the band, and the other 97%
-            // return before a normal is computed at all, so replacing four
-            // evaluations with one in 3% of the work cannot move the bake. The
-            // analytic path was reverted on 2026-08-28 and this is the single
-            // mechanism again. Do not re-add one without re-running that bench.
+            // A closed-form normal for the six primitives where the gradient is one line
+            // was measured: +0.2% at best. Only ~3% of volume voxels are inside the band,
+            // and the other 97% return before a normal is computed at all, so replacing
+            // four evaluations with one in 3% of the work cannot move the bake. Don't
+            // add one without measuring it again.
             //
             // The four taps run in a LOOP, not as four textual copies of
             // `{{expression}}`. The expression is a call into the field's helper
@@ -436,31 +432,43 @@ void main() {{
 
             float len2 = dot(n, n);
             vec3 norm = (len2 > 1e-12) ? n * inversesqrt(len2) : vec3(0.0, 0.0, 1.0);
-            imageStore(u_norm_volume, gid, vec4(norm, 1.0));"""
+            imageStore(u_norm_volume, gid, vec4(norm, {'tone' if has_tone or has_copy else '1.0'}));"""
+        # A Color Ramp's tone (sdf/color_ramp.py) is taken with the voxel's one shape
+        # evaluation, never with the normal's taps.
+        tone_on = "fld_tone_on = true;\n    " if has_tone else ""
+        tone_off = "\n    float tone = fld_tone;\n    fld_tone_on = false;" if has_tone else ""
+        if has_copy:
+            # No Color Ramp: the place holds the number of the Array copy instead.
+            tone_on = "fld_copy_on = true;\n    "
+            tone_off = (f"\n    float tone = float(fld_copy % {STORED_COPIES}) / {STORED_COPIES}.0;"
+                        "\n    fld_copy_on = false;")
 
         return f"""#version 430
-layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
+// One invocation per atlas texel of a listed brick. 64 wide and flat, not one workgroup
+// per 10^3 slot: a field's helper tree can hold hundreds of registers per invocation, and
+// a 1000-wide workgroup of those would not fit on one SM.
+layout(local_size_x = 64) in;
 
 // These three qualifiers are not free-form: GL requires the format layout
 // qualifier to match the format the image unit was bound with, or every
 // imageLoad/imageStore through it is undefined. They mirror, exactly,
-// `glTexStorage3D` and `bind_image_texture` in `scene_volume.py` --
+// `glTexStorage3D` and `bind_image_texture` in `field_volume_set.py` --
 // GL_R16F, GL_R16UI, GL_RGBA8_SNORM. Changing one means changing both.
 layout(r16f,        binding = 0) uniform image3D u_volume;
 layout(r16ui,       binding = 1) uniform uimage3D u_id_volume;
 layout(rgba8_snorm, binding = 2) uniform image3D u_norm_volume;
-// Binding 3, not 8. The field's own SSBOs are bound at `4 + idx` with no cap on
-// idx (see build_compute_shader's ssbo_binding), so 8 is the fifth of them; and
-// GL only guarantees 8 SSBO binding points (0..7) in the first place. 3 is below
-// the field range and inside the guaranteed one. Images 0-2 above are a separate
-// namespace and do not collide.
-layout(std430, binding = 3) readonly buffer BlockFlagBlock {{
-    uint u_block_flag[];
+// Binding 3, not 8: the field's own SSBOs are bound at `4 + idx` with no cap on idx,
+// and GL only guarantees binding points 0..7. Images 0-2 are a separate namespace.
+// One item per brick to bake: (brick x, y, z, slot | inside << 31). `inside` marks a
+// brick the scan proved wholly inside this field: it gets -band without an evaluation.
+layout(std430, binding = 3) readonly buffer BrickList {{
+    uvec4 u_items[];
 }};
 
-uniform ivec3 u_sub_count;      // voxel extent of the region to bake
-uniform ivec3 u_sub_offset;     // voxel index of the region's origin in the full volume
-uniform vec3  u_vol_min;        // world position of voxel (0,0,0)
+uniform uint  u_total;          // items * SLOT^3
+uniform uint  u_groups_x;       // workgroups per dispatch row (the dispatch is 2D)
+uniform ivec3 u_atlas_slots;    // slots per atlas axis
+uniform vec3  u_vol_min;        // world position of brick (0,0,0)'s first voxel corner
 uniform vec3  u_voxel_step;     // world size of one voxel, per axis
 uniform float u_band;           // clamp distance (mm)
 uniform uint  u_root_surface_id; // this field's ROOT surface id -- the same number
@@ -488,41 +496,31 @@ uniform float u_normal_tap;     // normal tap spacing, in voxels (get_normal_tap
 // field at every call site, so each additional textual copy multiplies the entire
 // expression tree, an extrusion stack's per-lobe Bezier walls included.
 //
-// A per-workgroup saturation skip was added here on 2026-08-10 and removed the
-// same day. It was sound (only 18-30% of a region bake's voxels are in the band,
-// and |d(centre)| > band + L*radius really does prove the other 82-70% saturate)
-// but it was written as a third textual copy guarded by `gl_LocalInvocationIndex
-// == 0u`. Source went 11405 -> 16204 chars and the measured full bake at one
-// lobe went 15.2 -> 94.8 ms: a divergent branch holding a second live set of the
-// stack machine's local arrays wrecks occupancy. It now arrives as the separate
-// `block_scan` dispatch below, so this shader gains one SSBO load and no
-// instructions. Do not reintroduce a third copy under any guard.
+// A per-workgroup saturation skip was tried here and
+// removed: written as a third textual copy it took a one-lobe full bake from
+// 15.2 to 94.8 ms. The `block_scan` dispatch does that job instead, and the CPU
+// turns its flags into this shader's brick list. Do not reintroduce a third copy.
 void main() {{
-    ivec3 lid = ivec3(gl_GlobalInvocationID);
-    if (any(greaterThanEqual(lid, u_sub_count))) return;
-    ivec3 gid = lid + u_sub_offset;
+    uint gi = (gl_WorkGroupID.y * u_groups_x + gl_WorkGroupID.x) * 64u
+              + gl_LocalInvocationIndex;
+    if (gi >= u_total) return;
+    uint  item = gi / 1000u;
+    uint  t    = gi - item * 1000u;
+    ivec3 tl   = ivec3(int(t % 10u), int((t / 10u) % 10u), int(t / 100u));
+    uvec4 it   = u_items[item];
+    int   slot = int(it.w & 0x7FFFFFFFu);
+    bool  inside = (it.w & 0x80000000u) != 0u;
+    ivec3 sc = ivec3(slot % u_atlas_slots.x, (slot / u_atlas_slots.x) % u_atlas_slots.y,
+                     slot / (u_atlas_slots.x * u_atlas_slots.y));
+    // The atlas texel. Named `gid` because the normal-tap code below stores through it.
+    ivec3 gid = sc * 10 + tl;
 
-    ivec3 size = imageSize(u_volume);
-    if (any(lessThan(gid, ivec3(0))) || any(greaterThanEqual(gid, size))) return;
-
-    // VR-021. One SSBO load and no field instructions -- this is the whole
-    // constraint the 2026-08-10 attempt violated by inlining the expression a
-    // third time. `lid` is relative to u_sub_offset, so the block index is too,
-    // and it matches the grid block_scan was dispatched over.
-    ivec3 nblk = (u_sub_count + 7) / 8;
-    ivec3 blk  = lid / 8;
-    uint  bflag = u_block_flag[uint((blk.z * nblk.y + blk.y) * nblk.x + blk.x)];
-
-    // 1 = wholly outside: the clear already wrote +band, nothing to do.
-    if (bflag == 1u) return;
-
-    // 2 = wholly inside: -band is the min possible value, so it wins `d < prev`
+    // Wholly inside: -band is the min possible value, so it wins `d < prev`
     // without an evaluation. The id written here MUST be the same root surface id
     // the band voxels get from `s.id`, or the march -- which samples the id 0.75
-    // voxels INSIDE the hit point, often landing in one of these blocks -- reads a
-    // different key than the one the FieldMeta table was filled at, and the
-    // surface renders with another field's colour.
-    if (bflag == 2u) {{
+    // voxels INSIDE the hit point -- reads a different key than the one the
+    // FieldMeta table was filled at, and the surface renders with another field's colour.
+    if (inside) {{
         if (-u_band < imageLoad(u_volume, gid).r) {{
             imageStore(u_volume, gid, vec4(-u_band, 0.0, 0.0, 0.0));
             imageStore(u_id_volume, gid, uvec4(u_root_surface_id, 0u, 0u, 0u));
@@ -530,8 +528,11 @@ void main() {{
         return;                         // no normal: |raw_d| >= u_band, nothing reads it
     }}
 
-    vec3 p = u_vol_min + (vec3(gid) + 0.5) * u_voxel_step;
-    FldSample s = {expression};
+    // Texel tl of a slot is voxel (brick * 8 + tl - 1): the slot carries a one-voxel
+    // apron on every side, baked from the field like the rest.
+    ivec3 vox = ivec3(it.xyz) * 8 + tl - 1;
+    vec3 p = u_vol_min + (vec3(vox) + 0.5) * u_voxel_step;
+    {tone_on}FldSample s = {expression};{tone_off}
     float raw_d = s.d;
     float d = clamp(raw_d, -u_band, u_band);
 
@@ -540,25 +541,10 @@ void main() {{
         imageStore(u_volume, gid, vec4(d, 0.0, 0.0, 0.0));
         imageStore(u_id_volume, gid, uvec4(s.id, 0u, 0u, 0u));
 
-        // Only voxels whose value does NOT saturate the band get a normal.
-        //
-        // A voxel with |raw_d| >= u_band stores exactly +/-u_band -- a value
-        // that carries no information about where the surface is, so the march
-        // can never resolve a hit from it and never samples its normal. That
-        // includes the whole INTERIOR of every solid, which is the expensive
-        // half: an interior voxel clamps to -u_band, which is less than the
-        // cleared +u_band, so it passed `d < prev` and paid four extra field
-        // evaluations for a normal nothing would ever read. Measured on the
-        // 3-extrude cage this is most of the bake -- the exterior was already
-        // free (it clamps to +u_band, fails `d < prev`, and falls straight
-        // out), so the interior was carrying the 5x.
-        //
-        // The one case this changes is a camera strictly inside a solid, where
-        // the march hits at t=0 on a saturated voxel: it reads the cleared
-        // (0,0,0) and sample_normal falls back to +Z instead of the analytic
-        // normal. That view was already degenerate -- the hit point is not on
-        // any surface -- and it is not worth four evaluations per interior
-        // voxel of every frame to keep it.
+        // Only voxels whose value does NOT saturate the band get a normal: a
+        // saturated voxel stores exactly +/-u_band, the march never resolves a hit
+        // from it and never samples its normal, and skipping it saves four
+        // evaluations on every interior voxel.
         if (abs(raw_d) < u_band) {{
 {normal_code}
         }}
@@ -578,7 +564,9 @@ uniform vec3  u_vol_min;        // world position of voxel (0,0,0)
 uniform vec3  u_voxel_step;     // world size of one voxel, per axis
 uniform ivec3 u_sub_offset;     // voxel index of the bake dispatch's origin
 uniform ivec3 u_block_count;    // block extent, = ceil(u_sub_count / 8)
-uniform float u_reach;          // band + SAFETY * lipschitz * 0.5 * |8*step|
+uniform vec3  u_reach;          // how far from zero the middle of a brick, of an eighth of it and
+                                // of an eighth of that must read to have no texel in the band
+uniform int   u_scan_points;    // always 73: a literal would be unrolled into as many formulas
 uniform int   u_cage_quad_iters;
 uniform int   u_cage_tri_iters;
 uniform int   u_grad_taps;
@@ -594,35 +582,54 @@ uniform int   u_grad_taps;
 
 // `{{expression}}` appears exactly ONCE below, and that is the entire point of
 // this shader existing separately. See the note in `scene_bake`: a third copy
-// there took a one-lobe full bake 15.2 -> 94.8 ms. Do not add a gradient, a
-// second tap, or a refinement here -- one evaluation per block, nothing else.
+// there took a one-lobe full bake 15.2 -> 94.8 ms. Whatever is asked, ask it in the loop.
+//
+// One look at the middle settles a brick of a smooth shape. A rough one's Lipschitz bound is
+// large, so the look has to read far from zero: the dragon (bound 8) had 85000 bricks baked
+// for the 6000 its surface runs through. A brick that is not settled is asked in its eighths, and
+// an eighth in its own; the first of those left open ends it, so a brick on the surface costs a
+// few looks and the most is 73, against the bake's 1000.
 void main() {{
     ivec3 b = ivec3(gl_GlobalInvocationID);
     if (any(greaterThanEqual(b, u_block_count))) return;
 
     // Centre of the 8x8x8 block: voxel centres run 8b+0.5 .. 8b+7.5, so the
     // midpoint is 8b+4.0 in voxel units, relative to the dispatch origin.
-    vec3 p = u_vol_min + (vec3(u_sub_offset) + vec3(b) * 8.0 + 4.0) * u_voxel_step;
-    FldSample s = {expression};
-
-    // ONE reach, computed CPU-side and passed in. TR-019 proposed replacing this
-    // with a per-block bound read off the FldSample; measured and closed negative
-    // on 2026-08-28, because the bound the struct carried was `lipschitz()` itself
-    // -- the identical number this uniform is already computed from -- so the
-    // substitution could not change a single block's flag. The measurement is in
-    // the dev repo's bench_lipschitz_reach.md and it does say where the time is:
-    // dropping LIPSCHITZ_SAFETY from 2.0 to 1.0 is worth ~8% of a full bake, and a
-    // perfect reach (== u_band, not shippable) ~15%. That is a question about how
-    // far `lipschitz()` can be trusted, not about how the bound is transported.
-    float reach = u_reach;
+    vec3 middle = u_vol_min + (vec3(u_sub_offset) + vec3(b) * 8.0 + 4.0) * u_voxel_step;
 
     // 0 = evaluate every voxel. 1 = wholly outside, leave the cleared +band.
     // 2 = wholly inside, fill -band without evaluating. These are NOT
     // interchangeable: leaving an interior block cleared makes the march read
     // solid as empty.
-    uint flag = 0u;
-    if (s.d >  reach) flag = 1u;
-    if (s.d < -reach) flag = 2u;
+    uint flag = 0u, side = 0u, id = 0xFFFFu;
+    int level = 0, i = 0, j = 0;
+    for (int n = 0; n < u_scan_points; ++n) {{
+        // The slot's texel centres span 9 voxels (an apron each side): the eighths' middles are
+        // 2.25 voxels off the brick's, and theirs 1.125 off those.
+        vec3 off = vec3(0.0);
+        if (level > 0) off += (vec3(i & 1, (i >> 1) & 1, i >> 2) - 0.5) * 4.5;
+        if (level > 1) off += (vec3(j & 1, (j >> 1) & 1, j >> 2) - 0.5) * 2.25;
+        vec3 p = middle + off * u_voxel_step;
+        FldSample s = {expression};
+        if (n == 0) id = s.id & 0xFFFFu;
+        uint here = (s.d > u_reach[level]) ? 1u : (s.d < -u_reach[level]) ? 2u : 0u;
+        if (here == 0u) {{
+            if (level == 2) break;
+            ++level;
+            if (level == 2) j = 0;
+            continue;
+        }}
+        if (side != 0u && side != here) break;
+        side = here;
+        if (level == 2) {{
+            if (++j < 8) continue;
+            level = 1;
+        }}
+        if (level == 0 || ++i == 8) {{ flag = side; break; }}
+    }}
+    // An interior block has no texels, so its page carries the id: bits 2 and up are the
+    // surface id at the block's centre, which is what the texels beside it carry.
+    if (flag == 2u) flag |= id << 2;
 
     uint idx = uint((b.z * u_block_count.y + b.y) * u_block_count.x + b.x);
     u_block_flag[idx] = flag;

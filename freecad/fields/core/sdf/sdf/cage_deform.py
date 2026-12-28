@@ -368,6 +368,7 @@ class SdfCageDeformField(SdfField):
             edges=list(self._edges),
             handle_types=list(self._handle_types),
             edge_straight=list(self._edge_straight),
+            edge_sharpness=list(self._edge_sharpness),
             rest_vertices=self.rest_vertices.copy(),
             rest_handles=self.rest_handles.copy(),
             placement=self.placement,
@@ -647,7 +648,7 @@ class SdfCageDeformField(SdfField):
         than the value this replaces. Note the bound describes the BAKED trilinear warp
         the GPU samples; evaluate_grid runs the exact MVC warp, whose spikes are finer
         than the 32^3 grid can resolve, so this is not conservative for the CPU path in
-        the way the name suggests -- see the todo.
+        the way the name suggests.
         """
         return self.source.lipschitz() * max(1.0, getattr(self, "_warp_lipschitz", 1.0))
 
@@ -672,7 +673,7 @@ vec3 {func_name}(vec3 p) {{
 """
         ctx.add_custom_helper(func_name, helper_body)
         inner = self.source.to_glsl(ctx, point_var=f"{func_name}({point_var})")
-        # UX-009: return the field UNSCALED. The Lipschitz bound divides the
+        # Return the field UNSCALED. The Lipschitz bound divides the
         # marcher's STEP (`u_step_div_{i}` in build_multi_raymarch_*), never the
         # value. Dividing the value here kept the step safe but also shrank
         # everything the marcher compares against a constant -- the hit test
@@ -694,11 +695,28 @@ vec3 {func_name}(vec3 p) {{
         ctx.sampler3d_uniform(tex_name, "wmax", u_wmax)
         ctx.sampler3d_uniform(tex_name, "lip",  u_lip)
         func_name = ctx.get_unique_name("warp_lookup")
+        # The hardware filter keeps ~8 fractional bits of the
+        # interpolation weight. The bake's normal taps sit 0.17 mm apart inside a
+        # 2-4 mm warp cell, so they differ by only ~10-20 weight steps and the
+        # normal bands (0.85 deg rms at res 32). Trilinear by hand, float32
+        # weights, same texel-centre convention as the hardware filter.
         helper_body = f"""
 vec3 {func_name}(vec3 p) {{
     vec3 uvw = (p - {u_wmin}) / max({u_wmax} - {u_wmin}, vec3(1e-6));
     if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) return p;
-    return texture({tex_name}, uvw).rgb;
+    ivec3 dims = textureSize({tex_name}, 0);
+    vec3 t = uvw * vec3(dims) - 0.5;
+    vec3 f0 = floor(t);
+    vec3 fr = t - f0;
+    ivec3 i0 = ivec3(f0);
+    ivec3 hi = dims - 1;
+    ivec3 a = clamp(i0, ivec3(0), hi);
+    ivec3 b = clamp(i0 + 1, ivec3(0), hi);
+    vec3 c00 = mix(texelFetch({tex_name}, ivec3(a.x, a.y, a.z), 0).rgb, texelFetch({tex_name}, ivec3(b.x, a.y, a.z), 0).rgb, fr.x);
+    vec3 c10 = mix(texelFetch({tex_name}, ivec3(a.x, b.y, a.z), 0).rgb, texelFetch({tex_name}, ivec3(b.x, b.y, a.z), 0).rgb, fr.x);
+    vec3 c01 = mix(texelFetch({tex_name}, ivec3(a.x, a.y, b.z), 0).rgb, texelFetch({tex_name}, ivec3(b.x, a.y, b.z), 0).rgb, fr.x);
+    vec3 c11 = mix(texelFetch({tex_name}, ivec3(a.x, b.y, b.z), 0).rgb, texelFetch({tex_name}, ivec3(b.x, b.y, b.z), 0).rgb, fr.x);
+    return mix(mix(c00, c10, fr.y), mix(c01, c11, fr.y), fr.z);
 }}
 """
         ctx.add_custom_helper(func_name, helper_body)
@@ -707,7 +725,8 @@ vec3 {func_name}(vec3 p) {{
     def texture3d_key(self):
         if getattr(self, "_is_identity", True):
             return None
-        return f"warp_{self.field_uid}_{getattr(self, 'geometry_version', 0)}"
+        from freecad.fields.core.fld_settings import get_sdf_warp_resolution
+        return f"warp_{self.field_uid}_{getattr(self, 'geometry_version', 0)}_{get_sdf_warp_resolution()}"
 
     def texture3d_data(self):
         if getattr(self, "_is_identity", True):

@@ -26,10 +26,7 @@ from freecad.fields.core.render.render_profiler import RenderProfiler
 from freecad.fields.core.render.renderer_observers import (  # noqa: F401
     _FldNavFilter, _FldSelectionObserver, _FldDocumentObserver)
 
-try:
-    from PySide.QtWidgets import QApplication
-except ImportError:
-    from PySide.QtWidgets import QApplication
+from PySide.QtWidgets import QApplication
 
 # The three pieces of GL state Coin3D must find exactly as it left them.
 _GL_DEPTH_TEST      = 0x0B71
@@ -112,6 +109,7 @@ class FldSceneVoxelRenderer:
     @_field_meta_dirty.setter
     def _field_meta_dirty(self, val):
         self._field_meta.dirty = bool(val)
+        self._scene_serial += 1
 
     @property
     def _render_state(self):
@@ -133,12 +131,17 @@ class FldSceneVoxelRenderer:
         self._gl_share_ctx = None     # the viewer's QOpenGLContext, recorded by _init_gl_programs
         self._gl_share_warned = False
         self._bbox_coords  = None
+        self._view_bounds  = {}      # label -> (RootNode, separator, coords): Fit All bounds (view_bounds.py)
         self._batch_update_count = 0
         self._batch_needs_rebuild = False
 
         # Multi-pass SSAO renderer state
         self._active_uniforms  = {}   # populated by _rebuild(), consumed by render callback
         self._compute_supported = True # whether OpenGL compute shaders are supported
+        self._pass_failed = False      # latch: Pass 1-3 failure logged once until a good frame
+        self._composite_failed = False  # latch: the same for Pass 4 with no FBO set
+        self._callback_failed = False  # latch: callback exception logged once until a good frame
+        self._gl_init_failed = False   # set by render_frame when _init_gl_programs raised; cleared by detach
         self._prog_ssao  = None       # GLProgram: SSAO
         self._prog_blur  = None       # GLProgram: blur
         self._prog_comp  = None       # GLProgram: composition + gamma
@@ -150,6 +153,7 @@ class FldSceneVoxelRenderer:
         self._vp_size    = (0, 0)     # Last known viewport (w, h) for resize detection
         self._last_render_t = 0.0     # Timestamp of last completed render pass
         self._perf = RenderProfiler() # Per-pass timing, logged under EnablePerfProfiler
+        self._gpu_timer = None        # GpuPassTimer: GL timer queries while profiling
 
         self._depth_img_tex      = 0      # r32f texture: window depth [0,1] written by compute
 
@@ -166,36 +170,40 @@ class FldSceneVoxelRenderer:
         from freecad.fields.core.render.compute_program_cache import ComputeProgramCache
         from freecad.fields.core.render.field_appearance import FieldAppearance
         from freecad.fields.core.render.heightmap_texture_cache import HeightmapTextureCache
-        from freecad.fields.core.render.matcap_texture_cache import MatcapTextureCache
         from freecad.fields.core.render.sdf_field_registry import SdfFieldRegistry
         from freecad.fields.core.render.scene_shader_builder import CompiledScene
         from freecad.fields.core.render.field_meta_ssbo import FieldMetaBuffer
+        from freecad.fields.core.render.formula_draw import FormulaDrawer
+        from freecad.fields.core.render.lit_pass import LitView
         from freecad.fields.core.render import ssao_resources
         self._prog_cache               = ComputeProgramCache()
-        self._matcap_cache             = MatcapTextureCache()
-        self._appearance               = FieldAppearance(layer_of=self._matcap_cache.layer_of)
+        self._appearance               = FieldAppearance()
         self._hmap_cache               = HeightmapTextureCache()
         self._registry                 = SdfFieldRegistry()
         self._scene                    = CompiledScene()
 
         self._cage_ssbo_cache          = {}    # label -> {"buf_id": buffer_id, "geometry_version": version}
         self._tex3d_cache              = {}    # (label, sampler_name) -> {"tex": GLTexture3D, "key": key, "uniforms": dict}
-        self._scene_volume             = None  # SceneVolume, created lazily inside the GL context
-        self._volume_dirty             = True
-        self._dirty_region             = None
-        self._dirty_region_full        = False
+        self._ghost_analytical_data    = None  # Overlays (ghosts, glass), beside the body list
+        self._field_volumes            = None  # FieldVolumeSet, created lazily inside the GL context
+        self._dirty                    = {}    # {label | "*": region | FULL} to re-bake
         self._field_meta               = FieldMetaBuffer()
+        self._lit                      = LitView()     # the lit view
+        self._formula                  = FormulaDrawer()   # shapes drawn from their formula
+        self._to_warm                  = []            # (what makes a shader, ahead of its use) by frame
+        self._scene_serial             = 0             # counts changes to what is drawn
         # Replaced with the real entry points by _init_gl_programs, on the first
         # frame. Until then every buffer call site sees None and skips.
         self._gl_buf                   = ssao_resources.no_buffer_entrypoints()
         self._voxel_prog               = None  # the fixed march program
         self._last_analytical_data     = None  # what the baker consumes
         self._selected_labels          = set() # set of "<Doc>.<Obj>" labels currently selected
-        self._selected_labels_last_march = set() # snapshot as of the last SSBO upload (VR-030)
+        self._selected_nodes           = {}    # (doc, obj, node id) -> frozenset of surface ids, per selected node
+        self._selected_labels_last_march = set() # snapshot as of the last SSBO upload
         self._sel_observer             = None
 
         self._render_state          = _RS_QUALITY   # _RS_QUALITY or _RS_INTERACTIVE
-        self._gbuf_res_scale        = 1.0           # resolution scale of content currently in G-buffer (LV-010)
+        self._gbuf_res_scale        = 1.0           # resolution scale of content currently in G-buffer
         self._prev_interactive_state = False         # for transition detection
         self._nav_filter            = None           # _FldNavFilter installed on QApplication
 
@@ -210,9 +218,13 @@ class FldSceneVoxelRenderer:
         self._switch.whichChild = -1
         self._setup_nodes()
 
-    def _mark_dirty_region(self, region):
+    def _mark_dirty_region(self, region, label="*"):
         from freecad.fields.core.render import scene_rebuild
-        scene_rebuild.mark_dirty_region(self, region)
+        scene_rebuild.mark_dirty_region(self, region, label)
+
+    def mark_world_region(self, region, obj_label):
+        from freecad.fields.core.render import scene_rebuild
+        scene_rebuild.mark_world_region(self, region, obj_label)
 
     @staticmethod
     def _active_scene_graph():
@@ -245,6 +257,17 @@ class FldSceneVoxelRenderer:
     def register_heightmap_texture(self, label, image_path):
         from freecad.fields.core.render import scene_update_api as sua
         sua.register_heightmap_texture(self, label, image_path)
+
+    def warm(self, label, field, asked=()):
+        """Have the shaders made that drawing `field` in the place of `label` will need, and asking it
+        and the fields `asked` for distances: beside FreeCAD, from the next frame on."""
+        from freecad.fields.core.render.live_csg import lift
+        from freecad.fields.core.sdf.glsl_compiler import compile_field_to_glsl
+        base = lift(field).base
+        expr, ctx = compile_field_to_glsl(base, prefix="part")
+        self._to_warm = [({"label": label, "field": base, "expr": expr, "ctx": ctx}, [field, *asked])]
+        if self._nav_filter is not None:
+            self._nav_filter.request_catch_up(0.01)
 
     def _upload_pending_heightmap_textures(self):
         from freecad.fields.core.render import scene_update_api as sua
@@ -369,16 +392,22 @@ class FldSceneVoxelRenderer:
         self._max_compute_texture_units = ssao_resources.max_compute_texture_units()
         # A fresh context means the old buffer id names nothing here any more.
         self._field_meta.forget_gl()
-        self._matcap_cache.forget_gl()
 
         self._compute_supported = check_compute_support()
         if not self._compute_supported:
             fld_logger.warn("SceneVoxel: OpenGL Compute Shaders are not supported on this system. SDF rendering will be disabled.")
 
-        (self._prog_ssao, self._prog_blur,
-         self._prog_comp) = ssao_resources.build_post_process_programs()
-        self._ssao_kernel_flat = ssao_resources.make_ssao_kernel()   # 192 floats
-        self._noise_tex_id     = ssao_resources.make_noise_texture()
+        progs = ssao_resources.build_post_process_programs()
+        try:
+            kernel = ssao_resources.make_ssao_kernel()   # 192 floats
+            noise_tex = ssao_resources.make_noise_texture()
+        except Exception:
+            for prog in progs:
+                prog.destroy()
+            raise
+        self._ssao_kernel_flat = kernel
+        self._noise_tex_id = noise_tex
+        (self._prog_ssao, self._prog_blur, self._prog_comp) = progs
 
     def _build_fbos(self, w: int, h: int):
         """See ssao_resources.build_fbos -- kept as a method because the render
@@ -396,6 +425,10 @@ class FldSceneVoxelRenderer:
         from freecad.fields.core.render import voxel_render_passes as vp
         return vp.pick_surface_at(self, x, y)
 
+    def pick_surfaces_in_rect(self, x0: int, y0: int, x1: int, y1: int):
+        from freecad.fields.core.render import voxel_render_passes as vp
+        return vp.pick_surfaces_in_rect(self, x0, y0, x1, y1)
+
     def _compute_program_for(self, src, key=None):
         """The compiled program for this source or key, compiling only if new."""
         return self._prog_cache.get(src, key=key, protected=getattr(self, "_voxel_prog", None))
@@ -403,9 +436,7 @@ class FldSceneVoxelRenderer:
     def _render_gl_callback_inner(self, userdata, action):
         """Delegate to voxel_render_passes.render_frame.
 
-        Kept as a method although SV-005 said to delete it:
-        test_gl_texture3d_callback.py calls it unbound off the class, and
-        bench_pass4_run.py names it. It is a plain delegate -- it must NOT
+        A plain delegate, called unbound off the class by tests -- it must NOT
         patch vp.coin or any other module global.
         """
         from freecad.fields.core.render import voxel_render_passes as vp
@@ -418,10 +449,19 @@ class FldSceneVoxelRenderer:
         try:
             self._render_gl_callback_inner(userdata, action)
         except Exception as e:
-            fld_logger.error(f"SceneVoxel: render callback exception: {e}")
+            # Once per failure run, not every draw; the next good frame re-arms it.
+            if not getattr(self, "_callback_failed", False):
+                self._callback_failed = True
+                fld_logger.error(f"SceneVoxel: render callback exception: {e}")
+        else:
+            self._callback_failed = False
         finally:
             if getattr(self, "_cb_counted", False):
                 self._perf.add("callback_total", time.perf_counter() - t0)
+                # Flush only after callback_total is booked: flushed inside render_frame, a
+                # slow callback's total landed in the NEXT summary, which then read as
+                # seconds of untimed work beside stages that summed to a few ms.
+                self._perf.maybe_flush()
 
 
     def _compute_grid_params(self, field, cell_size: float) -> dict:
@@ -440,6 +480,7 @@ class FldSceneVoxelRenderer:
 
 
     def _rebuild(self):
+        self._scene_serial += 1
         from freecad.fields.core.render import scene_rebuild
         scene_rebuild.rebuild(self)
 

@@ -5,8 +5,7 @@ Lattice hashing and interpolation shared by every hash-based noise node. Every s
 here exists in three synchronized forms -- Python scalar, NumPy, GLSL -- and the whole
 point of the integer mixers is that all three produce the SAME BITS. A change to one
 without the other two is a bug even when both halves look right on their own; it shows
-up as a slice contour that sits millimetres off the surface on screen
-(`bug_noise_formula_namespace_drift`, `test_noise_cpu_gpu_hash_parity.py`).
+up as a slice contour that sits millimetres off the surface on screen.
 """
 import numpy as np
 

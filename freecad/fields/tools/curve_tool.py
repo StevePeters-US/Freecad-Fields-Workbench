@@ -3,14 +3,17 @@ import FreeCAD
 import FreeCADGui
 from PySide import QtCore
 from pivy import coin
-from .fld_base import NURBSPrimitiveCreator, DragTimerMixin, ToolState
+from .fld_base import NURBSPrimitiveCreator, DragTimerMixin, ToolState, is_alive, undo_base_of
 from freecad.fields.core import fld_logger
-from freecad.fields.core.input.fld_menu_tree import MenuItem, SEPARATOR
 from freecad.fields.core.objects.fld_point import FldPoint
 from freecad.fields.core.input.input_manager import FldInputManager
+from freecad.fields.core.graph.points_access import (
+    create_point_object, is_point_object, point_position, write_point)
 
 class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
-    """Tool to create a FldCurve object from clicked points."""
+    """Tool to create a curve object (a graph-backed Fields curve) from clicked points."""
+    PROMPT = "Click to add curve points; click first point to close; Enter to finish, Esc to cancel."
+
     def get_command_id(self):
         return "Fields_CreateCurve"
 
@@ -22,6 +25,7 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
         self.fld_points = []   # FldPoint — visual spheres, parallel to self.points
         self.handle_fld_points = []  # FldPoint spheres for bezier in/out handles
         self.is_closed = False
+        self._curve_tx_doc = None   # the document holding the open "Create Curve" step
         self.current_point = None
         self.dragged_index = -1
         self._drag_start_pos = None
@@ -30,76 +34,86 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
         self._hovered_type = None
         self._cached_radius = None
 
-        # Edit mode drag state (for DragTimerMixin)
-        self._edit_sel_idx = None
-        self._edit_sel_type = None
-        self._edit_drag_n = None
-        self._edit_drag_o = None
-        self._selected_point_idx = None   # last clicked/active point for V-key
-        self.handle_types = []            # flat [In0, Out0, In1, Out1, ...]
+        self._curve_undo_base = None   # undo-list length before the "Create Curve" step
 
         self.state = ToolState.IDLE
+        self.set_status_prompt(self.PROMPT)
+        self._panel = None
         self.sg = self.view.getSceneGraph() if self.view else None
         self.points_root = coin.SoSeparator()
         if self.sg:
             self.sg.addChild(self.points_root)
+        if FreeCAD.GuiUp and self.view is not None:
+            try:
+                from freecad.fields.ui_helpers import show_task_panel
+                self._panel = CurveTaskPanel(self)
+                show_task_panel(self._panel)
+                self._dialog_open = True
+            except Exception as e:
+                fld_logger.debug(f"CurveCreator: failed to open task panel: {e}")
 
     def get_handled_types(self):
         return ["curve"]
 
     def edit_object(self, obj):
-        """Load an existing curve into the tool for editing."""
-        super().edit_object(obj)
-        fld_logger.debug(f"CurveCreator: Editing existing object {obj.Label}")
-        self._active_obj = obj
-        obj.EditMode = True
-        self.linked_nodes = list(getattr(obj, "ControlNodes", []) or [])
+        """A curve selected when Create Curve starts: open CurveEditTool on it."""
+        self._hand_off_to_edit(obj)
+
+    def _hand_off_to_edit(self, obj, undo_base=None):
+        """End the creator and open CurveEditTool on `obj` once the creator's deferred
+        cleanup has run. `undo_base` is where the edit session's Cancel undoes back to
+        (before "Create Curve" after a close; None means the edit's own start)."""
+        self._active_obj = None          # the creator's cleanup must not touch EditMode
+        self.terminate()
+        from freecad.fields.tools.curve_edit_tool import CurveEditTool
+
+        def edit():
+            if not is_alive(obj):
+                fld_logger.debug("CurveCreator: the curve has gone; no edit session")
+                return
+            CurveEditTool().activate(obj=obj, undo_base=undo_base)
+
+        QtCore.QTimer.singleShot(0, edit)
+
+    # ------------------------------------------------------------------
+    # The "Create Curve" undo step: first click to commit
+    # ------------------------------------------------------------------
+
+    def _open_curve_transaction(self):
+        """Open the drawing's one undo step on the tool's document."""
+        doc = self.doc or FreeCAD.ActiveDocument
+        self._curve_undo_base = undo_base_of(doc)
+        doc.openTransaction("Create Curve")
+        self._curve_tx_doc = doc
+
+    def _commit_curve_transaction(self):
+        """Close the drawing's step, keeping the curve and its new point objects."""
+        doc, self._curve_tx_doc = self._curve_tx_doc, None
+        if doc is not None:
+            doc.commitTransaction()
+
+    def _abort_curve_transaction(self):
+        """Abort the open step (if any): the curve object and the point objects this drawing
+        created are removed and the undo list is as it was. The tool forgets them."""
+        doc, self._curve_tx_doc = self._curve_tx_doc, None
+        if doc is None:
+            return
+        doc.abortTransaction()
+        self._active_obj = None
         self.created_nodes = []
+        self.linked_nodes = []
 
-        # Set working plane FIRST — to_global depends on it
-        self.working_plane = obj.Placement
-        self._working_plane_is_fallback = False
-        self.state = ToolState.IDLE
+    def _forget_document(self):
+        self._curve_tx_doc = None       # the open step goes with the document
+        self.created_nodes = []
+        self.linked_nodes = []
+        super()._forget_document()
 
-        self.is_closed = getattr(obj, "Closed", False)
-
-        # obj.Points are stored in local (placement) space — convert to world space
-        if self.linked_nodes:
-            self.points = [node.Coordinates for node in self.linked_nodes if node is not None]
-        else:
-            local_pts = list(getattr(obj, "Points", []))
-            self.points = [self.to_global(pt) for pt in local_pts]
-        
-        local_hi = list(getattr(obj, "HandleIn", []))
-        local_ho = list(getattr(obj, "HandleOut", []))
-        self.handle_in = [self.to_global(pt) for pt in local_hi]
-        self.handle_out = [self.to_global(pt) for pt in local_ho]
-        
-        if not self.handle_in or len(self.handle_in) != len(self.points):
-            self.handle_in, self.handle_out = self._get_auto_handles(self.points)
-
-        raw_ht = list(getattr(obj, "HandleTypes", []) or [])
-        n_pts = len(self.points)
-        # Ensure length = 2*n_pts, defaulting missing entries to Auto (0)
-        self.handle_types = [raw_ht[i] if i < len(raw_ht) else 0 for i in range(2 * n_pts)]
-        self._selected_point_idx = None
-
-        # Clear any stale visuals from creation phase
-        self._clear_handle_spheres()
-        for fld_pt in self.fld_points:
-            fld_pt.undraw()
-        self.fld_points.clear()
-
-        # Rebuild control point spheres
-        for pt in self.points:
-            self._add_point_sphere(pt)
-
-        # Rebuild handle spheres
-        if len(self.points) >= 2:
-            self._update_handle_spheres(self.handle_in, self.handle_out, self.points)
-
-        self.state = ToolState.IDLE
-        self.update_ui()
+    def terminate(self):
+        """A tool that ends before the curve is committed aborts its step at once, not on the
+        deferred cleanup: no other transaction may open meanwhile and commit it early."""
+        self._abort_curve_transaction()
+        super().terminate()
 
     def _do_terminate(self):
         try:
@@ -121,27 +135,25 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
                 except Exception as e:
                     fld_logger.debug(f"CurveCreator._do_terminate: failed to exit edit mode and recompute: {e}")
             
-            if not getattr(self, "_is_editing", False) and not getattr(self, "_finished", False):
-                if hasattr(self, "created_nodes") and self.created_nodes:
-                    doc = FreeCAD.ActiveDocument
-                    if doc:
-                        for node in self.created_nodes:
-                            try:
-                                doc.removeObject(node.Name)
-                            except Exception as e:
-                                fld_logger.debug(f"CurveCreator._do_terminate: failed to remove node {node.Name}: {e}")
-                        doc.recompute()
             self.created_nodes = []
             self.linked_nodes = []
             if self.sg and self.points_root:
                 self.sg.removeChild(self.points_root)
+            if self._panel is not None:
+                self._panel = None
+                if getattr(self, "_dialog_open", False):
+                    self._dialog_open = False
+                    try:
+                        FreeCADGui.Control.closeDialog()
+                    except Exception as e:
+                        fld_logger.debug(f"CurveCreator._do_terminate: closeDialog failed: {e}")
         except Exception as e:
             fld_logger.debug(f"CurveCreator._do_terminate exception: {e}")
         super()._do_terminate()
 
     def is_in_progress(self):
-        """Returns True if the curve has at least one point OR is in edit mode."""
-        return len(self.points) > 0 or getattr(self, "_is_editing", False)
+        """True once the curve has a point (editing is CurveEditTool's)."""
+        return len(self.points) > 0
 
     # ------------------------------------------------------------------
     # Sphere helpers
@@ -174,27 +186,18 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
         r = self._cached_radius * 0.65
         threshold = 0.01
 
-        # Colors for handle types:
-        # 0 = Auto (light blue), 1 = Vector (green), 2 = Aligned (purple/magenta), 3 = Free (red)
-        HANDLE_COLORS = {
-            0: (0.2, 0.7, 1.0),
-            1: (0.2, 0.8, 0.2),
-            2: (0.8, 0.2, 0.8),
-            3: (1.0, 0.2, 0.2),
-        }
+        # Drawing makes every handle Auto (light blue); other types are CurveEditTool's.
+        color = (0.2, 0.7, 1.0)
 
         # Build list of visible handle positions (skip degenerate handles at ctrl pt)
         visible = []
-        visible_indices = []
         for i in range(len(hi)):
             if i < len(ctrl_pts):
                 cp = ctrl_pts[i]
                 if hi[i] and (hi[i] - cp).Length > threshold:
                     visible.append(hi[i])
-                    visible_indices.append(2 * i)
                 if ho[i] and (ho[i] - cp).Length > threshold:
                     visible.append(ho[i])
-                    visible_indices.append(2 * i + 1)
 
         # Remove excess spheres
         while len(self.handle_fld_points) > len(visible):
@@ -202,11 +205,7 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
 
         # Create new spheres if needed
         while len(self.handle_fld_points) < len(visible):
-            idx_in_visible = len(self.handle_fld_points)
-            fld_pt = FldPoint(visible[idx_in_visible])
-            h_idx = visible_indices[idx_in_visible]
-            h_type = self.handle_types[h_idx] if h_idx < len(self.handle_types) else 0
-            color = HANDLE_COLORS.get(h_type, (0.2, 0.7, 1.0))
+            fld_pt = FldPoint(visible[len(self.handle_fld_points)])
             fld_pt.draw_point(self.points_root, r, color=color)
             self.handle_fld_points.append(fld_pt)
 
@@ -214,33 +213,11 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
         for i, pos in enumerate(visible):
             self.handle_fld_points[i].position = pos
             self.handle_fld_points[i].update_draw(radius=r)
-            h_idx = visible_indices[i]
-            h_type = self.handle_types[h_idx] if h_idx < len(self.handle_types) else 0
-            color = HANDLE_COLORS.get(h_type, (0.2, 0.7, 1.0))
             self.handle_fld_points[i].set_color(color)
 
     def _hit_test(self, ray_p, ray_d):
         """Perpendicular distance hit test against placed control point spheres."""
         return self._hit_test_perp(ray_p, ray_d, self.points)
-
-    def _hit_test_all(self, ray_p, ray_d, tol=None):
-        """Hit test main points and handles, returning (type, idx, dist)."""
-        b_type, b_idx, b_dist = "point", None, float('inf')
-        idx, dist = self._hit_test_perp(ray_p, ray_d, self.points, tolerance=tol)
-        if idx is not None and dist < b_dist:
-            b_type, b_idx, b_dist = "point", idx, dist
-            
-        if hasattr(self, "handle_in") and self.handle_in:
-            idx, dist = self._hit_test_perp(ray_p, ray_d, self.handle_in, tolerance=tol)
-            if idx is not None and dist < b_dist:
-                b_type, b_idx, b_dist = "handle_in", idx, dist
-                
-        if hasattr(self, "handle_out") and self.handle_out:
-            idx, dist = self._hit_test_perp(ray_p, ray_d, self.handle_out, tolerance=tol)
-            if idx is not None and dist < b_dist:
-                b_type, b_idx, b_dist = "handle_out", idx, dist
-                
-        return b_type, b_idx, b_dist
 
     def _set_hover(self, idx):
         """Recolour point spheres and update OS cursor for hovered index (-1 = none)."""
@@ -262,160 +239,31 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
         self._hovered_idx = -1
         return False
 
-    def on_context_menu(self, event_dict):
-        if self._is_editing:
-            try:
-                ray_p, ray_d = FldInputManager.get_instance().get_ray(self.view, event_dict)
-                if ray_p and ray_d:
-                    b_type, b_idx, b_dist = self._hit_test_all(ray_p, ray_d)
-                    self._context_menu_hit = (b_idx, b_type) if b_idx is not None else None
-                else:
-                    self._context_menu_hit = None
-                items = self.get_context_menu(event_dict)
-                from freecad.fields.core.input.fld_menu import FldMenuManager
-                FldMenuManager.get_instance().trigger_dynamic_menu(items)
-                return True
-            finally:
-                self._context_menu_hit = None
-        return super().on_context_menu(event_dict)
-
     # ------------------------------------------------------------------
     # Input handling
     # ------------------------------------------------------------------
 
     def on_button1_down(self, event_dict):
-        """In edit mode, hit-test handles and start drag. Otherwise route to handle_click."""
-        if self._is_editing:
-            return self._edit_on_mouse_press(event_dict)
+        """A left press places a point (or closes the curve)."""
         return self.handle_click(event_dict)
 
-    def _edit_on_mouse_press(self, event_dict):
-        """Hit-test control point handles and start drag timer in edit mode."""
-        btn = event_dict.get("Button")
-        if btn != QtCore.Qt.LeftButton:
-            return False
-
-        ray_p, ray_d = FldInputManager.get_instance().get_ray(self.view, event_dict)
-        if not ray_p or not ray_d:
-            return True
-        b_type, b_idx, b_dist = self._hit_test_all(ray_p, ray_d)
-        if b_idx is not None:
-            self._edit_sel_idx = b_idx
-            self._edit_sel_type = b_type
-            if b_type == "point":
-                self._selected_point_idx = b_idx
-            vd = self.view.getViewDirection()
-            self._edit_drag_n = FreeCAD.Vector(-vd[0], -vd[1], -vd[2])
-            self._edit_drag_n.normalize()
-            if b_type == "point":
-                self._edit_drag_o = self.points[b_idx]
-            elif b_type == "handle_in":
-                self._edit_drag_o = self.handle_in[b_idx]
-            else:
-                self._edit_drag_o = self.handle_out[b_idx]
-            self.state = ToolState.DRAGGING
-            self._start_drag_timer()
-            self._set_cursor(QtCore.Qt.SizeAllCursor)
-            return True
-        return False
-
-    def _drag_update(self):
-        """QTimer callback: move the selected control point to the current mouse position."""
-        if self._drag_check_lmb_released():
-            self._edit_sel_idx = None
-            self.state = ToolState.IDLE
-            return
-        if self._edit_sel_idx is None:
-            self._stop_drag_timer()
-            return
-
-        mouse_pos = FldInputManager.get_instance()._last_qt_pos
-        new_pos = self.resolve_world_point(
-            {"Position": mouse_pos},
-            base_pt=self._edit_drag_o,
-            plane_normal=self._edit_drag_n,
-            plane_origin=self._edit_drag_o,
-            extra_points=self.points,
-            place_on_geometry=False
-        )
-        if new_pos is None:
-            return
-
-        dist_moved = (new_pos - self._edit_drag_o).Length
-        if dist_moved > 1e-6:
-            self._edit_drag_o = new_pos
-            if self._edit_sel_type == "point":
-                delta = new_pos - self.points[self._edit_sel_idx]
-                self.points[self._edit_sel_idx] = new_pos
-                self.handle_in[self._edit_sel_idx] = self.handle_in[self._edit_sel_idx] + delta
-                self.handle_out[self._edit_sel_idx] = self.handle_out[self._edit_sel_idx] + delta
-                self.fld_points[self._edit_sel_idx].position = new_pos
-                self.fld_points[self._edit_sel_idx].update_draw()
-                if hasattr(self, "linked_nodes") and self.linked_nodes and self._edit_sel_idx < len(self.linked_nodes):
-                    node = self.linked_nodes[self._edit_sel_idx]
-                    if node is not None:
-                        node.Coordinates = new_pos
-                        node.touch()
-            elif self._edit_sel_type == "handle_in":
-                self.handle_in[self._edit_sel_idx] = new_pos
-                n = len(self.points)
-                while len(self.handle_types) < 2 * n: self.handle_types.append(0)
-                p_types = list(getattr(self._active_obj, "PointTypes", [])) if self._active_obj else []
-                pt_type = p_types[self._edit_sel_idx] if self._edit_sel_idx < len(p_types) else 0
-                new_h_type = 3 if pt_type == 2 else 2
-                self.handle_types[2 * self._edit_sel_idx] = new_h_type
-                self.handle_types[2 * self._edit_sel_idx + 1] = new_h_type
-            else:
-                self.handle_out[self._edit_sel_idx] = new_pos
-                n = len(self.points)
-                while len(self.handle_types) < 2 * n: self.handle_types.append(0)
-                p_types = list(getattr(self._active_obj, "PointTypes", [])) if self._active_obj else []
-                pt_type = p_types[self._edit_sel_idx] if self._edit_sel_idx < len(p_types) else 0
-                new_h_type = 3 if pt_type == 2 else 2
-                self.handle_types[2 * self._edit_sel_idx] = new_h_type
-                self.handle_types[2 * self._edit_sel_idx + 1] = new_h_type
-                
-            self._update_edit_object()
-
-    def _edit_hover(self, event_dict):
-        """Update cursor when hovering over a handle in edit mode."""
-        ray_p, ray_d = FldInputManager.get_instance().get_ray(self.view, event_dict)
-        if not ray_p or not ray_d:
-            return
-        # Use slightly larger tolerance for hover to make it easier to hit
-        tol = self._compute_handle_radius() * 1.5
-        b_type, b_idx, b_dist = self._hit_test_all(ray_p, ray_d, tol=tol)
-        if b_idx is not None:
-            self._set_cursor(QtCore.Qt.PointingHandCursor)
-        else:
-            self._restore_cursor()
-
-    def _update_edit_object(self):
-        """Update the curve object with current control points during edit drag."""
-        if self._active_obj is None:
-            return
-        pts = list(self.points)
-        hi = list(self.handle_in)
-        ho = list(self.handle_out)
-        n = len(pts)
-        # Ensure handle_types is always the right length
-        if len(self.handle_types) != 2 * n:
-            self.handle_types = [self.handle_types[i] if i < len(self.handle_types) else 0
-                                 for i in range(2 * n)]
-        params = {"Points": pts, "Closed": self.is_closed}
-        if hasattr(self, "linked_nodes") and self.linked_nodes:
-            params["ControlNodes"] = list(self.linked_nodes)
-        if n >= 2:
-            params["HandleIn"] = hi
-            params["HandleOut"] = ho
-            params["HandleTypes"] = list(self.handle_types)
-        self.update_active_object("curve", params)
-        if n >= 2:
-            self._update_handle_spheres(params["HandleIn"], params["HandleOut"], pts)
+    def _new_point_node(self, pt):
+        """Create the shared point object for a new control point at `pt` and keep it in
+        `created_nodes`. Creation only touches: the one node is recomputed so it
+        gets a Shape."""
+        doc = FreeCAD.ActiveDocument
+        node_name = "Node_0"
+        idx = 0
+        while doc.getObject(node_name):
+            idx += 1
+            node_name = f"Node_{idx}"
+        node = create_point_object(node_name, pt, doc=self.doc)
+        if node is not None and self.doc:
+            self.doc.recompute([node])
+        self.created_nodes.append(node)
+        return node
 
     def handle_click(self, event_dict):
-        if self._is_editing:
-            return True  # consume click, don't add points in edit mode
         try:
             # Check for existing point node under cursor
             hit_node = None
@@ -426,34 +274,25 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
                     obj_name = info["Object"]
                     doc = FreeCAD.ActiveDocument
                     obj = doc.getObject(obj_name) if doc else None
-                    if obj and hasattr(obj, "ShapeType") and obj.ShapeType == "point":
+                    if obj and is_point_object(obj):
                         hit_node = obj
 
             if hit_node is not None:
-                pt = hit_node.Coordinates if hasattr(hit_node, "Coordinates") else hit_node.Position
+                pt = point_position(hit_node)
             else:
                 pt = self._resolve_wp_click(event_dict)
 
             if pt is None:
                 return False
 
+            if self.state == ToolState.IDLE and self._curve_tx_doc is None:
+                # The first click of a new curve opens its one "Create Curve" step: the curve
+                # object and every new shared point object are written inside it. Nothing the
+                # draw calls may open another transaction (that commits this one early).
+                self._open_curve_transaction()
+
             if hit_node is None:
-                # Create a new shared node at projection
-                doc = FreeCAD.ActiveDocument
-                node_name = "Node_0"
-                idx = 0
-                while doc.getObject(node_name):
-                    idx += 1
-                    node_name = f"Node_{idx}"
-                
-                from freecad.fields.core.objects.fld_object import create_fld_object
-                hit_node = create_fld_object(node_name, "point", params={"Coordinates": pt})
-                # create_fld_object() only touches now (IF-016). Recompute the one
-                # node so it gets a Shape; the old full-document recompute the
-                # factory used to do here was never needed for a single point.
-                if hit_node is not None and self.doc:
-                    self.doc.recompute([hit_node])
-                self.created_nodes.append(hit_node)
+                hit_node = self._new_point_node(pt)   # a new shared node at the projection
 
             if self.state == ToolState.IDLE:
                 if not self.working_plane:
@@ -470,15 +309,16 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
                         pt = self.get_mouse_plane_pt(event_dict)
                         if pt is None:
                             self.working_plane = None
+                            self._abort_curve_transaction()   # no point placed: no node kept
                             return False
-                        hit_node.Coordinates = pt
-                        hit_node.touch()
+                        write_point(hit_node, pt)
 
                 self.start_point = pt
                 self.points.append(pt)
                 self.linked_nodes.append(hit_node)
                 self._add_point_sphere(pt)
                 self.state = ToolState.ACTIVE
+                self.set_status_prompt(self.PROMPT)
                 self.update_preview()
                 self.update_ui()
                 return True
@@ -493,32 +333,29 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
                     if is_closing:
                         self.is_closed = True
                         self.current_point = None
-                        if hit_node in self.created_nodes:
-                            doc = FreeCAD.ActiveDocument
-                            node_name = hit_node.Name
-                            def _deferred_remove(d=doc, n=node_name):
-                                try:
-                                    d.removeObject(n)
-                                except Exception as e:
-                                    fld_logger.debug(f"CurveCreator.handle_click: failed to remove closing node {n}: {e}")
-                            QtCore.QTimer.singleShot(0, _deferred_remove)
+                        if hit_node in self.created_nodes and hit_node not in self.linked_nodes:
+                            # The closing click's own node: the step keeps no node the curve
+                            # doesn't use, so it goes inside the open transaction.
+                            (self.doc or FreeCAD.ActiveDocument).removeObject(hit_node.Name)
                             self.created_nodes.remove(hit_node)
-                        
-                        # Commit the curve and transition to edit mode directly
+
+                        # Commit the curve and hand off to CurveEditTool
                         self.current_point = None
                         self._update_pending = False
                         self._do_update_preview()
                         self._on_committed(self._active_obj)
-                        
+                        self._commit_curve_transaction()
+
                         committed_obj = self._active_obj
-                        self.edit_object(committed_obj)
-                        fld_logger.info("Curve closed. Entering edit mode.")
+                        self._hand_off_to_edit(committed_obj, self._curve_undo_base)
+                        fld_logger.info("Curve closed. Handing off to the curve editor.")
                         self.view.redraw()
                         return True
 
                 self.points.append(pt)
                 self.linked_nodes.append(hit_node)
                 self._add_point_sphere(pt)
+                self.set_status_prompt(self.PROMPT)
                 self.update_preview()
                 self.update_ui()
                 return True
@@ -526,13 +363,11 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
             return False
         except Exception:
             fld_logger.exception("Curve handle_click error")
+            if not self.points:
+                self._abort_curve_transaction()   # the first click failed: nothing to keep
             return False
 
     def handle_move(self, event_dict):
-        if self._is_editing:
-            if self.state != ToolState.DRAGGING:
-                self._edit_hover(event_dict)
-            return
         if self.state == ToolState.IDLE:
             super().handle_move(event_dict)
         elif self.state == ToolState.ACTIVE:
@@ -552,39 +387,6 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
             self.update_preview()
             self.update_ui()
 
-
-    def _apply_handle_type(self, idx, handle_type):
-        """Recompute handle positions at idx based on the new handle_type.
-
-        Auto:    Catmull-Rom symmetric tangent.
-        Vector:  Each handle points 1/3 of its chord toward the adjacent point.
-        Aligned: Keep current positions — user drags one, the other mirrors direction.
-        Free:    Keep current positions — both handles move independently.
-        """
-        n = len(self.points)
-        p = self.points[idx]
-        if self.is_closed:
-            prev_p = self.points[(idx - 1) % n]
-            next_p = self.points[(idx + 1) % n]
-        else:
-            prev_p = self.points[max(0, idx - 1)]
-            next_p = self.points[min(n - 1, idx + 1)]
-
-        if handle_type == 1:  # Vector
-            self.handle_out[idx] = p + (next_p - p) * (1.0 / 3.0)
-            self.handle_in[idx]  = p + (prev_p - p) * (1.0 / 3.0)
-        elif handle_type == 0:  # Auto — re-snap to Catmull-Rom
-            chord_out = (next_p - p).Length
-            chord_in  = (p - prev_p).Length
-            tangent = next_p - prev_p
-            tlen = tangent.Length
-            if tlen > 1e-6:
-                tangent = tangent * (1.0 / tlen)
-            else:
-                tangent = FreeCAD.Vector(0, 0, 0)
-            self.handle_out[idx] = p + tangent * (chord_out / 3.0)
-            self.handle_in[idx]  = p - tangent * (chord_in  / 3.0)
-        # Aligned (2) and Free (3): leave existing handle positions unchanged;
 
     # ------------------------------------------------------------------
     # Curve geometry
@@ -658,32 +460,26 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
         if len(pts) >= 2:
             self._update_handle_spheres(params["HandleIn"], params["HandleOut"], pts)
 
+    def add_point_coords(self, x, y, z):
+        """Programmatically append a control point at (x, y, z) and update preview."""
+        pt = FreeCAD.Vector(float(x), float(y), float(z))
+        if not self.points:
+            self._open_curve_transaction()
+            self.start_point = pt
+        self.points.append(pt)
+        self.linked_nodes.append(self._new_point_node(pt))   # the curve links its shared points
+        self.state = ToolState.ACTIVE
+        self._add_point_sphere(pt)
+        self.set_status_prompt(self.PROMPT)
+        self._do_update_preview()
+        self.update_ui()
+
     def update_ui(self):
-        pass
+        if self._panel is not None:
+            self._panel.update_ui()
 
     def finish(self):
-        """Finalize the curve and enter edit mode."""
-        if getattr(self, "_is_editing", False):
-            self._is_editing = False
-            if self._active_obj:
-                try:
-                    self._active_obj.EditMode = False
-                    self._active_obj.touch()
-                    self._active_obj.Document.recompute([self._active_obj])
-                except Exception as e:
-                    fld_logger.debug(f"CurveCreator.finish: failed to exit edit mode and recompute: {e}")
-            self._active_obj = None
-            self.reset_state()
-            self.terminate()
-            
-            if self.autorepeat:
-                cmd_id = self.get_command_id()
-                if cmd_id:
-                    from PySide import QtCore
-                    import FreeCADGui
-                    QtCore.QTimer.singleShot(0, lambda: FreeCADGui.runCommand(cmd_id))
-            return
-
+        """Finalize an open curve (Enter): commit its one step and end, or restart."""
         if len(self.points) < 2:
             self.terminate()
             return
@@ -694,30 +490,19 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
         self._update_pending = False
         self._do_update_preview()
         self._on_committed(self._active_obj)
+        self._commit_curve_transaction()
 
         if self.autorepeat:
             super().finish()
             return
 
         # If autorepeat is disabled, accept/finalize the curve and terminate the tool completely.
-        self._finished = True
         self.terminate()
 
     def reset_state(self):
         """Override to clear internal curve state (points, visuals)."""
         super().reset_state()
-        if hasattr(self, "created_nodes") and self.created_nodes:
-            doc = FreeCAD.ActiveDocument
-            if doc:
-                nodes = list(self.created_nodes)
-                def _deferred_remove(d=doc, ns=nodes):
-                    for node in ns:
-                        try:
-                            d.removeObject(node.Name)
-                        except Exception as e:
-                            fld_logger.debug(f"CurveCreator.reset_state: failed to remove node {node.Name}: {e}")
-                    d.recompute()
-                QtCore.QTimer.singleShot(0, _deferred_remove)
+        self._abort_curve_transaction()   # the unfinished curve and its new nodes go with it
         self.created_nodes = []
         self.linked_nodes = []
         self.points = []
@@ -726,35 +511,71 @@ class CurveCreator(NURBSPrimitiveCreator, DragTimerMixin):
             fld_pt.undraw()
         self.fld_points.clear()
         self.is_closed = False
+        self.set_status_prompt(self.PROMPT)
         self.view.redraw()
+        self.update_ui()
 
 
-    def get_context_menu(self, event_dict=None):
-        hit = getattr(self, "_context_menu_hit", None)
-        items = []
-        if self._is_editing and hit:
-            idx, _elem_type = hit
-            items += [
-                MenuItem("Handle Type", children=[
-                    MenuItem("Auto",    action=lambda i=idx: self._set_handle_type(i, 0)),
-                    MenuItem("Vector",  action=lambda i=idx: self._set_handle_type(i, 1)),
-                    MenuItem("Aligned", action=lambda i=idx: self._set_handle_type(i, 2)),
-                    MenuItem("Free",    action=lambda i=idx: self._set_handle_type(i, 3)),
-                ]),
-                SEPARATOR,
-            ]
-        items += super().get_context_menu(event_dict)
-        return items
+class CurveTaskPanel:
+    """Task panel for CurveCreator providing coordinate entry and status."""
 
-    def _set_handle_type(self, idx, val):
-        n = len(self.points)
-        if idx < 0 or idx >= n:
-            return
-        while len(self.handle_types) < 2 * n:
-            self.handle_types.append(0)
-        self.handle_types[2 * idx] = val
-        self.handle_types[2 * idx + 1] = val
-        self._apply_handle_type(idx, val)
-        self._update_edit_object()
-        if self.view:
-            self.view.redraw()
+    def __init__(self, tool):
+        from PySide import QtWidgets
+        from freecad.fields.ui_helpers import make_checkbox, make_double_spinbox
+
+        self.tool = tool
+        self.form = QtWidgets.QWidget()
+        self.form.setWindowTitle("Create Curve")
+        layout = QtWidgets.QVBoxLayout(self.form)
+        layout.setContentsMargins(10, 10, 10, 10)
+
+        grp = QtWidgets.QGroupBox("Point Coordinates")
+        fl = QtWidgets.QFormLayout(grp)
+        layout.addWidget(grp)
+
+        # (value, minimum, maximum, step, decimals, suffix): the range must hold negative coordinates.
+        self.x_spin = make_double_spinbox(0.0, -10000.0, 10000.0, 1.0, 2, " mm")
+        self.y_spin = make_double_spinbox(0.0, -10000.0, 10000.0, 1.0, 2, " mm")
+        self.z_spin = make_double_spinbox(0.0, -10000.0, 10000.0, 1.0, 2, " mm")
+        fl.addRow("X:", self.x_spin)
+        fl.addRow("Y:", self.y_spin)
+        fl.addRow("Z:", self.z_spin)
+
+        self.add_btn = QtWidgets.QPushButton("Add Point")
+        self.add_btn.clicked.connect(self._on_add_point)
+        layout.addWidget(self.add_btn)
+
+        self.closed_cb = make_checkbox("Closed")
+        self.closed_cb.toggled.connect(self._on_closed_toggled)
+        layout.addWidget(self.closed_cb)
+
+        self.count_label = QtWidgets.QLabel("Points: 0")
+        layout.addWidget(self.count_label)
+        layout.addStretch()
+        self.update_ui()
+
+    def _on_add_point(self):
+        self.tool.add_point_coords(
+            self.x_spin.value(), self.y_spin.value(), self.z_spin.value()
+        )
+
+    def _on_closed_toggled(self, checked):
+        self.tool.is_closed = bool(checked)
+        if self.tool.points:
+            self.tool._do_update_preview()
+
+    def update_ui(self):
+        self.count_label.setText(f"Points: {len(self.tool.points)}")
+        self.closed_cb.blockSignals(True)
+        self.closed_cb.setChecked(bool(self.tool.is_closed))
+        self.closed_cb.blockSignals(False)
+
+    def accept(self):
+        self.tool._dialog_open = False
+        self.tool.finish()
+        return True
+
+    def reject(self):
+        self.tool._dialog_open = False
+        self.tool.cancel()
+        return True

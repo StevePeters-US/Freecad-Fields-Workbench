@@ -13,7 +13,7 @@ class CommandFldEditObject:
         from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
         return {
             'Pixmap': 'Fields_EditTool', # custom Fields icon
-            'MenuText': 'Edit Lattice',
+            'MenuText': QT_TRANSLATE_NOOP("Fields", 'Edit Object'),
             'ToolTip': rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Edits the points, curve, lattice or modifier of the selected Fields object.\nSelect one Fields object or modifier.")),
         }
 
@@ -24,17 +24,14 @@ class CommandFldEditObject:
         sel = FreeCADGui.Selection.getSelection()
         if not sel: return False
 
-        # Active for lattice-driven SDF objects, curves, surfaces, and points.
-        # Modifiers are a separate hierarchy (FldModifierProxyBase, ShapeType "sdf")
-        # and SdfEditTool dispatches every one of them, so they belong here too --
-        # gating on FldObjectProxy alone greyed the button out for all eight.
-        from freecad.fields.core.objects.fld_object_proxy import FldObjectProxy
-        from freecad.fields.core.objects.fld_modifier_proxy_base import FldModifierProxyBase
+        # Active for graph SDF objects, curves, and points.
+        from freecad.fields.core.objects.fld_sdf_graph_object import FldSdfGraphProxy
+        from freecad.fields.core.graph.curve_access import is_curve_object
+        from freecad.fields.core.graph.points_access import is_point_object
         obj = sel[0]
-        if hasattr(obj, "Proxy") and isinstance(obj.Proxy, (FldObjectProxy, FldModifierProxyBase)):
-            if hasattr(obj, "ShapeType") and obj.ShapeType in ["sdf", "lattice", "curve", "surface", "point"]:
-                return True
-        return False
+        if isinstance(getattr(obj, "Proxy", None), FldSdfGraphProxy):
+            return True
+        return is_curve_object(obj) or is_point_object(obj)
         
     def Activated(self):
         # We must import inside Activated to avoid circular imports during FreeCAD init

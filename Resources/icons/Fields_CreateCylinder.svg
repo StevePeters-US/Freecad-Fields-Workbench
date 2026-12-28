@@ -1,13 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <linearGradient id="cylGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#c0c0c0"/>
-            <stop offset="30%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#a0a0a0"/>
-        </linearGradient>
-    </defs>
-    <!-- Cylinder body -->
-    <path d="M 16 22 L 16 46 A 16 8 0 0 0 48 46 L 48 22 Z" style="fill:url(#cylGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Top face highlight -->
-    <ellipse cx="32" cy="22" rx="16" ry="8" style="fill:#ffffff;stroke:#ffaa00;stroke-width:2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="cylTop" x1="16" y1="12" x2="48" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="1" style="stop-color:#edd400"/>
+    </linearGradient>
+    <linearGradient id="cylBody" x1="14" y1="22" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#edd400"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+  </defs>
+  <!-- Cylinder Body -->
+  <path d="M 14,18 L 14,48 A 18,8 0 0 0 50,48 L 50,18 Z" style="fill:url(#cylBody);stroke:none"/>
+  <!-- Top Ellipse Cap -->
+  <ellipse cx="32" cy="18" rx="18" ry="8" style="fill:url(#cylTop);stroke:none"/>
+  <!-- 2px Inner Highlight inside Silhouette -->
+  <path d="M 16,22 L 16,48 A 16,6 0 0 0 48,48 L 48,22" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linecap:round"/>
+  <ellipse cx="32" cy="18" rx="16" ry="6" style="fill:none;stroke:#fce94f;stroke-width:2"/>
+  <!-- 2px Dark Yellow Outer Silhouette & Top-Ellipse Crease -->
+  <path d="M 14,18 A 18,8 0 0 1 50,18 L 50,48 A 18,8 0 0 1 14,48 Z" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 14,18 A 18,8 0 0 0 50,18" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linecap:round"/>
 </svg>

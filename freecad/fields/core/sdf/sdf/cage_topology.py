@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """Half-edge cage topology: vertices, faces, edge loops, subdivision.
 
-Split out of cage.py unchanged (ST-006). Nothing here knows what an SDF is —
+Split out of cage.py unchanged. Nothing here knows what an SDF is —
 this layer is pure connectivity plus the canonical box and octahedron nets.
 """
 import math
@@ -231,170 +231,288 @@ class CageTopology:
         
         self.__init__(face_verts_flat, face_sizes, vertices_np)
 
-    def edge_loop(self, edge_idx, return_half_edges=False):
-        """Return the ordered edge indices of the edge loop through edge_idx."""
-        he_start = None
-        for he in self.half_edges:
-            if he.edge_idx == edge_idx:
-                he_start = he
-                break
+    def edge_index(self, va, vb):
+        """Index of the edge joining vertices va and vb, or None."""
+        key = frozenset((va, vb))
+        for ei, e in enumerate(self.edges):
+            if frozenset(e) == key:
+                return ei
+        return None
 
-        if he_start is None:
+    def edge_ring(self, edge_idx):
+        """The edges a loop cut through edge_idx splits, walking across quads.
+
+        Returns (ring, quads, blocked): `ring` maps frozenset(edge) to (a, b), every
+        edge oriented like self.edges[edge_idx] (a is the t = 0 end); `quads` are the
+        crossed face indices; `blocked` is True when the walk ran into a non-quad face.
+        """
+        if not 0 <= edge_idx < len(self.edges):
             raise CageTopologyError(
                 f"Edge loop refused: edge {edge_idx} has no half-edge")
+        faces = self.face_vertex_lists()
+        faces_of = {}
+        for fi, f in enumerate(faces):
+            for i in range(len(f)):
+                faces_of.setdefault(frozenset((f[i], f[(i + 1) % len(f)])), []).append(fi)
 
-        queue = []
-        is_closed = False
-        # Propagate in one direction
-        curr = he_start
-        while curr is not None:
-            queue.append(curr)
-            if curr.face is None:
-                break
+        start = self.edges[edge_idx]
+        ring = {frozenset(start): start}
+        queue = [start]
+        quads = []
+        blocked = False
+        while queue:
+            a, b = queue.pop(0)
+            for fi in faces_of[frozenset((a, b))]:
+                if fi in quads:
+                    continue
+                f = faces[fi]
+                if len(f) != 4:
+                    blocked = True
+                    continue
+                quads.append(fi)
+                i = next(k for k in range(4) if {f[k], f[(k + 1) % 4]} == {a, b})
+                c, d = f[(i + 2) % 4], f[(i + 3) % 4]
+                opposite = (d, c) if f[i] == a else (c, d)
+                if frozenset(opposite) not in ring:
+                    ring[frozenset(opposite)] = opposite
+                    queue.append(opposite)
+        return ring, quads, blocked
 
-            # Check if face is quad
-            he_f = curr.face.half_edge
-            he_curr = he_f
-            f_len = 0
-            while True:
-                f_len += 1
-                he_curr = he_curr.next
-                if he_curr == he_f:
-                    break
-            if f_len != 4:
-                break
-
-            opposite_he = curr.next.next
-            curr = opposite_he.twin
-            if curr == he_start or curr == he_start.twin:
-                is_closed = True
-                break
-
-        # Propagate in other direction from twin if loop is not closed
-        if not is_closed and he_start.twin is not None:
-            curr = he_start.twin
-            while curr is not None:
-                if curr in queue:
-                    break
-                queue.insert(0, curr)
-                if curr.face is None:
-                    break
-
-                he_f = curr.face.half_edge
-                he_curr = he_f
-                f_len = 0
-                while True:
-                    f_len += 1
-                    he_curr = he_curr.next
-                    if he_curr == he_f:
-                        break
-                if f_len != 4:
-                    break
-
-                opposite_he = curr.next.next
-                curr = opposite_he.twin
-                if curr == he_start or curr == he_start.twin:
-                    break
-
-        if return_half_edges:
-            return queue
-        return [he.edge_idx for he in queue]
+    def edge_loop(self, edge_idx):
+        """Return the edge indices of the edge ring through edge_idx."""
+        ring = self.edge_ring(edge_idx)[0]
+        return [self.edge_index(a, b) for a, b in ring.values()]
 
     def insert_edge_loop(self, edge_idx, t):
-        """Insert an edge loop perpendicular to edge_idx at parameter t [0..1]."""
+        """Insert an edge loop across edge_idx at parameter t [0..1], from
+        edges[edge_idx][0] to [1].
+
+        Returns [(a, b, new_vertex)] for every split edge, a the t = 0 end.
+        """
         faces_list = self.face_vertex_lists()
-        split_verts = {} # (u, v) -> new_v_idx
         try:
-            queue = self.edge_loop(edge_idx, return_half_edges=True)
+            ring, quads, blocked = self.edge_ring(edge_idx)
         except CageTopologyError as e:
             raise CageTopologyError(f"Insert edge loop refused: edge {edge_idx} has no half-edge") from e
-                     
-        faces_to_remove = set()
+        if blocked:
+            raise CageTopologyError(
+                "Insert edge loop refused: the loop runs into a face that is not a quad. "
+                "Pick an edge between two quads")
+        for fi in quads:
+            f = faces_list[fi]
+            if sum(frozenset((f[i], f[(i + 1) % 4])) in ring for i in range(4)) != 2:
+                raise CageTopologyError(
+                    "Insert edge loop refused: the loop crosses itself. Pick another edge")
+
+        split = {}  # frozenset(edge) -> new vertex index
+        splits = []
+        for key, (a, b) in ring.items():
+            pos = (1.0 - t) * self.vertices[a].pos + t * self.vertices[b].pos
+            new_idx = len(self.vertices)
+            self.vertices.append(Vertex(new_idx, pos))
+            split[key] = new_idx
+            splits.append((a, b, new_idx))
+
         new_faces = []
-        
-        for he in queue:
-            face = he.face
-            fi = face.idx
-            if fi in faces_to_remove:
-                continue
-                 
-            faces_to_remove.add(fi)
-             
-            v0 = he.prev.vertex.idx
-            v1 = he.vertex.idx
-            v2 = he.next.vertex.idx
-            v3 = he.next.next.vertex.idx
-             
-            edge_key1 = (min(v0, v1), max(v0, v1))
-            if edge_key1 in split_verts:
-                va = split_verts[edge_key1]
-            else:
-                pos_a = (1.0 - t) * self.vertices[v0].pos + t * self.vertices[v1].pos
-                va = len(self.vertices)
-                self.vertices.append(Vertex(va, pos_a))
-                split_verts[edge_key1] = va
-                 
-            edge_key2 = (min(v3, v2), max(v3, v2))
-            if edge_key2 in split_verts:
-                vb = split_verts[edge_key2]
-            else:
-                pos_b = (1.0 - t) * self.vertices[v3].pos + t * self.vertices[v2].pos
-                vb = len(self.vertices)
-                self.vertices.append(Vertex(vb, pos_b))
-                split_verts[edge_key2] = vb
-                 
+        for fi in quads:
+            f = faces_list[fi]
+            i = next(k for k in range(2) if frozenset((f[k], f[k + 1])) in split)
+            v0, v1, v2, v3 = (f[(i + k) % 4] for k in range(4))
+            va = split[frozenset((v0, v1))]
+            vb = split[frozenset((v3, v2))]
             new_faces.append([v0, va, vb, v3])
             new_faces.append([va, v1, v2, vb])
-             
-        final_faces = []
-        for fi, f in enumerate(faces_list):
-            if fi not in faces_to_remove:
-                final_faces.append(f)
+
+        final_faces = [f for fi, f in enumerate(faces_list) if fi not in quads]
         final_faces.extend(new_faces)
-         
-        face_verts_flat = [v for face in final_faces for v in face]
-        face_sizes = [len(face) for face in final_faces]
-        vertices_np = np.array([v.pos for v in self.vertices], dtype=np.float64)
-        self.__init__(face_verts_flat, face_sizes, vertices_np)
+        self._reset_faces(final_faces, [v.pos for v in self.vertices])
+        return splits
+
+    def inset_face(self, face_idx, amount):
+        """Put a smaller copy of face face_idx inside it, joined by one quad per side.
+
+        Each new vertex is the old one moved toward the face's centre by `amount`
+        (0..1). Returns the new vertex indices, in the old face's order.
+        """
+        if not 0.0 < amount < 1.0:
+            raise CageTopologyError("Inset Face refused: the amount must be between 0 and 1")
+        faces_list = self.face_vertex_lists()
+        ring = faces_list[face_idx]
+        n = len(ring)
+        centre = np.mean([self.vertices[v].pos for v in ring], axis=0)
+        first = len(self.vertices)
+        inner = list(range(first, first + n))
+        positions = [v.pos for v in self.vertices]
+        positions += [self.vertices[v].pos + (centre - self.vertices[v].pos) * amount for v in ring]
+        faces_list[face_idx] = inner
+        for i in range(n):
+            j = (i + 1) % n
+            faces_list.append([ring[i], ring[j], inner[j], inner[i]])
+        self._reset_faces(faces_list, positions)
+        return inner
+
+    def merge_vertices(self, indices, into=None):
+        """Merge the vertices `indices` into one. It sits at their centre, or, with
+        `into` (one of them), at that vertex.
+
+        Faces left with under 3 corners go, and vertices left in no face go too.
+        Refused, changing nothing, when under 4 faces would remain, a face would
+        touch itself, or an edge would have more than two faces.
+        Returns old_of_new: the old index of every vertex that stays.
+        """
+        group = sorted(set(indices))
+        if len(group) < 2:
+            raise CageTopologyError("Merge refused: it needs two or more vertices")
+        keep = group[0] if into is None else into
+        faces = []
+        for f in self.face_vertex_lists():
+            out = []
+            for v in f:
+                v = keep if v in group else v
+                if not out or out[-1] != v:
+                    out.append(v)
+            if len(out) > 1 and out[0] == out[-1]:
+                out.pop()
+            if len(out) < 3:
+                continue
+            if len(set(out)) != len(out):
+                raise CageTopologyError(
+                    "Merge refused: a face would touch itself. Merge neighboring vertices")
+            faces.append(out)
+        if len(faces) < 4:
+            raise CageTopologyError(
+                "Merge refused: fewer than 4 faces would remain. Select fewer vertices")
+        self._check_manifold(faces, "Merge")
+
+        positions = [v.pos for v in self.vertices]
+        if into is None:
+            positions[keep] = np.mean([self.vertices[v].pos for v in group], axis=0)
+        return self._drop_unused(faces, positions)
 
     def weld_vertices(self, v_from, v_to):
-        """Weld vertex v_from to v_to, removing degenerate faces and shifting indices."""
-        # 1. Get current face lists
-        faces_list = self.face_vertex_lists()
-            
-        # 2. Update indices: replace v_from with v_to
-        for fi, f in enumerate(faces_list):
-            new_f = []
-            for vi in f:
-                if vi == v_from:
-                    new_f.append(v_to)
-                else:
-                    new_f.append(vi)
-            # Deduplicate consecutive indices
-            dedup_f = []
-            for vi in new_f:
-                if not dedup_f or dedup_f[-1] != vi:
-                    dedup_f.append(vi)
-            if len(dedup_f) > 1 and dedup_f[0] == dedup_f[-1]:
-                dedup_f.pop()
-            faces_list[fi] = dedup_f
-            
-        # 3. Discard degenerate faces (length < 3)
-        final_faces = [f for f in faces_list if len(f) >= 3]
-        
-        # 4. Shift indices for vertices > v_from
-        for fi, f in enumerate(final_faces):
-            final_faces[fi] = [v - 1 if v > v_from else v for v in f]
-            
-        self.vertices.pop(v_from)
-        for i, v in enumerate(self.vertices):
-            v.idx = i
-            
-        # 5. Rebuild connectivity
-        face_verts_flat = [v for face in final_faces for v in face]
-        face_sizes = [len(face) for face in final_faces]
-        vertices_np = np.array([v.pos for v in self.vertices], dtype=np.float64)
-        self.__init__(face_verts_flat, face_sizes, vertices_np)
+        """Merge v_from into v_to, which stays where it is."""
+        return self.merge_vertices([v_from, v_to], into=v_to)
+
+    def dissolve_edge_loop(self, edge_idx):
+        """Remove the loop of edges through edge_idx, end to end: the undo of a loop cut.
+
+        At each 4-valent vertex the loop goes on to the opposite edge; the two faces
+        across every loop edge become one, and the loop's vertices are dropped.
+        Refused, changing nothing, unless the loop is closed or ends on open
+        boundaries, every joined face is a quad and a closed cage keeps 6 faces.
+        Returns old_of_new: the old index of every vertex that stays.
+        """
+        if not 0 <= edge_idx < len(self.edges):
+            raise CageTopologyError(f"Dissolve Edge Loop refused: there is no edge {edge_idx}")
+        faces = self.face_vertex_lists()
+        directed = {}  # (u, v) -> face index
+        for fi, f in enumerate(faces):
+            for i in range(len(f)):
+                directed[(f[i], f[(i + 1) % len(f)])] = fi
+        neighbours = {}
+        boundary = set()
+        for u, v in directed:
+            neighbours.setdefault(u, set()).add(v)
+            neighbours.setdefault(v, set()).add(u)
+            if (v, u) not in directed:
+                boundary.update((u, v))
+
+        def after(u, v):
+            """The vertex straight ahead of u -> v at v, or None at a boundary."""
+            if v in boundary:
+                return None
+            not_a_loop = CageTopologyError(
+                "Dissolve Edge Loop refused: this edge is not on a closed loop. "
+                "Point at an edge of an inserted loop")
+            if len(neighbours[v]) != 4:
+                raise not_a_loop
+            # u -> v -> w in one face; the face across v -> w goes on to the straight edge.
+            def next_in(face, a):
+                return face[(face.index(a) + 1) % len(face)]
+            w = next_in(faces[directed[(u, v)]], v)
+            return next_in(faces[directed[(w, v)]], v)
+
+        start = self.edges[edge_idx]
+        loop = [start]
+        closed = False
+        u, v = start
+        if (u, v) not in directed or (v, u) not in directed:
+            raise CageTopologyError(
+                "Dissolve Edge Loop refused: a boundary edge can't be dissolved")
+        while True:
+            w = after(u, v)
+            if w is None:
+                break
+            u, v = v, w
+            if frozenset((u, v)) == frozenset(start):
+                closed = True
+                break
+            if len(loop) > len(self.edges):
+                raise CageTopologyError("Dissolve Edge Loop refused: the loop crosses itself")
+            loop.append((u, v))
+        if not closed:
+            u, v = start[1], start[0]
+            while True:
+                w = after(u, v)
+                if w is None:
+                    break
+                u, v = v, w
+                loop.append((u, v))
+
+        gone = {x for e in loop for x in e}
+        used = set()
+        joined = []
+        for a, b in loop:
+            if (a, b) not in directed or (b, a) not in directed:
+                raise CageTopologyError(
+                    "Dissolve Edge Loop refused: a boundary edge can't be dissolved")
+            pair = (directed[(a, b)], directed[(b, a)])
+            if used.intersection(pair) or any(len(faces[fi]) != 4 for fi in pair):
+                raise CageTopologyError(
+                    "Dissolve Edge Loop refused: the joined faces would not be quads")
+            used.update(pair)
+            one, two = faces[pair[0]], faces[pair[1]]
+            i, j = one.index(a), two.index(b)
+            face = [two[(j + 2) % 4], two[(j + 3) % 4], one[(i + 2) % 4], one[(i + 3) % 4]]
+            if len(set(face)) != 4 or gone.intersection(face):
+                raise CageTopologyError(
+                    "Dissolve Edge Loop refused: the joined faces would not be quads")
+            joined.append(face)
+        rest = [f for fi, f in enumerate(faces) if fi not in used]
+        if any(gone.intersection(f) for f in rest):
+            raise CageTopologyError(
+                "Dissolve Edge Loop refused: the loop's vertices are used by other faces")
+        final = rest + joined
+        if not boundary and len(final) < 6:
+            raise CageTopologyError(
+                "Dissolve Edge Loop refused: fewer than 6 faces would remain")
+        self._check_manifold(final, "Dissolve Edge Loop")
+        return self._drop_unused(final, [v.pos for v in self.vertices])
+
+    @staticmethod
+    def _check_manifold(faces, operation):
+        """Refuse `faces` when an edge has over two faces, or two run it the same way."""
+        seen = set()
+        for f in faces:
+            for i in range(len(f)):
+                edge = (f[i], f[(i + 1) % len(f)])
+                if edge in seen:
+                    raise CageTopologyError(
+                        f"{operation} refused: an edge would have more than two faces")
+                seen.add(edge)
+
+    def _drop_unused(self, faces, positions):
+        """Rebuild from `faces` without the vertices none of them uses; returns old_of_new."""
+        old_of_new = sorted({v for f in faces for v in f})
+        new_of_old = {old: new for new, old in enumerate(old_of_new)}
+        self._reset_faces([[new_of_old[v] for v in f] for f in faces],
+                          [positions[v] for v in old_of_new])
+        return old_of_new
+
+    def _reset_faces(self, faces, positions):
+        """Rebuild the half-edge mesh from face vertex lists and vertex positions."""
+        self.__init__([v for f in faces for v in f], [len(f) for f in faces],
+                      np.array(positions, dtype=np.float64))
 
     def subdivide_smooth(self, edge_sharpness=None):
         """Catmull-Clark subdivision on the control cage.

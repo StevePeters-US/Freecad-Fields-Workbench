@@ -98,6 +98,34 @@ class SdfExtrusionField(SdfField):
         return SdfExtrusionField(prof_eroded, height=new_h, placement=self.placement)
 
 
+def linear_extrude_field(splines, height, centered=False):
+    """A closed spline, or several (a loop inside another is a hole), projected onto the
+    best-fit plane and extruded `height` along that plane's normal, from the plane (the
+    solid's centre is height/2 along the normal), or half each way when `centered`. A negative
+    height goes the other way.
+
+    Raises:
+        ValueError: height is 0 or no number, a loop of several is open, or no 2D segments project.
+    """
+    from .curve_sampler import (as_loops, largest_loop_points, even_odd_segments,
+                                compute_best_fit_placement, spline_segments_in_placement)
+    from .sdf2d.bezier_curve import Sdf2dBezierCurve
+    if not abs(height) > 0:
+        raise ValueError(f"height must not be 0, got {height}")
+    loops = as_loops(splines)
+    best_fit = compute_best_fit_placement(largest_loop_points(loops),
+                                          fallback_placement=FreeCAD.Placement())
+    if best_fit is None:
+        best_fit = FreeCAD.Placement()
+    segs = even_odd_segments([spline_segments_in_placement(s, best_fit) for s in loops])
+    if not segs:
+        raise ValueError("failed to extract 2D segments")
+    norm = best_fit.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
+    lift = 0.0 if centered else height * 0.5
+    center_pl = FreeCAD.Placement(best_fit.Base + norm * lift, best_fit.Rotation)
+    return SdfExtrusionField(Sdf2dBezierCurve(segs), height=abs(height), placement=center_pl)
+
+
 def _profile_radial_extent(profile: Sdf2dField, samples: int = 32, search_range: float = 2000.0) -> float:
     """Estimate the radial bounding radius of a 2D profile via binary search along axes."""
     max_r = 0.0

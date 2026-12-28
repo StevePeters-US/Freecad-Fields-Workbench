@@ -8,6 +8,12 @@ from freecad.fields.core.sdf.sdf_constants import SURFACE_ID_UNSET
 
 _FIELD_UID = itertools.count()
 
+# SdfField.lipschitz() returns 1.0 on the base class, so a field that is not a
+# true distance field and never overrode it reports a bound it does not meet --
+# and an overstated bound deletes geometry with nothing logged. The brick scan
+# pads every bound by this.
+LIPSCHITZ_SAFETY = 2.0
+
 
 def placement_matrix(placement, inverse=False, dtype=np.float64, flat=False,
                      column_major=False):
@@ -113,15 +119,36 @@ def swept_rotation_bounds(bb_min, bb_max, axis_u, axis_v, centre_u, centre_v,
             min(v_vals) + centre_v, max(v_vals) + centre_v)
 
 
+def _plane_gradient_grid(field, pts, normal):
+    """The field's gradient at (N, 3) `pts` without its component along the unit vector `normal`
+    (None: the whole gradient). A field without a gradient of its own is differenced along the
+    plane's two axes only: four evaluations a point, not six."""
+    differenced = (type(field).gradient_grid is SdfField.gradient_grid
+                   or getattr(field, "differenced_gradient", False))
+    if normal is None or not differenced:
+        g = field.gradient_grid(pts)
+        return g if normal is None else g - np.outer(g.dot(normal), normal)
+    h = getattr(field, "gradient_step", 1e-3)
+    u = np.cross(normal, np.eye(3)[np.argmin(np.abs(normal))])
+    u /= np.linalg.norm(u)
+    axes = (u, np.cross(normal, u))
+    n = len(pts)
+    vals = np.asarray(field.evaluate_grid(np.concatenate(
+        [pts + sign * h * a for a in axes for sign in (1.0, -1.0)])), dtype=np.float64)
+    return sum(((vals[2 * k * n:(2 * k + 1) * n] - vals[(2 * k + 1) * n:(2 * k + 2) * n])
+                / (2.0 * h))[:, None] * a for k, a in enumerate(axes))
+
+
 def _project_to_isosurface(field, points: np.ndarray, iters: int = 8, tol: float = 1e-6,
-                            plane_normal: np.ndarray = None, grad_eps: float = 1e-12) -> np.ndarray:
+                            plane_normal: np.ndarray = None, grad_eps: float = 1e-12,
+                            settled: float = None) -> np.ndarray:
     """Project an (N,3) array of 3D points onto field's zero-isosurface via Newton-Raphson.
 
     Uses vectorized evaluate_grid and gradient_grid so the full array updates
     in a single pass. Zero/near-zero gradient regions are guarded to prevent div-by-zero.
 
-    This is the one Newton-projection engine shared by `sdf_contour._snap_to_surface`
-    (single point, plane-constrained) and `sdf_slicer._surface_distance_grid` (batch,
+    This is the one Newton-projection engine shared by `sdf_contour._snap_points`
+    (batch, plane-constrained) and `sdf_slicer._surface_distance_grid` (batch,
     plane-constrained, distance-only) -- both call this directly rather than
     reimplementing the step. The three call sites differ only in iteration count,
     whether a plane constrains the step, and whether early-exit-on-convergence is
@@ -139,6 +166,8 @@ def _project_to_isosurface(field, points: np.ndarray, iters: int = 8, tol: float
                 it is removed before stepping, so every point stays in that plane.
         grad_eps: near-zero-(in-plane-)gradient guard; points below this squared
                 magnitude are left in place rather than divided by ~0.
+        settled: a point whose |value| is below this is done and drops out of the remaining
+                steps, on its own (`tol` stops everything at once). None: nothing drops out.
 
     Returns:
         (N, 3) float64 numpy array of projected points.
@@ -152,6 +181,20 @@ def _project_to_isosurface(field, points: np.ndarray, iters: int = 8, tol: float
         nrm = np.asarray(plane_normal, dtype=np.float64)
         nl = float(np.sqrt(nrm.dot(nrm)))
         nrm = nrm / nl if nl > grad_eps else None
+
+    if settled is not None:
+        live = np.arange(len(pts))
+        for _ in range(iters):
+            vals = np.asarray(field.evaluate_grid(pts[live]), dtype=np.float64)
+            far = np.abs(vals) > settled
+            live, vals = live[far], vals[far]
+            if len(live) == 0:
+                break
+            grads = _plane_gradient_grid(field, pts[live], nrm)
+            grad_sq = np.sum(grads ** 2, axis=1)
+            scale = np.where(grad_sq > grad_eps, vals / np.maximum(grad_sq, grad_eps), 0.0)
+            pts[live] -= grads * scale[:, None]
+        return pts
 
     for _ in range(iters):
         vals = field.evaluate_grid(pts)
@@ -249,6 +292,14 @@ class SdfField:
         """Upper bound on |gradient|. 1.0 for true distance fields."""
         return 1.0
 
+    def scan_bound(self, h: float) -> float:
+        """Bound on |f(c) - f(t)| for two points a distance `h` apart: how far the
+        brick scan's centre sample can read from a texel that is inside the band.
+        Default: the Lipschitz bound with LIPSCHITZ_SAFETY headroom. A field whose
+        Lipschitz bound is inflated by something that cannot move the surface that
+        far (Displace) overrides this; a wrapper delegates to its source."""
+        return LIPSCHITZ_SAFETY * self.lipschitz() * h
+
     def max_erosion(self) -> float:
         """Largest inward offset this field can express in closed form, in mm.
 
@@ -274,7 +325,7 @@ class SdfField:
         renders unstamped -- 65535 in the id volume, the miss sentinel, so the
         newly-cut face falls through to the global base colour instead of the
         object's own (round_convex_edges wraps `field.eroded(r)` in
-        SdfOffsetField -- the Boolean Subtract & Bevels "Global Cutter Radius"
+        SdfOffsetField -- the Boolean Cut & Bevels "Global Cutter Radius"
         spinner going non-zero is what triggers it).
         Only copied when `self` actually owns an id: wrapper fields (offset,
         translate, the boolean composers) are never stamped themselves -- their
@@ -326,9 +377,15 @@ class SdfField:
         """Cheap identity of what `texture3d_data()` would return, or None.
 
         The renderer calls this on every bake and `texture3d_data()` only when it
-        changes, so this MUST NOT bake, allocate or copy the volume -- see SB-011.
+        changes, so this MUST NOT bake, allocate or copy the volume.
         """
         return None
+
+    def texture3d_content_key(self):
+        """A key two field objects share when their `texture3d_data()` would be the same, so a
+        shape built again from the same numbers is not baked again. By default the field's own
+        `texture3d_key()`: the same only for the same object, unchanged. As cheap as that one."""
+        return self.texture3d_key()
 
     def texture3d_data(self):
         """Data for a 3D texture this field's GLSL samples, or None. May be expensive.
@@ -337,8 +394,7 @@ class SdfField:
             {"nx","ny","nz": int,
              "fmt":      "r32f" | "rgba32f",
              "bytes":    bytes,            # nx*ny*nz*<texels> little-endian float32
-             "uniforms": {suffix: (setter, values)}}   # extra uniforms, resolved to
-                                                       # real names by SB-036
+             "uniforms": {suffix: (setter, values)}}   # extra uniforms
 
         Only fields that call `ctx.sampler3d(..., provider=self)` need to override it,
         and one that does must override `texture3d_key()` too.
@@ -384,7 +440,7 @@ class SdfField:
         their children's ids survives and what the composed bound is.
         """
         sid = getattr(self, "surface_id", SURFACE_ID_UNSET)
-        return f"FldSample({self.to_glsl(ctx, point_var)}, {int(sid)}u)"
+        return f"FldSample({self.to_glsl(ctx, point_var)}, {ctx.surface_id(sid)})"
 
     def evaluate_grid(self, points: np.ndarray) -> np.ndarray:
         """
@@ -421,13 +477,23 @@ class SdfField:
         """Convert this field to an SdfCageField. Returns None if not supported."""
         return None
 
+    def blend_edges(self):
+        """The edges an edge blend can name: a list of `sdf_edge_blend.EdgeInfo`, or [].
+
+        A shape that takes fillets and bevels overrides this and accepts a `blends` list
+        (the Primitive node's `edge_blends` param) in its constructor. The Edge Blend tool,
+        the node param and the blend maths never branch on the shape type, so a new
+        shape only implements this pair. [] means the shape has no edges to blend.
+        """
+        return []
+
     def to_deform_cage(self):
         """Build a deform-cage CageNet for this primitive.
 
         Derived generically from ``to_patch_cage()`` so that every primitive
         which knows how to build its own cage net automatically gets a deform
         cage — adding a new primitive only requires implementing
-        ``to_patch_cage()`` (see memory ``design_primitive_cage_descriptor``).
+        ``to_patch_cage()``.
         Returns None if the primitive has no cage.
         """
         cage = self.to_patch_cage()
@@ -457,14 +523,41 @@ class SdfField:
 
         return net
 
-    def ray_march(self, ray_origin, ray_direction, max_steps=256, surface_eps=0.001):
+    def near(self, lo, hi, limit):
+        """A field that reads the same as this one wherever this one is at most `limit` (> 0) in the
+        box `lo`..`hi` (x, y, z), and more than `limit` wherever this one does; None when this one
+        is more than `limit` all over the box. A boolean leaves out the pieces that are too far."""
+        return self
+
+    def _near_points(self, pts, limit, pad=0.0):
+        """`near` over the box round `pts` (N, 3), widened by `pad`."""
+        return self.near(pts.min(axis=0) - pad, pts.max(axis=0) + pad, limit)
+
+    def _coarse_values(self, pts, limit, parts=16):
+        """The field at `pts` along a ray, right wherever it is at most `limit` and `inf` or more
+        than it elsewhere: each part of the ray asks only what is near it."""
+        out, runs = np.full(len(pts), np.inf), []
+        for part in np.array_split(np.arange(len(pts)), parts):
+            f = self._near_points(pts[part], limit)
+            if runs and runs[-1][0] is f:
+                runs[-1][1].append(part)
+            else:
+                runs.append((f, [part]))
+        for f, held in runs:
+            if f is not None:
+                at = np.concatenate(held)
+                out[at] = f.evaluate_grid(pts[at])
+        return out
+
+    def ray_march(self, ray_origin, ray_direction, surface_eps=0.001):
         """Hit-test one ray: (hit_point, hit_normal) or None.
  
         Samples the in-box segment in one evaluate_grid call, merges near-surface
         candidates into batched windows, samples each window finely in one call, and
-        bisects to the isosurface. The fine pass resolves features down to s / 32;
-        anything thinner can be missed. The evaluation count per ray is strictly bounded:
-        1 + (number of windows) + 20 calls (PNL-040).
+        narrows the step that crosses the isosurface down in three more. The fine pass
+        resolves features down to s / 32; anything thinner can be missed. The evaluation
+        count per ray is strictly bounded:
+        1 + (number of windows) + 3 calls, and the normal's.
         """
         # Normalize direction
         d = FreeCAD.Vector(ray_direction)
@@ -512,8 +605,9 @@ class SdfField:
         s = float(ts[1] - ts[0])
         o = np.array([ray_origin.x, ray_origin.y, ray_origin.z])
         dv = np.array([d.x, d.y, d.z])
-        vals = self.evaluate_grid((o + ts[:, None] * dv).astype(np.float32))
-        cand = np.nonzero(vals <= L * 0.5 * s + surface_eps)[0]
+        limit = L * 0.5 * s + surface_eps
+        vals = self._coarse_values((o + ts[:, None] * dv).astype(np.float32), limit)
+        cand = np.nonzero(vals <= limit)[0]
         if len(cand) == 0:
             return None
 
@@ -532,7 +626,11 @@ class SdfField:
             m = min(1024, int(np.ceil((t_b - t_a) / fine_step)) + 1)
             fine_ts = np.linspace(t_a, t_b, m)
             fine_pts = (o + fine_ts[:, None] * dv).astype(np.float32)
-            fine_vals = self.evaluate_grid(fine_pts)
+            # What is a tenth of a millimetre off all along the window is not hit in it.
+            shape = self._near_points(fine_pts, surface_eps + 0.1, pad=0.1)
+            if shape is None:
+                continue
+            fine_vals = shape.evaluate_grid(fine_pts)
 
             hit_indices = np.nonzero(fine_vals <= surface_eps)[0]
             if len(hit_indices) == 0:
@@ -544,18 +642,17 @@ class SdfField:
             else:
                 t_lo = float(fine_ts[j - 1])
                 t_hi = float(fine_ts[j])
-                for _ in range(20):
-                    t_mid = 0.5 * (t_lo + t_hi)
-                    pos_mid = o + dv * t_mid
-                    val_mid = float(self.evaluate_grid(np.array([pos_mid], dtype=np.float32))[0])
-                    if val_mid <= surface_eps:
-                        t_hi = t_mid
-                    else:
-                        t_lo = t_mid
+                # A few points cost a big shape as much as one: 32 parts a call, not halves.
+                for _ in range(3):
+                    part = np.linspace(t_lo, t_hi, 33)
+                    vals = shape.evaluate_grid((o + part[1:-1, None] * dv).astype(np.float32))
+                    inside = np.nonzero(vals <= surface_eps)[0]
+                    k = int(inside[0]) + 1 if len(inside) else 32
+                    t_lo, t_hi = float(part[k - 1]), float(part[k])
                 t_hit = t_hi
 
             pos = ray_origin + d * t_hit
-            normal = self.gradient(pos)
+            normal = shape.gradient(pos)
             nl = normal.Length
             if nl > 1e-10:
                 normal = normal * (1.0 / nl)

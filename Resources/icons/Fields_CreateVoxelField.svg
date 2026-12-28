@@ -1,50 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <linearGradient id="topGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#e2e8f0"/>
-        </linearGradient>
-        <linearGradient id="leftGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#e2e8f0"/>
-            <stop offset="100%" stop-color="#cbd5e1"/>
-        </linearGradient>
-        <linearGradient id="rightGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#cbd5e1"/>
-            <stop offset="100%" stop-color="#94a3b8"/>
-        </linearGradient>
-        <linearGradient id="plusGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#22c55e"/>
-            <stop offset="100%" stop-color="#16a34a"/>
-        </linearGradient>
-    </defs>
-
-    <!-- Base 3D Voxel Grid Volume (Isometric 3x3x3) -->
-    <!-- Top Face -->
-    <polygon points="32,10 53,22 32,34 11,22" style="fill:url(#topGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Left Face -->
-    <polygon points="11,22 32,34 32,58 11,46" style="fill:url(#leftGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Right Face -->
-    <polygon points="32,34 53,22 53,46 32,58" style="fill:url(#rightGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-
-    <!-- Top Face Voxel Grid Lines -->
-    <path d="M 25,14 L 46,26" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-    <path d="M 18,18 L 39,30" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-    <path d="M 39,14 L 18,26" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-    <path d="M 46,18 L 25,30" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-
-    <!-- Left Face Voxel Grid Lines -->
-    <path d="M 18,26 L 18,50" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-    <path d="M 25,30 L 25,54" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-    <path d="M 11,30 L 32,42" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-    <path d="M 11,38 L 32,50" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-
-    <!-- Right Face Voxel Grid Lines -->
-    <path d="M 39,30 L 39,54" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-    <path d="M 46,26 L 46,50" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-    <path d="M 32,42 L 53,30" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-    <path d="M 32,50 L 53,38" style="fill:none;stroke:#ffaa00;stroke-width:1.2;stroke-linecap:round"/>
-
-    <!-- Add / Plus Badge -->
-    <circle cx="50" cy="50" r="11" style="fill:url(#plusGrad);stroke:#ffffff;stroke-width:1.8"/>
-    <path d="M 50,44 L 50,56 M 44,50 L 56,50" style="fill:none;stroke:#ffffff;stroke-width:2.4;stroke-linecap:round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="badgeGreen" x1="44" y1="6" x2="58" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#8ae234"/>
+      <stop offset="1" style="stop-color:#73d216"/>
+    </linearGradient>
+  </defs>
+  <!-- Top Faces (#fce94f) -->
+  <polygon points="28,12 38,18 28,24 18,18" style="fill:#fce94f;stroke:none"/>
+  <polygon points="18,18 28,24 18,30 8,24" style="fill:#fce94f;stroke:none"/>
+  <polygon points="38,28 48,34 38,40 28,34" style="fill:#fce94f;stroke:none"/>
+  <polygon points="28,34 38,40 28,46 18,40" style="fill:#fce94f;stroke:none"/>
+  <!-- Left Faces (#edd400) -->
+  <polygon points="8,24 18,30 18,40 8,34" style="fill:#edd400;stroke:none"/>
+  <polygon points="8,34 18,40 18,50 8,44" style="fill:#edd400;stroke:none"/>
+  <polygon points="18,40 28,46 28,56 18,50" style="fill:#edd400;stroke:none"/>
+  <!-- Right Faces (#c4a000) -->
+  <polygon points="38,18 38,28 28,34 28,24" style="fill:#c4a000;stroke:none"/>
+  <polygon points="28,24 28,34 18,40 18,30" style="fill:#c4a000;stroke:none"/>
+  <polygon points="48,34 48,44 38,50 38,40" style="fill:#c4a000;stroke:none"/>
+  <polygon points="38,40 38,50 28,56 28,46" style="fill:#c4a000;stroke:none"/>
+  <!-- 2px Inner Highlight inside Silhouette -->
+  <polygon points="28,14 36,19 36,29 46,35 46,43 28,54 10,43 10,25" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Dark Yellow Outer Silhouette -->
+  <polygon points="28,12 38,18 38,28 48,34 48,44 28,56 8,44 8,24" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Voxel Grid Seams (#302b00 2px) -->
+  <polyline points="18,18 28,24 38,18" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <polyline points="8,24 18,30 28,24 28,34 18,40 18,30" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <polyline points="8,34 28,46 48,34" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <polyline points="18,40 38,28" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linecap:round"/>
+  <polyline points="28,34 38,40 38,50" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <line x1="18" y1="40" x2="18" y2="50" style="stroke:#302b00;stroke-width:2;stroke-linecap:round"/>
+  <line x1="28" y1="46" x2="28" y2="56" style="stroke:#302b00;stroke-width:2;stroke-linecap:round"/>
+  <!-- Green + Badge -->
+  <polygon points="49,6 53,6 53,11 58,11 58,15 53,15 53,20 49,20 49,15 44,15 44,11 49,11" style="fill:url(#badgeGreen);stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
 </svg>

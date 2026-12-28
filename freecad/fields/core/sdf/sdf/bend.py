@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
+from freecad.fields.core import fld_logger
 import FreeCAD
 from freecad.fields.core.sdf.sdf_field import SdfField, swept_rotation_bounds
 import numpy as np
@@ -178,7 +179,8 @@ class SdfBendField(SdfField):
                 axis_extent = max_c.y - min_c.y
             else:
                 axis_extent = max_c.z - min_c.z
-        except Exception:
+        except Exception as e:
+            fld_logger.debug_throttled("bend.lipschitz", f"SdfBendField.lipschitz: the source has no bounds, its own bound stands in: {e}", category="sdf")
             return self.source.lipschitz()
             
         if axis_extent < 1e-6:
@@ -221,7 +223,8 @@ class SdfBendField(SdfField):
                 L = max_c.y - min_c.y
             else:
                 L = max_c.z - min_c.z
-        except Exception:
+        except Exception as e:
+            fld_logger.debug_throttled("bend.length", f"SdfBendField: the source has no bounds, a length of 100 mm stands in: {e}", category="sdf")
             L = 100.0
         if L < 1e-6:
             L = 100.0
@@ -308,10 +311,18 @@ class SdfBendField(SdfField):
             return f"bend_z({point_var}, {rate_u}, {origin_u})"
 
     def to_glsl(self, ctx, point_var="p"):
-        return self.source.to_glsl(ctx, self._deformed_var(ctx, point_var))
+        deformed = self._deformed_var(ctx, point_var)
+        body = self.source.to_glsl(ctx, "p")
+        fn = ctx.get_unique_name("fld_bend_eval")
+        ctx.add_custom_helper(fn, f"float {fn}(vec3 p) {{\n    return {body};\n}}")
+        return f"{fn}({deformed})"
 
     def to_glsl_sample(self, ctx, point_var="p"):
-        return self.source.to_glsl_sample(ctx, self._deformed_var(ctx, point_var))
+        deformed = self._deformed_var(ctx, point_var)
+        body = self.source.to_glsl_sample(ctx, "p")
+        fn = ctx.get_unique_name("fld_bend_sample")
+        ctx.add_custom_helper(fn, f"FldSample {fn}(vec3 p) {{\n    return {body};\n}}")
+        return f"{fn}({deformed})"
 
 
 _GLSL_BEND_X = """

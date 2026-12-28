@@ -1,0 +1,365 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/house_openings",
+  "name": "Gingerbread House Openings",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Cutouts",
+   "Details"
+  ],
+  "description": "Reusable gingerbread house front door, mirrored side windows, and circular gable attic window with doorknob and mullion details."
+ },
+ "nodes": [
+  {
+   "id": "in_house_width",
+   "type": "graph_input_number",
+   "params": {"name": "house_width", "label": "Wall Width", "default": 0.62, "min": 0.4, "max": 0.85, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 0.0],
+   "comment": "Exposed setting house_width."
+  },
+  {
+   "id": "in_wall_height",
+   "type": "graph_input_number",
+   "params": {"name": "wall_height", "label": "Wall Height", "default": 0.36, "min": 0.22, "max": 0.55, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 120.0],
+   "comment": "Exposed setting wall_height."
+  },
+  {
+   "id": "in_roof_height",
+   "type": "graph_input_number",
+   "params": {"name": "roof_height", "label": "Roof Pitch Height", "default": 0.36, "min": 0.18, "max": 0.55, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 240.0],
+   "comment": "Exposed setting roof_height."
+  },
+  {
+   "id": "in_include_windows",
+   "type": "graph_input_bool",
+   "params": {"name": "include_windows", "label": "Windows", "default": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 360.0],
+   "comment": "Exposed setting include_windows."
+  },
+  {
+   "id": "in_include_attic_window",
+   "type": "graph_input_bool",
+   "params": {"name": "include_attic_window", "label": "Gable Peppermint Window", "default": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 480.0],
+   "comment": "Exposed setting include_attic_window."
+  },
+  {
+   "id": "hw",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-420.0, 0.0],
+   "comment": "Half wall width (hw)."
+  },
+  {
+   "id": "total_h",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-420.0, 160.0],
+   "comment": "Total house height (wall_height + roof_height)."
+  },
+  {
+   "id": "base_y",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": -0.5},
+   "visible": true,
+   "pos": [-220.0, 160.0],
+   "comment": "Base floor Y (-0.5 * total_h)."
+  },
+  {
+   "id": "eave_y",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-20.0, 160.0],
+   "comment": "Eave Y (base_y + wall_height)."
+  },
+  {
+   "id": "door_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-220.0, -80.0],
+   "comment": "Door width (0.50 * hw)."
+  },
+  {
+   "id": "door_h",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.72},
+   "visible": true,
+   "pos": [-220.0, 40.0],
+   "comment": "Door height (0.72 * wall_height)."
+  },
+  {
+   "id": "door_hh",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-20.0, 40.0],
+   "comment": "Half door height."
+  },
+  {
+   "id": "door_cy",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [180.0, 40.0],
+   "comment": "Door center Y (base_y + 0.5 * door_h)."
+  },
+  {
+   "id": "door_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.4},
+   "visible": true,
+   "pos": [-20.0, -80.0],
+   "comment": "Door top arch corner radius."
+  },
+  {
+   "id": "door",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [420.0, 0.0],
+   "comment": "Arched front door outline."
+  },
+  {
+   "id": "knob_x",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.25},
+   "visible": true,
+   "pos": [180.0, -100.0],
+   "comment": "Doorknob X (0.25 * door_w)."
+  },
+  {
+   "id": "knob",
+   "type": "rounded_rectangle_2d",
+   "params": {"width": 0.028, "height": 0.028, "corner_radius": 0.014, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [420.0, -120.0],
+   "comment": "Doorknob circle detail."
+  },
+  {
+   "id": "win_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.34},
+   "visible": true,
+   "pos": [-220.0, 280.0],
+   "comment": "Side window width (0.34 * hw)."
+  },
+  {
+   "id": "win_h",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.44},
+   "visible": true,
+   "pos": [-220.0, 380.0],
+   "comment": "Side window height (0.44 * wall_height)."
+  },
+  {
+   "id": "win_cx",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.62},
+   "visible": true,
+   "pos": [-220.0, 480.0],
+   "comment": "Right window center X (0.62 * hw)."
+  },
+  {
+   "id": "win_dy",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.46},
+   "visible": true,
+   "pos": [-20.0, 380.0],
+   "comment": "Window center offset above base_y."
+  },
+  {
+   "id": "win_cy",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [180.0, 380.0],
+   "comment": "Window center Y."
+  },
+  {
+   "id": "win_r_rect",
+   "type": "rounded_rectangle_2d",
+   "params": {"corner_radius": 0.025, "arc_steps": 4, "filled": false},
+   "visible": true,
+   "pos": [420.0, 340.0],
+   "comment": "Right side window."
+  },
+  {
+   "id": "windows_mirrored",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [660.0, 340.0],
+   "comment": "Mirrors right side window across X=0."
+  },
+  {
+   "id": "windows_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [900.0, 340.0],
+   "comment": "Gates side windows by include_windows."
+  },
+  {
+   "id": "attic_r1",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.18},
+   "visible": true,
+   "pos": [-220.0, 580.0],
+   "comment": "Attic radius candidate 1 (0.18 * hw)."
+  },
+  {
+   "id": "attic_r2",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.22},
+   "visible": true,
+   "pos": [-220.0, 680.0],
+   "comment": "Attic radius candidate 2 (0.22 * roof_height)."
+  },
+  {
+   "id": "attic_r",
+   "type": "math_2d",
+   "params": {"operation": "min"},
+   "visible": true,
+   "pos": [-20.0, 620.0],
+   "comment": "Attic peppermint window radius."
+  },
+  {
+   "id": "attic_dy",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.38},
+   "visible": true,
+   "pos": [-20.0, 720.0],
+   "comment": "Attic window offset above eave_y."
+  },
+  {
+   "id": "attic_cy",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [180.0, 720.0],
+   "comment": "Attic window center Y."
+  },
+  {
+   "id": "attic_d",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 2.0},
+   "visible": true,
+   "pos": [180.0, 620.0],
+   "comment": "Attic window diameter (2 * attic_r)."
+  },
+  {
+   "id": "attic_circle",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "arc_steps": 8, "filled": false},
+   "visible": true,
+   "pos": [420.0, 660.0],
+   "comment": "Circular gable peppermint window."
+  },
+  {
+   "id": "attic_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [900.0, 660.0],
+   "comment": "Gates attic window by include_attic_window."
+  },
+  {
+   "id": "c_door_win",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [1140.0, 200.0],
+   "comment": "Combines front door and side windows."
+  },
+  {
+   "id": "c_cutouts",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [1380.0, 340.0],
+   "comment": "Combines door, side windows, and attic window."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Cutouts", "Details"]},
+   "visible": true,
+   "pos": [1620.0, 220.0],
+   "comment": "Emits Cutouts and Details."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_house_width", "from_socket": "Value", "to_node": "hw", "to_socket": "a"},
+  {"from_node": "in_wall_height", "from_socket": "Value", "to_node": "total_h", "to_socket": "a"},
+  {"from_node": "in_roof_height", "from_socket": "Value", "to_node": "total_h", "to_socket": "b"},
+  {"from_node": "total_h", "from_socket": "Value", "to_node": "base_y", "to_socket": "a"},
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "eave_y", "to_socket": "a"},
+  {"from_node": "in_wall_height", "from_socket": "Value", "to_node": "eave_y", "to_socket": "b"},
+
+  {"from_node": "hw", "from_socket": "Value", "to_node": "door_w", "to_socket": "a"},
+  {"from_node": "in_wall_height", "from_socket": "Value", "to_node": "door_h", "to_socket": "a"},
+  {"from_node": "door_h", "from_socket": "Value", "to_node": "door_hh", "to_socket": "a"},
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "door_cy", "to_socket": "a"},
+  {"from_node": "door_hh", "from_socket": "Value", "to_node": "door_cy", "to_socket": "b"},
+  {"from_node": "door_w", "from_socket": "Value", "to_node": "door_r", "to_socket": "a"},
+  {"from_node": "door_w", "from_socket": "Value", "to_node": "door", "to_socket": "width"},
+  {"from_node": "door_h", "from_socket": "Value", "to_node": "door", "to_socket": "height"},
+  {"from_node": "door_cy", "from_socket": "Value", "to_node": "door", "to_socket": "center_y"},
+  {"from_node": "door_r", "from_socket": "Value", "to_node": "door", "to_socket": "corner_radius"},
+
+  {"from_node": "door_w", "from_socket": "Value", "to_node": "knob_x", "to_socket": "a"},
+  {"from_node": "knob_x", "from_socket": "Value", "to_node": "knob", "to_socket": "center_x"},
+  {"from_node": "door_cy", "from_socket": "Value", "to_node": "knob", "to_socket": "center_y"},
+
+  {"from_node": "hw", "from_socket": "Value", "to_node": "win_w", "to_socket": "a"},
+  {"from_node": "in_wall_height", "from_socket": "Value", "to_node": "win_h", "to_socket": "a"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "win_cx", "to_socket": "a"},
+  {"from_node": "in_wall_height", "from_socket": "Value", "to_node": "win_dy", "to_socket": "a"},
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "win_cy", "to_socket": "a"},
+  {"from_node": "win_dy", "from_socket": "Value", "to_node": "win_cy", "to_socket": "b"},
+  {"from_node": "win_w", "from_socket": "Value", "to_node": "win_r_rect", "to_socket": "width"},
+  {"from_node": "win_h", "from_socket": "Value", "to_node": "win_r_rect", "to_socket": "height"},
+  {"from_node": "win_cx", "from_socket": "Value", "to_node": "win_r_rect", "to_socket": "center_x"},
+  {"from_node": "win_cy", "from_socket": "Value", "to_node": "win_r_rect", "to_socket": "center_y"},
+  {"from_node": "win_r_rect", "from_socket": "Shape", "to_node": "windows_mirrored", "to_socket": "Shape"},
+  {"from_node": "windows_mirrored", "from_socket": "Shape", "to_node": "windows_switch", "to_socket": "Shape"},
+  {"from_node": "in_include_windows", "from_socket": "Value", "to_node": "windows_switch", "to_socket": "enabled"},
+
+  {"from_node": "hw", "from_socket": "Value", "to_node": "attic_r1", "to_socket": "a"},
+  {"from_node": "in_roof_height", "from_socket": "Value", "to_node": "attic_r2", "to_socket": "a"},
+  {"from_node": "attic_r1", "from_socket": "Value", "to_node": "attic_r", "to_socket": "a"},
+  {"from_node": "attic_r2", "from_socket": "Value", "to_node": "attic_r", "to_socket": "b"},
+  {"from_node": "in_roof_height", "from_socket": "Value", "to_node": "attic_dy", "to_socket": "a"},
+  {"from_node": "eave_y", "from_socket": "Value", "to_node": "attic_cy", "to_socket": "a"},
+  {"from_node": "attic_dy", "from_socket": "Value", "to_node": "attic_cy", "to_socket": "b"},
+  {"from_node": "attic_r", "from_socket": "Value", "to_node": "attic_d", "to_socket": "a"},
+  {"from_node": "attic_d", "from_socket": "Value", "to_node": "attic_circle", "to_socket": "width"},
+  {"from_node": "attic_d", "from_socket": "Value", "to_node": "attic_circle", "to_socket": "height"},
+  {"from_node": "attic_r", "from_socket": "Value", "to_node": "attic_circle", "to_socket": "corner_radius"},
+  {"from_node": "attic_cy", "from_socket": "Value", "to_node": "attic_circle", "to_socket": "center_y"},
+  {"from_node": "attic_circle", "from_socket": "Shape", "to_node": "attic_switch", "to_socket": "Shape"},
+  {"from_node": "in_include_attic_window", "from_socket": "Value", "to_node": "attic_switch", "to_socket": "enabled"},
+
+  {"from_node": "door", "from_socket": "Shape", "to_node": "c_door_win", "to_socket": "A"},
+  {"from_node": "windows_switch", "from_socket": "Shape", "to_node": "c_door_win", "to_socket": "B"},
+  {"from_node": "c_door_win", "from_socket": "Shape", "to_node": "c_cutouts", "to_socket": "A"},
+  {"from_node": "attic_switch", "from_socket": "Shape", "to_node": "c_cutouts", "to_socket": "B"},
+
+  {"from_node": "c_cutouts", "from_socket": "Shape", "to_node": "out", "to_socket": "Cutouts"},
+  {"from_node": "knob", "from_socket": "Shape", "to_node": "out", "to_socket": "Details"}
+ ]
+}

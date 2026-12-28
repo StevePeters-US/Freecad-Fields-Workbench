@@ -1,0 +1,483 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/ribbon_bow",
+  "name": "Ribbon Bow",
+  "category": "Seasonal",
+  "private": false,
+  "outputs": [
+   "Back",
+   "Borders",
+   "Inset Border"
+  ],
+  "default_layers": {
+   "Back": [
+    1,
+    "Cut"
+   ],
+   "Borders": [
+    2,
+    "Cut"
+   ],
+   "Inset Border": [
+    1,
+    "Score"
+   ]
+  },
+  "presets": {
+   "Wreath Bow": {
+    "loop_width": 0.42,
+    "loop_height": 0.36,
+    "knot_width": 0.16,
+    "knot_height": 0.2,
+    "tail_length": 0.38,
+    "tail_spread": 0.26,
+    "tail_notch": 0.3,
+    "inner_cutout": true,
+    "border_width": 0.055
+   },
+   "Classic Gift Bow": {
+    "loop_width": 0.46,
+    "loop_height": 0.28,
+    "knot_width": 0.14,
+    "knot_height": 0.16,
+    "tail_length": 0.32,
+    "tail_spread": 0.3,
+    "tail_notch": 0.25,
+    "inner_cutout": true,
+    "border_width": 0.045
+   },
+   "Compact Bow (No Tails)": {
+    "loop_width": 0.44,
+    "loop_height": 0.3,
+    "knot_width": 0.18,
+    "knot_height": 0.18,
+    "tail_length": 0.0,
+    "tail_spread": 0.2,
+    "tail_notch": 0.0,
+    "inner_cutout": true,
+    "border_width": 0.05
+   }
+  },
+  "description": "Compositional Ribbon Bow assembled from bow_knot, bow_loop, and bow_tail subgraphs with mirror, union, scale, place, noise, and inset border."
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {"default": 40.0, "integer": false, "label": "Size", "max": 1000000.0, "min": 0.0, "name": "target_size", "section": "Placement", "step": 1.0, "tooltip": "Size of the shape in mm."},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting target_size."
+  },
+  {
+   "id": "in_loop_width",
+   "type": "graph_input_number",
+   "params": {"default": 0.42, "integer": false, "label": "Loop Width", "max": 0.65, "min": 0.22, "name": "loop_width", "section": "Shape", "step": 0.02, "tooltip": "Horizontal span of each bow loop."},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting loop_width."
+  },
+  {
+   "id": "in_loop_height",
+   "type": "graph_input_number",
+   "params": {"default": 0.34, "integer": false, "label": "Loop Height", "max": 0.55, "min": 0.18, "name": "loop_height", "section": "Shape", "step": 0.02, "tooltip": "Vertical height of each bow loop."},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting loop_height."
+  },
+  {
+   "id": "in_knot_width",
+   "type": "graph_input_number",
+   "params": {"default": 0.16, "integer": false, "label": "Knot Width", "max": 0.3, "min": 0.08, "name": "knot_width", "section": "Shape", "step": 0.01, "tooltip": "Width of the center ribbon knot."},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Exposed setting knot_width."
+  },
+  {
+   "id": "in_knot_height",
+   "type": "graph_input_number",
+   "params": {"default": 0.2, "integer": false, "label": "Knot Height", "max": 0.34, "min": 0.1, "name": "knot_height", "section": "Shape", "step": 0.01, "tooltip": "Height of the center ribbon knot."},
+   "visible": true,
+   "pos": [-600.0, 480.0],
+   "comment": "Exposed setting knot_height."
+  },
+  {
+   "id": "in_tail_length",
+   "type": "graph_input_number",
+   "params": {"default": 0.38, "integer": false, "label": "Tail Length", "max": 0.65, "min": 0.0, "name": "tail_length", "section": "Shape", "step": 0.02, "tooltip": "Length of the hanging ribbon tails (0 hides tails)."},
+   "visible": true,
+   "pos": [-600.0, 600.0],
+   "comment": "Exposed setting tail_length."
+  },
+  {
+   "id": "in_tail_spread",
+   "type": "graph_input_number",
+   "params": {"default": 0.26, "integer": false, "label": "Tail Spread", "max": 0.48, "min": 0.08, "name": "tail_spread", "section": "Shape", "step": 0.02, "tooltip": "Outward horizontal spread of the ribbon tails."},
+   "visible": true,
+   "pos": [-600.0, 720.0],
+   "comment": "Exposed setting tail_spread."
+  },
+  {
+   "id": "in_tail_notch",
+   "type": "graph_input_number",
+   "params": {"default": 0.3, "integer": false, "label": "Ribbon End Cutout", "max": 0.55, "min": 0.0, "name": "tail_notch", "section": "Shape", "step": 0.05, "tooltip": "Depth of the V-cutout at the end of each ribbon tail."},
+   "visible": true,
+   "pos": [-600.0, 840.0],
+   "comment": "Exposed setting tail_notch."
+  },
+  {
+   "id": "in_inner_cutout",
+   "type": "graph_input_bool",
+   "params": {"default": true, "label": "Inner Loop Cutout", "name": "inner_cutout", "section": "Shape", "tooltip": "Add inner cutout loops and crease lines for layered/laser styling."},
+   "visible": true,
+   "pos": [-600.0, 960.0],
+   "comment": "Exposed setting inner_cutout."
+  },
+  {
+   "id": "in_border_width",
+   "type": "graph_input_number",
+   "params": {"default": 0.055, "integer": false, "label": "Border Width", "max": 0.12, "min": 0.02, "name": "border_width", "section": "Shape", "step": 0.005, "tooltip": "Inset width of the inner loop cutouts."},
+   "visible": true,
+   "pos": [-600.0, 1080.0],
+   "comment": "Exposed setting border_width."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [1200.0, -320.0],
+   "comment": "Exposed setting angle_deg."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [1200.0, -200.0],
+   "comment": "Exposed setting pos_x."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [1200.0, -80.0],
+   "comment": "Exposed setting pos_y."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [1200.0, 40.0],
+   "comment": "Exposed setting flip_x."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [1200.0, 160.0],
+   "comment": "Exposed setting flip_y."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "perlin", "smooth_value", "organic_wave"], "default": "none", "label": "Noise type", "name": "noise_type", "section": "Advanced", "tooltip": "Roughens the outline with this noise; none leaves it clean."},
+   "visible": true,
+   "pos": [1760.0, -320.0],
+   "comment": "Exposed setting noise_type."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Strength", "max": 50.0, "min": 0.0, "name": "noise_strength", "section": "Advanced", "step": 0.5, "tooltip": "Maximum displacement distance in mm."},
+   "visible": true,
+   "pos": [1760.0, -200.0],
+   "comment": "Exposed setting noise_strength."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {"default": 20.0, "integer": false, "label": "Scale", "max": 200.0, "min": 0.1, "name": "noise_scale", "section": "Advanced", "step": 5.0, "tooltip": "Size of the noise features in mm (smaller is tighter)."},
+   "visible": true,
+   "pos": [1760.0, -80.0],
+   "comment": "Exposed setting noise_scale."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {"default": 0, "integer": true, "label": "Seed", "max": 2147483647, "min": 0, "name": "noise_seed", "section": "Advanced", "step": 1, "tooltip": "Different seeds give different wobbles."},
+   "visible": true,
+   "pos": [1760.0, 40.0],
+   "comment": "Exposed setting noise_seed."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Octaves", "max": 4, "min": 1, "name": "noise_octaves", "section": "Advanced", "step": 1, "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."},
+   "visible": true,
+   "pos": [1760.0, 160.0],
+   "comment": "Exposed setting noise_octaves."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {"default": 0.5, "integer": false, "label": "Roughness", "max": 0.9, "min": 0.1, "name": "noise_roughness", "section": "Advanced", "step": 0.1, "tooltip": "How much each finer layer adds."},
+   "visible": true,
+   "pos": [1760.0, 280.0],
+   "comment": "Exposed setting noise_roughness."
+  },
+  {
+   "id": "in_inset_distance_mm",
+   "type": "graph_input_number",
+   "params": {"default": 1.0, "integer": false, "label": "Inset Distance (mm)", "max": 20.0, "min": 0.0, "name": "inset_distance_mm", "section": "Shape", "step": 0.25, "tooltip": "Inward offset distance in mm for the Inset Border output."},
+   "visible": true,
+   "pos": [2240.0, 320.0],
+   "comment": "Exposed setting inset_distance_mm."
+  },
+  {
+   "id": "knot",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/bow_knot"},
+   "visible": true,
+   "pos": [-200.0, 100.0],
+   "comment": "Center ribbon knot (Outer + Cutout)."
+  },
+  {
+   "id": "loop_r",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/bow_loop"},
+   "visible": true,
+   "pos": [-200.0, 400.0],
+   "comment": "Right-half bow loop (Outer + Cutout)."
+  },
+  {
+   "id": "tail_r",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/bow_tail"},
+   "visible": true,
+   "pos": [-200.0, 740.0],
+   "comment": "Right-half hanging tail (Outer + Cutout, gated by tail_length)."
+  },
+  {
+   "id": "loops_outer",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [120.0, 340.0],
+   "comment": "Mirrors the right-half outer loop across X=0."
+  },
+  {
+   "id": "tails_outer",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [120.0, 660.0],
+   "comment": "Mirrors the right-half outer tail across X=0."
+  },
+  {
+   "id": "body_knot_loops",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [400.0, 220.0],
+   "comment": "Unions the center knot with both bow loops."
+  },
+  {
+   "id": "back_raw",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [660.0, 260.0],
+   "comment": "Unions the knot+loops body with both hanging tails."
+  },
+  {
+   "id": "loops_cutout",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [120.0, 500.0],
+   "comment": "Mirrors the right-half loop cutout across X=0."
+  },
+  {
+   "id": "tails_cutout",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [120.0, 820.0],
+   "comment": "Mirrors the right-half tail cutout across X=0."
+  },
+  {
+   "id": "cutouts_1",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [400.0, 520.0],
+   "comment": "Combines knot cutout and loop cutouts."
+  },
+  {
+   "id": "cutouts_all",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [660.0, 560.0],
+   "comment": "Combines all inner cutouts (knot, loops, tails)."
+  },
+  {
+   "id": "borders_raw",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [920.0, 500.0],
+   "comment": "Combines outer silhouette and inner cutouts for the Borders output."
+  },
+  {
+   "id": "back_scaled",
+   "type": "scale_to_size_2d",
+   "params": {"target_size": 40.0, "center": true},
+   "visible": true,
+   "pos": [1160.0, 260.0],
+   "comment": "Normalizes Back silhouette to target_size mm and centers at origin."
+  },
+  {
+   "id": "borders_scaled",
+   "type": "scale_to_size_2d",
+   "params": {"target_size": 40.0, "center": true},
+   "visible": true,
+   "pos": [1160.0, 500.0],
+   "comment": "Normalizes Borders contours to target_size mm and centers at origin."
+  },
+  {
+   "id": "back_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1480.0, 260.0],
+   "comment": "Applies flip, rotation, and translation to Back."
+  },
+  {
+   "id": "borders_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1480.0, 500.0],
+   "comment": "Applies flip, rotation, and translation to Borders."
+  },
+  {
+   "id": "back_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2020.0, 260.0],
+   "comment": "Applies optional organic deform noise to Back."
+  },
+  {
+   "id": "borders_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [2020.0, 500.0],
+   "comment": "Applies optional organic deform noise to Borders."
+  },
+  {
+   "id": "inset_border",
+   "type": "offset_2d",
+   "params": {"corner_style": "sharp", "count": 1, "direction": "inward", "distance": 1.0, "keep_original": false, "open_mode": "parallel"},
+   "visible": true,
+   "pos": [2480.0, 340.0],
+   "comment": "Inward sharp-corner offset of Back by inset_distance_mm."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Back", "Borders", "Inset Border"]},
+   "visible": true,
+   "pos": [2800.0, 380.0],
+   "comment": "Emits Back, Borders, and Inset Border named outputs."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_knot_width", "from_socket": "Value", "to_node": "knot", "to_socket": "knot_width"},
+  {"from_node": "in_knot_height", "from_socket": "Value", "to_node": "knot", "to_socket": "knot_height"},
+  {"from_node": "in_border_width", "from_socket": "Value", "to_node": "knot", "to_socket": "border_width"},
+  {"from_node": "in_inner_cutout", "from_socket": "Value", "to_node": "knot", "to_socket": "inner_cutout"},
+
+  {"from_node": "in_loop_width", "from_socket": "Value", "to_node": "loop_r", "to_socket": "loop_width"},
+  {"from_node": "in_loop_height", "from_socket": "Value", "to_node": "loop_r", "to_socket": "loop_height"},
+  {"from_node": "in_knot_width", "from_socket": "Value", "to_node": "loop_r", "to_socket": "knot_width"},
+  {"from_node": "in_knot_height", "from_socket": "Value", "to_node": "loop_r", "to_socket": "knot_height"},
+  {"from_node": "in_border_width", "from_socket": "Value", "to_node": "loop_r", "to_socket": "border_width"},
+  {"from_node": "in_inner_cutout", "from_socket": "Value", "to_node": "loop_r", "to_socket": "inner_cutout"},
+
+  {"from_node": "in_loop_width", "from_socket": "Value", "to_node": "tail_r", "to_socket": "loop_width"},
+  {"from_node": "in_loop_height", "from_socket": "Value", "to_node": "tail_r", "to_socket": "loop_height"},
+  {"from_node": "in_knot_width", "from_socket": "Value", "to_node": "tail_r", "to_socket": "knot_width"},
+  {"from_node": "in_knot_height", "from_socket": "Value", "to_node": "tail_r", "to_socket": "knot_height"},
+  {"from_node": "in_tail_length", "from_socket": "Value", "to_node": "tail_r", "to_socket": "tail_length"},
+  {"from_node": "in_tail_spread", "from_socket": "Value", "to_node": "tail_r", "to_socket": "tail_spread"},
+  {"from_node": "in_tail_notch", "from_socket": "Value", "to_node": "tail_r", "to_socket": "tail_notch"},
+  {"from_node": "in_border_width", "from_socket": "Value", "to_node": "tail_r", "to_socket": "border_width"},
+  {"from_node": "in_inner_cutout", "from_socket": "Value", "to_node": "tail_r", "to_socket": "inner_cutout"},
+
+  {"from_node": "loop_r", "from_socket": "Outer", "to_node": "loops_outer", "to_socket": "Shape"},
+  {"from_node": "tail_r", "from_socket": "Outer", "to_node": "tails_outer", "to_socket": "Shape"},
+  {"from_node": "knot", "from_socket": "Outer", "to_node": "body_knot_loops", "to_socket": "A"},
+  {"from_node": "loops_outer", "from_socket": "Shape", "to_node": "body_knot_loops", "to_socket": "B"},
+  {"from_node": "body_knot_loops", "from_socket": "Shape", "to_node": "back_raw", "to_socket": "A"},
+  {"from_node": "tails_outer", "from_socket": "Shape", "to_node": "back_raw", "to_socket": "B"},
+
+  {"from_node": "loop_r", "from_socket": "Cutout", "to_node": "loops_cutout", "to_socket": "Shape"},
+  {"from_node": "tail_r", "from_socket": "Cutout", "to_node": "tails_cutout", "to_socket": "Shape"},
+  {"from_node": "knot", "from_socket": "Cutout", "to_node": "cutouts_1", "to_socket": "A"},
+  {"from_node": "loops_cutout", "from_socket": "Shape", "to_node": "cutouts_1", "to_socket": "B"},
+  {"from_node": "cutouts_1", "from_socket": "Shape", "to_node": "cutouts_all", "to_socket": "A"},
+  {"from_node": "tails_cutout", "from_socket": "Shape", "to_node": "cutouts_all", "to_socket": "B"},
+  {"from_node": "back_raw", "from_socket": "Shape", "to_node": "borders_raw", "to_socket": "A"},
+  {"from_node": "cutouts_all", "from_socket": "Shape", "to_node": "borders_raw", "to_socket": "B"},
+
+  {"from_node": "back_raw", "from_socket": "Shape", "to_node": "back_scaled", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "back_scaled", "to_socket": "target_size"},
+  {"from_node": "borders_raw", "from_socket": "Shape", "to_node": "borders_scaled", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "borders_scaled", "to_socket": "target_size"},
+
+  {"from_node": "back_scaled", "from_socket": "Shape", "to_node": "back_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "back_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "back_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "back_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "back_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "back_place", "to_socket": "flip_y"},
+
+  {"from_node": "borders_scaled", "from_socket": "Shape", "to_node": "borders_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "borders_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "borders_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "borders_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "borders_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "borders_place", "to_socket": "flip_y"},
+
+  {"from_node": "back_place", "from_socket": "Layers", "to_node": "back_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "back_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "back_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "back_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "back_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "back_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "back_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "borders_place", "from_socket": "Layers", "to_node": "borders_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "borders_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "borders_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "borders_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "borders_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "borders_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "borders_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "back_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Back"},
+  {"from_node": "borders_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Borders"},
+  {"from_node": "back_noise", "from_socket": "Cut", "to_node": "inset_border", "to_socket": "Shape"},
+  {"from_node": "in_inset_distance_mm", "from_socket": "Value", "to_node": "inset_border", "to_socket": "distance"},
+  {"from_node": "inset_border", "from_socket": "Shape", "to_node": "out", "to_socket": "Inset Border"}
+ ]
+}

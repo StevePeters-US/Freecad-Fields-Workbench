@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """Coin3D-format triangle arrays -> Part.Shape, sewn into a solid where possible.
 
-Split out of commands/cmd_sdf_export.py (CR-065) -- pure mesh/geometry conversion
+Split out of commands/cmd_sdf_export.py -- pure mesh/geometry conversion
 with no UI or command dependency, independently reusable/testable outside the
 export command it was defined alongside.
 """

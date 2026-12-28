@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="vineLeaf" x1="10" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+  </defs>
+  <!-- S-Curved Botanical Vine Stem (6px Outline + 2px Inner Core) -->
+  <path d="M 12,54 C 16,34 48,30 52,10" style="fill:none;stroke:#302b00;stroke-width:6;stroke-linecap:round"/>
+  <path d="M 12,54 C 16,34 48,30 52,10" style="fill:none;stroke:#edd400;stroke-width:2;stroke-linecap:round"/>
+  <!-- Three Sculpted Pointed Leaves -->
+  <path d="M 18,40 C 8,38 8,26 14,20 C 22,24 24,34 18,40 Z" style="fill:url(#vineLeaf);stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 17,37 C 11,35 11,27 15,23" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 36,29 C 42,24 52,28 54,38 C 46,42 38,38 36,29 Z" style="fill:url(#vineLeaf);stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 39,30 C 44,27 50,30 51,36" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 45,18 C 36,20 30,14 32,8 C 40,8 46,12 45,18 Z" style="fill:url(#vineLeaf);stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 42,16 C 37,17 34,14 34,10" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linecap:round"/>
+</svg>

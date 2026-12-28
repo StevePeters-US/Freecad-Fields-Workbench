@@ -34,20 +34,22 @@ _SOFT_SEED_LIMIT = 8
 # and overspends on the easy ones, and this is the line between the two regimes.
 _ENDGAME_SEGMENTS = 4
 
-# What share of a candidate corner's windowed turn must fall on the sharpest
-# adjacent PAIR of walk steps before it counts as a crease rather than a tight
-# smooth bend. Two steps, not one: a crease whose vertex does not land on a walk
-# point splits its turn across the two either side of it, and at one step a
-# rotated box read 0.555 and lost all four of its corners.
-#
-# 0.88 is the highest value that keeps every one of the 39 real creases in the
-# case set -- eight box, rotated-box, off-grid-box, non-square-box, CSG and
-# displaced-box sections -- and it is chosen on that constraint, not on the false
-# positive count. Rounding an edge the part is supposed to have is a worse failure
-# than an extra corner on a noise field: the first destroys designed geometry, the
-# second lands where the contour is already below tolerance. Raising it to 0.95
-# would drop the false positives from 49 to 26 and cost two real corners.
-_CREASE_STEP_SHARE = 0.88
+# A candidate corner is a crease only if the field's own in-plane normal turns by
+# (nearly) the same angle across a window of half the width: a tangent break keeps
+# its turn however narrow the window, a smooth bend of radius R turns by ~s/R, so
+# the ratio turn(s/2) / turn(s) is ~1 for a crease and ~0.5 for a bend. The walk
+# pitch does not enter. Measured (bench_slicer_crease.py, s = 0.5 walk step, window
+# re-centred on the plateau): 48 real creases read exactly 1.000; 88 false
+# positives on Perlin spheres (a2/s2, a3/s2, a2/s1.5) read 0.506..0.696. 0.85 sits
+# in that gap.
+_CREASE_NORMAL_RATIO = 0.85
+
+# The window half-width `s`, in walk steps, and the field-normal finite-difference
+# step in mm. The re-centring search covers +-_CREASE_CENTRE_STEPS steps in
+# eighth-step increments.
+_CREASE_WINDOW_STEPS = 0.5
+_CREASE_GRAD_H = 2e-3
+_CREASE_CENTRE_STEPS = 1.5
 
 
 class SlicingBSplineCurveWrapper:
@@ -632,16 +634,20 @@ def _solve_bezier_handles(fit_pts, is_closed, handle_types, source_xyz, spans,
     return h_in, h_out
 
 
+#: A sample this near the contour is on it: far below any slice tolerance (0.001 mm at the least).
+_SETTLED_MM = 1e-4
+
+
 def _surface_distance_grid(field, samples, normal, iters=3):
     """In-plane distance in MILLIMETRES from each sample to the zero isoline.
 
     `field.evaluate` does not return millimetres. Only an unmodified primitive is a
     true distance field. A domain-warping field returns the base field's value at
     the warped point, which is not the distance to the warped surface -- and that is
-    every noise, twist, bend and deform-cage field, since `SdfNoiseField` evaluates
+    every noise, twist, bend and deform-cage field, since `SdfDisplaceField` evaluates
     `base(p - displacement)`. No field divides its value by a Lipschitz bound: the
-    value stays in millimetres and the bound rides `lipschitz()` (UX-009, and
-    `SdfNoiseField.lipschitz` for what dividing it cost), so a constant divisor is
+    value stays in millimetres and the bound rides `lipschitz()` (and
+    dividing it cost the march its step size), so a constant divisor is
     not available here even in principle. Treating the raw value as a deviation
     understated the real error by 2.1x to 25.9x on measured noise fields, so the
     refinement stopped inserting control points while the curve was still
@@ -655,7 +661,7 @@ def _surface_distance_grid(field, samples, normal, iters=3):
     L=7.0), so a constant divisor would not have fixed it.
 
     The measurement stays ON the slice plane -- the gradient has its normal
-    component removed, exactly as `sdf_contour._snap_to_surface` does. The
+    component removed, exactly as `sdf_contour._snap_points` does. The
     unconstrained 3D distance is the wrong quantity for a slice: where the surface
     meets the plane obliquely (a cut across the top of a dome, say) a point can be
     a fraction of a millimetre from the surface and millimetres from the contour
@@ -671,17 +677,17 @@ def _surface_distance_grid(field, samples, normal, iters=3):
 
     Thin wrapper over the shared Newton-projection engine in
     `sdf_field._project_to_isosurface` -- see that docstring for the algorithm this,
-    `sdf_contour._snap_to_surface`, and `SdfField.to_patch_cage()`'s vertex projection
-    all now share. `tol=None` here (the default) is deliberate: this measures a
-    fixed-iteration Newton distance for every sample, so there is no early exit to
-    take -- unlike `_snap_to_surface`, which stops a point the moment it converges.
+    `sdf_contour._snap_points`, and `SdfField.to_patch_cage()`'s vertex projection
+    all now share. A sample stops once it is within `_SETTLED_MM` of the contour; most
+    samples of a good fit are after one step.
     """
     import numpy as np
     from freecad.fields.core.sdf.sdf_field import _project_to_isosurface
 
     nrm = np.array([normal.x, normal.y, normal.z], dtype=np.float64)
     start = np.array([[p.x, p.y, p.z] for p in samples], dtype=np.float64)
-    pos = _project_to_isosurface(field, start, iters=iters, tol=None, plane_normal=nrm)
+    pos = _project_to_isosurface(field, start, iters=iters, tol=None, plane_normal=nrm,
+                                 settled=_SETTLED_MM)
 
     delta = pos - start
     return np.sqrt((delta * delta).sum(axis=1))
@@ -1334,15 +1340,90 @@ def _redistribute_points(field, source, source_xyz, indices, is_closed, toleranc
     return idx if changed else sorted(indices)
 
 
-def _detect_contour_features(walked_points, is_closed, normal, point_spacing,
+def _polyline_points_at(points, is_closed, vert, offset):
+    """Points at signed arc offset `offset[j]` from vertex `vert[j]` of a polyline."""
+    import numpy as np
+    p = np.array([[q.x, q.y, q.z] for q in points], dtype=np.float64)
+    n = len(p)
+    seg = np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1)
+    if not is_closed:
+        seg[-1] = 0.0
+    cum = np.concatenate([[0.0], np.cumsum(seg)])[:n]
+    total = float(seg.sum())
+    s = cum[vert] + offset
+    if is_closed:
+        s = np.mod(s, total)
+    else:
+        s = np.clip(s, 0.0, total)
+    j = np.clip(np.searchsorted(cum, s, side="right") - 1, 0, n - 1)
+    k = (j + 1) % n
+    t = np.clip((s - cum[j]) / np.maximum(seg[j], 1e-12), 0.0, 1.0)
+    return p[j] + (p[k] - p[j]) * t[:, None]
+
+
+def _inplane_unit_normals(field, pts, normal):
+    """Unit in-plane field gradient at each row of `pts` (central differences)."""
+    import numpy as np
+    g = np.zeros_like(pts)
+    for ax in range(3):
+        d = np.zeros(3)
+        d[ax] = _CREASE_GRAD_H
+        hi = np.asarray(field.evaluate_grid(pts + d), dtype=np.float64)
+        lo = np.asarray(field.evaluate_grid(pts - d), dtype=np.float64)
+        g[:, ax] = (hi - lo) / (2.0 * _CREASE_GRAD_H)
+    nv = np.array([normal.x, normal.y, normal.z], dtype=np.float64)
+    g -= np.outer(g @ nv, nv)
+    return g / np.maximum(np.linalg.norm(g, axis=1), 1e-12)[:, None]
+
+
+def _normal_turns(field, points, is_closed, normal, vert, shift, half_width):
+    """Degrees between the field normals at arc offsets shift -/+ half_width, batched."""
+    import numpy as np
+    a = _polyline_points_at(points, is_closed, vert, shift - half_width)
+    b = _polyline_points_at(points, is_closed, vert, shift + half_width)
+    nn = _inplane_unit_normals(field, np.concatenate([a, b]), normal)
+    m = len(vert)
+    cosang = np.clip(np.einsum("ij,ij->i", nn[:m], nn[m:]), -1.0, 1.0)
+    return np.degrees(np.arccos(cosang))
+
+
+def _field_confirmed_creases(field, points, is_closed, normal, candidates, spacing):
+    """The candidates across which the field normal keeps its turn at half the width.
+
+    See `_CREASE_NORMAL_RATIO`. A walked vertex can sit up to a cell off the true
+    apex, so the window is first slid (within +-_CREASE_CENTRE_STEPS steps) to the
+    middle of the plateau where turn(s) is within 1% of its maximum, then the
+    turn at s and s/2 is compared there. Batched: two `evaluate_grid` sweeps per
+    shift, for all candidates at once.
+    """
+    import numpy as np
+    if not candidates:
+        return []
+    vert = np.array(candidates, dtype=np.int64)
+    s = _CREASE_WINDOW_STEPS * spacing
+    shifts = np.array([spacing * q / 8.0 for q in range(-12, 13)])
+    turns = np.stack([
+        _normal_turns(field, points, is_closed, normal, vert, np.full(len(vert), sh), s)
+        for sh in shifts])                                   # (shifts, candidates)
+    near = turns >= 0.99 * turns.max(axis=0)
+    first = np.argmax(near, axis=0)
+    last = len(shifts) - 1 - np.argmax(near[::-1], axis=0)
+    centre = 0.5 * (shifts[first] + shifts[last])
+    t1 = _normal_turns(field, points, is_closed, normal, vert, centre, s)
+    t2 = _normal_turns(field, points, is_closed, normal, vert, centre, s / 2.0)
+    keep = (t1 > 1e-6) & (t2 >= _CREASE_NORMAL_RATIO * t1)
+    return [c for c, ok in zip(candidates, keep) if ok]
+
+
+def _detect_contour_features(walked_points, is_closed, normal, point_spacing, field,
                              corner_threshold_deg=30.0,
                              min_inflection_bend_deg=3.0,
                              min_extremum_turn_deg=4.0):
     """Detect sharp corners, inflection points, and curvature extrema along the walked contour.
 
     Uses in-plane signed curvature kappa(s) = d(theta)/ds to identify:
-      1. Sharp corners: turns concentrated on one or two walk steps, which is what
-         separates a crease from a tight smooth bend (marked HANDLE_VECTOR).
+      1. Sharp corners: turn peaks the field's own normal confirms as tangent
+         breaks, which separates a crease from a tight smooth bend (HANDLE_VECTOR).
       2. Inflection points: zero-crossings of kappa where the curve flips between convex and concave.
       3. Curvature extrema: local peaks of |kappa| (crests and troughs of bends).
 
@@ -1357,35 +1438,10 @@ def _detect_contour_features(walked_points, is_closed, normal, point_spacing,
     k = max(2, min(6, int(round(0.35 / max(point_spacing, 1e-4)))))
 
     angles = [0.0] * n
-    step_angles = [0.0] * n
     signed_angles = [0.0] * n
     curvatures = [0.0] * n
 
     norm = FreeCAD.Vector(normal).normalize()
-
-    # The turn across a single walk step, for the crease test below. A tangent
-    # discontinuity puts the whole of its window's turn on one or two vertices;
-    # a smooth bend spreads the turn over all 2k steps in the window.
-    for i in range(n):
-        prev_idx = (i - 1) % n if is_closed else max(0, i - 1)
-        next_idx = (i + 1) % n if is_closed else min(n - 1, i + 1)
-        v_in = walked_points[i] - walked_points[prev_idx]
-        v_out = walked_points[next_idx] - walked_points[i]
-        lin, lout = v_in.Length, v_out.Length
-        if lin > 1e-6 and lout > 1e-6:
-            t_in = v_in * (1.0 / lin)
-            t_out = v_out * (1.0 / lout)
-            dot = max(-1.0, min(1.0, t_in.dot(t_out)))
-            cross_n = (t_in.cross(t_out)).dot(norm)
-            step_angles[i] = abs(math.degrees(math.atan2(cross_n, dot)))
-
-    def sharpest_pair(i):
-        """Turn over the sharper of the two adjacent step-pairs centred near i."""
-        if not is_closed and (i < 1 or i > n - 2):
-            return step_angles[i]
-        lo = step_angles[(i - 1) % n] + step_angles[i]
-        hi = step_angles[i] + step_angles[(i + 1) % n]
-        return max(lo, hi)
 
     for i in range(n):
         if not is_closed and (i < k or i >= n - k):
@@ -1439,27 +1495,16 @@ def _detect_contour_features(walked_points, is_closed, normal, point_spacing,
     # test alone reported 36 corners at amplitude 2 and 206 at amplitude 3, on
     # contours whose level set is smooth everywhere.
     #
-    # The discriminator is where in the window the turn happens, not how much of it
-    # there is. A crease is a tangent break, so its turn falls on the one or two
-    # walk steps at the break and the ratio below is ~1; a smooth bend spreads the
-    # same total over all 2k steps, so the ratio is ~2/2k. Measured over the
-    # candidate peaks at 0.05 mm pitch: 1.000 to 1.110 on every crease of eight
-    # box, rotated-box, off-grid-box, box-minus-sphere, cylinder-minus-box and
-    # displaced-box sections, against 0.24 to 0.65 on a Perlin sphere at amplitude
-    # 2. A tight bend that fails this stays HANDLE_AUTO, where the handle solver
-    # fits it and the curve stays G1.
-    #
-    # The test is deliberately alone. Pairing it with a second measure -- the
-    # crease's turn against the curvature its own flanks carry -- was tried and
-    # rejected: it removes the last few false positives on extreme noise but also
-    # loses a real corner on a Perlin-displaced box, and dropping a genuine crease
-    # rounds an edge the part is supposed to have.
+    # The discriminator is the field itself, not the walked polyline: the polyline
+    # cannot tell a bend tighter than its pitch from a crease. The local maxima
+    # found here are only candidates; `_field_confirmed_creases` keeps those across
+    # which the field normal turns the same at half the window
+    # (`_CREASE_NORMAL_RATIO`). A tight bend that fails stays HANDLE_AUTO, where
+    # the handle solver fits it and the curve stays G1.
     corner_indices = []
     suppress_r = k * 2
     for i in range(n):
         if angles[i] < corner_threshold_deg:
-            continue
-        if sharpest_pair(i) < _CREASE_STEP_SHARE * angles[i]:
             continue
         is_max = True
         for r in range(-suppress_r, suppress_r + 1):
@@ -1470,6 +1515,8 @@ def _detect_contour_features(walked_points, is_closed, normal, point_spacing,
                     break
         if is_max:
             corner_indices.append(i)
+    corner_indices = _field_confirmed_creases(
+        field, walked_points, is_closed, norm, corner_indices, point_spacing)
 
     corner_set = set(corner_indices)
 
@@ -1672,7 +1719,7 @@ def _refine_to_min_points(field, walked_points, is_closed, normal, tolerance=DEF
 
     # Pre-detect geometric features: corners, inflection points, curvature extrema
     corner_indices, inflection_indices, extremum_indices = _detect_contour_features(
-        fit_source, is_closed, normal, point_spacing
+        fit_source, is_closed, normal, point_spacing, field
     )
 
     # Put every crease vertex on its apex before anything is fitted to it. The
@@ -1855,7 +1902,7 @@ def _refine_to_min_points(field, walked_points, is_closed, normal, tolerance=DEF
                                             spans, seg_keys=keys, cache=solve_cache,
                                             arc_data=fit_source_arc)
         # A solved smooth point is HANDLE_ALIGNED, not HANDLE_AUTO. Both render the
-        # same collinear pair, but `curve_tool._apply_handle_type` *recomputes*
+        # same collinear pair, but `CurveEditTool._auto_handles` *recomputes*
         # chord/3 for Auto and keeps the stored positions for Aligned -- so leaving
         # these Auto would let the editor silently throw the fit away the first
         # time a handle type was re-applied. Corners stay Vector: their length is
@@ -1991,9 +2038,56 @@ def trace_sdf(field, origin, normal, tolerance=DEFAULT_MODEL_TOLERANCE_MM, max_c
                    Default 0.1 mm (project accuracy target; GUI callers pass
                    the global Model Tolerance from Fields Settings).
 
+    The search and the fit run on the GPU when one is there (`FastField`). The result is then
+    checked against `field` on the CPU (`_agrees_with_cpu`), and traced again there if it fails.
+
     Returns:
         list[Part.BSplineCurve] — one BSpline per contour, with minimal poles.
     """
+    from freecad.fields.core.sdf.field_eval import FastField
+    args = dict(tolerance=tolerance, max_control_points=max_control_points,
+                angle_tolerance_deg=angle_tolerance_deg)
+    if FastField.helps():
+        curves = _trace(FastField(field), origin, normal, **args)
+        if _agrees_with_cpu(field, curves, origin, normal, tolerance, max_control_points):
+            return curves
+        fld_logger.info("trace_sdf: the shader and the exact shape differ here; slicing on the CPU")
+    return _trace(field, origin, normal, **args)
+
+
+def _agrees_with_cpu(field, curves, origin, normal, tolerance, max_control_points=200):
+    """True when `curves`, traced on the shader's values, hold for `field` itself. Each curve's
+    `_achieved_deviation` is measured again on `field` and must keep the promise made for it; one
+    that missed the tolerance with points to spare was fitted to the shader's rounding; and
+    2000 points spread over the plane must lie on the same side of the surface in both."""
+    import numpy as np
+    from freecad.fields.core.sdf.field_eval import FastField
+    from freecad.fields.core.sdf.sdf_contour import slice_frame
+    normal = FreeCAD.Vector(normal)
+    normal.normalize()
+    for c in curves:
+        promised = c._tolerance_met
+        c._achieved_deviation, _ = _sample_bezier_sdf_error(
+            field, c._interpolation_points, c._handle_in, c._handle_out, c._is_closed, normal,
+            n_per_seg=16)
+        c._tolerance_met = bool(c._achieved_deviation <= tolerance * 1.05)
+        if promised and c._achieved_deviation > tolerance * 1.25:
+            return False
+        if not c._tolerance_met and len(c._interpolation_points) < max_control_points:
+            return False
+    _n, u, v = slice_frame(normal)
+    lo, hi = field.bounding_box()
+    mid, half = (lo + hi) * 0.5, (hi - lo).Length * 0.5
+    mid = mid - normal * (mid - FreeCAD.Vector(origin)).dot(normal)
+    st = np.random.default_rng(0).uniform(-half, half, (2000, 2))
+    pts = np.array([mid.x, mid.y, mid.z]) + st @ np.array([[u.x, u.y, u.z], [v.x, v.y, v.z]])
+    exact = np.asarray(field.evaluate_grid(pts))
+    fast = np.asarray(FastField(field).evaluate_grid(pts))
+    return not np.any(((exact < 0) != (fast < 0)) & (np.abs(exact) > tolerance))
+
+
+def _trace(field, origin, normal, tolerance, max_control_points, angle_tolerance_deg):
+    """`trace_sdf` on the values of `field` alone."""
     fld_logger.info(f"trace_sdf started: origin={origin}, normal={normal}, tolerance={tolerance}")
     normal = FreeCAD.Vector(normal)
     normal.normalize()

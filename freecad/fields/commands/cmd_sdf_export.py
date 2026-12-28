@@ -7,13 +7,15 @@ Export an SDF field to a meshed Part.Shape solid.
 
 import FreeCAD
 import FreeCADGui
-import Part
-from PySide import QtCore, QtWidgets
+from PySide import QtWidgets
 from freecad.fields.core import fld_logger
-from freecad.fields.core.render.field_appearance import DEFAULT_ADDITIVE_COLOR
-from freecad.fields.core.mesh.fld_mesh_to_shape import _triangles_to_shape
-from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
+from freecad.fields import api
+from freecad.fields.core.graph.export_access import _field_of
+from freecad.fields.core.mesh import export_budget
+from freecad.fields.ui_helpers import (
+    QT_TRANSLATE_NOOP, rich_tooltip, make_checkbox, make_double_spinbox, show_warning_dialog)
 import numpy as np
+from freecad.fields.core.fld_experimental import experimental_command
 
 
 class CommandFldSdfToShape:
@@ -22,7 +24,7 @@ class CommandFldSdfToShape:
     def GetResources(self):
         return {
             'Pixmap': 'SDFToShape',
-            'MenuText': 'SDF to Shape',
+            'MenuText': QT_TRANSLATE_NOOP("Fields", 'SDF to Shape'),
             'ToolTip': rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Creates a Part solid from the selected SDF object by meshing it.\nSelect one SDF object.")),
         }
 
@@ -39,75 +41,38 @@ class CommandFldSdfToShape:
             return
 
         obj = sel[0]
-        proxy = getattr(obj, "Proxy", None)
-        field = (proxy.get_sdf_field(obj) if (proxy and hasattr(proxy, "get_sdf_field"))
-                 else getattr(proxy, "SdfField", None)) if proxy else None
+        field = _field_of(obj)
         if field is None:
             fld_logger.error(f"SDF to Shape: '{obj.Label}' has no SdfField.")
             return
 
         # Show local export dialog
-        dlg = _ExportDialog(FreeCADGui.getMainWindow(), obj.Label)
+        dlg = _ExportDialog(FreeCADGui.getMainWindow(), obj.Label, field)
         if not dlg.exec_():
             return
 
         params = dlg.get_params()
-        
+
         try:
-            from freecad.fields.core.mesh.fld_mesher import get_active_mesher
-
-            cell_size = params['cell_size']
-            m_type = params['meshing_type']
-            mesher = get_active_mesher(type_override=m_type)
-
-            fld_logger.info(
-                f"SDF to Shape: meshing '{obj.Label}' at {cell_size:.2f} mm..."
-            )
-            result = mesher.mesh(field, **params)
-            if result is None:
-                fld_logger.error("SDF to Shape: mesher returned None.")
-                return
-
-            flat_verts, flat_idx = result
-
-            # Convert flat triangle arrays to Part.Shape via Mesh
-            shape = _triangles_to_shape(flat_verts, flat_idx)
-            if shape is None or shape.isNull():
-                fld_logger.error(
-                    "SDF to Shape: failed to build Part.Shape from mesh."
-                )
-                return
-
-            # Create a new Part::Feature with the solid shape
-            doc = FreeCAD.activeDocument()
-            new_obj = doc.addObject("Part::Feature", f"{obj.Label}_Mesh")
-            new_obj.Shape = shape
-
-            # Style: match the orange Fields look
-            if hasattr(new_obj, "ViewObject") and new_obj.ViewObject:
-                new_obj.ViewObject.ShapeColor = DEFAULT_ADDITIVE_COLOR
-                try:
-                    new_obj.ViewObject.DisplayMode = "Shaded"
-                except Exception as e:
-                    fld_logger.debug(f"CommandFldSdfToShape: Failed to set DisplayMode: {e}")
-
-            QtCore.QTimer.singleShot(0, doc.recompute)
+            new_obj = api.sdf_to_shape(obj, cell_size=params['cell_size'],
+                                       algorithm=params['meshing_type'],
+                                       decimate=params['decimate'],
+                                       deduplicate=params['deduplicate'],
+                                       doc=FreeCAD.activeDocument())
             FreeCADGui.Selection.clearSelection()
             FreeCADGui.Selection.addSelection(new_obj)
-            n_tris = len(flat_idx) // 3
-            fld_logger.info(
-                f"SDF to Shape: created '{new_obj.Label}' "
-                f"({n_tris} triangles, cell_size={cell_size:.2f} mm)"
-            )
-
+        except ValueError as e:
+            fld_logger.error(f"SDF to Shape: {e}")
         except Exception as e:
             import traceback
             fld_logger.error(f"SDF to Shape failed: {e}\n{traceback.format_exc()}")
 
 
 class _ExportDialog(QtWidgets.QDialog):
-    def __init__(self, parent, label):
+    def __init__(self, parent, label, field=None):
         super().__init__(parent)
+        self._field = field
+        self._ram = export_budget.physical_memory_bytes()
         self.setWindowTitle(f"Mesh Export: {label}")
         self.setMinimumWidth(350)
         
@@ -120,50 +85,60 @@ class _ExportDialog(QtWidgets.QDialog):
             "Surface Nets",
             "Dual Contouring"
         ])
-        layout.addRow("Algorithm:", self._type_combo)
-        
-        # Resolution (Cell Size)
-        self._res_spin = QtWidgets.QDoubleSpinBox()
-        self._res_spin.setRange(0.01, 10.0)
-        self._res_spin.setSingleStep(0.1)
-        self._res_spin.setDecimals(2)
-        self._res_spin.setValue(1.0)
-        self._res_spin.setToolTip(
+        self._type_combo.setToolTip(
             rich_tooltip(
                 "_ExportDialog",
                 QT_TRANSLATE_NOOP(
                     "_ExportDialog",
-                    "Size of one mesh cell, in mm.\n<b>Lower:</b> more detail, slower, larger file.\n<b>Higher:</b> coarser, faster.\n<b>Default:</b> 1.0 mm. <b>Typical:</b> 0.1–1 mm.",
+                    "How the surface is turned into triangles.\n<b>Default:</b> Marching Cubes.",
                 ),
             )
         )
+        layout.addRow("Algorithm:", self._type_combo)
+
+        # Resolution (Cell Size)
+        self._default_cell = export_budget.default_cell_size(field)
+        self._res_spin = make_double_spinbox(
+            self._default_cell, 0.01, 10.0, step=0.1, decimals=2,
+            tooltip=rich_tooltip(
+                "_ExportDialog",
+                QT_TRANSLATE_NOOP(
+                    "_ExportDialog",
+                    "Size of one mesh cell, in mm.\n<b>Lower:</b> more detail, slower, larger file.\n<b>Higher:</b> coarser, faster.\n<b>Default:</b> a coarse mesh, 1/50 of the shape's longest side. Smaller cells make a much larger mesh.",
+                ),
+            ),
+        )
         layout.addRow("Resolution (mm):", self._res_spin)
-        
+        self._estimate_label = QtWidgets.QLabel()
+        self._estimate_label.setWordWrap(True)
+        layout.addRow("", self._estimate_label)
+        self._res_spin.valueChanged.connect(self._update_estimate)
+
         # Decimate
-        self._decimate_check = QtWidgets.QCheckBox()
-        self._decimate_check.setChecked(True)
-        self._decimate_check.setToolTip(
-            rich_tooltip(
+        self._decimate_check = make_checkbox(
+            "",
+            checked=True,
+            tooltip=rich_tooltip(
                 "_ExportDialog",
                 QT_TRANSLATE_NOOP(
                     "_ExportDialog",
                     "Removes redundant triangles from flat areas.",
                 ),
-            )
+            ),
         )
         layout.addRow("Decimate Mesh:", self._decimate_check)
 
         # Deduplicate 
-        self._dedup_check = QtWidgets.QCheckBox()
-        self._dedup_check.setChecked(True)
-        self._dedup_check.setToolTip(
-            rich_tooltip(
+        self._dedup_check = make_checkbox(
+            "",
+            checked=True,
+            tooltip=rich_tooltip(
                 "_ExportDialog",
                 QT_TRANSLATE_NOOP(
                     "_ExportDialog",
                     "Merges vertices that sit at the same position.",
                 ),
-            )
+            ),
         )
         layout.addRow("Deduplicate Vertices:", self._dedup_check)
 
@@ -174,6 +149,41 @@ class _ExportDialog(QtWidgets.QDialog):
         btn_box.accepted.connect(self.accept)
         btn_box.rejected.connect(self.reject)
         layout.addRow(btn_box)
+        self._update_estimate()
+
+    def _update_estimate(self, *_):
+        """Show what the octree build will need at the current cell size."""
+        if self._field is None:
+            self._estimate_label.setText("")
+            return
+        leaves, peak = export_budget.estimate_export(self._field, self._res_spin.value())
+        if peak is None:
+            self._estimate_label.setText("est. unknown")
+            self._estimate_label.setStyleSheet("")
+            return
+        verdict = export_budget.export_verdict(peak, self._ram)
+        text = (f"est. ~{export_budget.format_bytes(peak)}, {leaves / 1e6:.0f} M cells"
+                if leaves >= 1e6 else
+                f"est. ~{export_budget.format_bytes(peak)}, {leaves:,} cells")
+        finer = self._res_spin.value() < self._default_cell
+        if finer:
+            text += "\nSmaller cells than the default make a much larger mesh."
+        self._estimate_label.setText(text)
+        self._estimate_label.setStyleSheet("color: #c0392b;" if finer or verdict != "ok" else "")
+
+    def accept(self):
+        """OK: mesh; refuse above the installed RAM. Fine meshes are warned about inline."""
+        if self._field is not None:
+            _leaves, peak = export_budget.estimate_export(self._field, self._res_spin.value())
+            verdict = export_budget.export_verdict(peak, self._ram)
+            if verdict == "refuse":
+                show_warning_dialog(
+                    self, "Mesh Export",
+                    f"This export needs about {export_budget.format_bytes(peak)}, more than "
+                    f"this computer's {export_budget.format_bytes(self._ram)}.\n"
+                    "Use a larger Resolution value.")
+                return
+        super().accept()
 
     def get_params(self):
         return {
@@ -184,4 +194,4 @@ class _ExportDialog(QtWidgets.QDialog):
         }
 
 
-FreeCADGui.addCommand('Fields_SDFToShape', CommandFldSdfToShape())
+FreeCADGui.addCommand('Fields_SDFToShape', experimental_command('Fields_SDFToShape', CommandFldSdfToShape()))

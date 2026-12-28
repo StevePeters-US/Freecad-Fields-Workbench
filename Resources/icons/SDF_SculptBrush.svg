@@ -1,24 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <linearGradient id="brushGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#ffaa00"/>
-            <stop offset="100%" stop-color="#cc7700"/>
-        </linearGradient>
-        <linearGradient id="handleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#64748b"/>
-            <stop offset="100%" stop-color="#334155"/>
-        </linearGradient>
-    </defs>
-    <!-- Sphere target surface -->
-    <circle cx="26" cy="38" r="18" style="fill:#3b82f6;fill-opacity:0.3;stroke:#2563eb;stroke-width:2"/>
-    <circle cx="26" cy="38" r="10" style="fill:#3b82f6;fill-opacity:0.6;stroke:#1d4ed8;stroke-width:1.5;stroke-dasharray:3,2"/>
-    
-    <!-- Sculpt Brush Tool Head -->
-    <circle cx="40" cy="24" r="12" style="fill:url(#brushGrad);fill-opacity:0.7;stroke:#ffaa00;stroke-width:2"/>
-    <!-- Brush Handle -->
-    <path d="M 46,18 L 56,8 C 58,6 60,8 58,10 L 48,20 Z" style="fill:url(#handleGrad);stroke:#1e293b;stroke-width:1.5;stroke-linejoin:round"/>
-    
-    <!-- Active Dab Sparks -->
-    <circle cx="33" cy="31" r="2.5" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1"/>
-    <path d="M 33,26 L 33,23 M 33,36 L 33,39 M 28,31 L 25,31 M 38,31 L 41,31" style="stroke:#ffffff;stroke-width:1.5;stroke-linecap:round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <radialGradient id="clayGrad" cx="18" cy="34" r="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="0.55" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </radialGradient>
+    <linearGradient id="tipGrad" x1="34" y1="22" x2="42" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </linearGradient>
+    <linearGradient id="stylusGrad" x1="42" y1="12" x2="54" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+  </defs>
+  <!-- Bottom-Left: Blue Modify Sculpted Clay Mass with Raised Ridge toward (34,30) -->
+  <path d="M 24,24 C 28,24 31,26 36,28 C 39,30 40,34 40,40 C 40,49 33,56 24,56 C 15,56 8,49 8,40 C 8,31 15,24 24,24 Z" style="fill:url(#clayGrad);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight Along Clay Dome & Sculpted Ridge -->
+  <path d="M 11,40 C 11,32 17,26 24,26 C 28,26 30,28 34,30" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <!-- Top-Right: Aluminium Grey Stylus Handle (42,22 to 56,8) -->
+  <polygon points="41,19 54,6 58,10 45,23" style="fill:url(#stylusGrad);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Ferrule Collar -->
+  <polygon points="39,21 42,18 46,22 43,25" style="fill:#d3d7cf;stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Angled Orange Signature Brush Tip Sculpting the Ridge -->
+  <path d="M 39,21 C 35,23 33,27 32,32 C 37,31 41,29 43,25 Z" style="fill:url(#tipGrad);stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 38,23 C 36,24 35,27 34,29" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
 </svg>

@@ -1,0 +1,397 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/house_structure",
+  "name": "Gingerbread House Structure",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Body",
+   "Roof",
+   "Chimney",
+   "Trim"
+  ],
+  "description": "Reusable gingerbread house structural parts: gabled body silhouette, overhanging roof icing cap, chimney, and base snow trim line."
+ },
+ "nodes": [
+  {
+   "id": "in_house_width",
+   "type": "graph_input_number",
+   "params": {"name": "house_width", "label": "Wall Width", "default": 0.62, "min": 0.4, "max": 0.85, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 0.0],
+   "comment": "Exposed setting house_width."
+  },
+  {
+   "id": "in_wall_height",
+   "type": "graph_input_number",
+   "params": {"name": "wall_height", "label": "Wall Height", "default": 0.36, "min": 0.22, "max": 0.55, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 120.0],
+   "comment": "Exposed setting wall_height."
+  },
+  {
+   "id": "in_roof_height",
+   "type": "graph_input_number",
+   "params": {"name": "roof_height", "label": "Roof Pitch Height", "default": 0.36, "min": 0.18, "max": 0.55, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 240.0],
+   "comment": "Exposed setting roof_height."
+  },
+  {
+   "id": "in_roof_overhang",
+   "type": "graph_input_number",
+   "params": {"name": "roof_overhang", "label": "Roof Overhang", "default": 0.1, "min": 0.02, "max": 0.2, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 360.0],
+   "comment": "Exposed setting roof_overhang."
+  },
+  {
+   "id": "in_include_chimney",
+   "type": "graph_input_bool",
+   "params": {"name": "include_chimney", "label": "Chimney", "default": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 480.0],
+   "comment": "Exposed setting include_chimney."
+  },
+  {
+   "id": "in_include_roof_trim",
+   "type": "graph_input_bool",
+   "params": {"name": "include_roof_trim", "label": "Roof Icing Trim", "default": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 600.0],
+   "comment": "Exposed setting include_roof_trim."
+  },
+  {
+   "id": "hw",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-420.0, 0.0],
+   "comment": "Half wall width (hw)."
+  },
+  {
+   "id": "nhw",
+   "type": "math_2d",
+   "params": {"operation": "neg"},
+   "visible": true,
+   "pos": [-220.0, 0.0],
+   "comment": "Negative half wall width (-hw)."
+  },
+  {
+   "id": "total_h",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-420.0, 160.0],
+   "comment": "Total house height (wall_height + roof_height)."
+  },
+  {
+   "id": "peak_y",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-220.0, 160.0],
+   "comment": "Roof peak Y (+0.5 * total_h)."
+  },
+  {
+   "id": "base_y",
+   "type": "math_2d",
+   "params": {"operation": "neg"},
+   "visible": true,
+   "pos": [-20.0, 160.0],
+   "comment": "Base floor Y (-0.5 * total_h)."
+  },
+  {
+   "id": "eave_y",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-20.0, 260.0],
+   "comment": "Eave Y (base_y + wall_height)."
+  },
+  {
+   "id": "body_bot",
+   "type": "cubic_bezier_2d",
+   "params": {"x0": 0.0, "cx1": 0.0, "samples": 2},
+   "visible": true,
+   "pos": [220.0, -80.0],
+   "comment": "Right half of house base floor."
+  },
+  {
+   "id": "body_wall",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 2},
+   "visible": true,
+   "pos": [220.0, 40.0],
+   "comment": "Right vertical house wall."
+  },
+  {
+   "id": "body_slope",
+   "type": "cubic_bezier_2d",
+   "params": {"x1": 0.0, "cx2": 0.0, "samples": 2},
+   "visible": true,
+   "pos": [220.0, 160.0],
+   "comment": "Right gabled roof slope."
+  },
+  {
+   "id": "body_half",
+   "type": "join_wires_2d",
+   "params": {"closed": true},
+   "visible": true,
+   "pos": [480.0, 40.0],
+   "comment": "Closed right-half house silhouette."
+  },
+  {
+   "id": "body",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": true},
+   "visible": true,
+   "pos": [740.0, 40.0],
+   "comment": "Mirrors and unions right-half body into full gabled silhouette."
+  },
+  {
+   "id": "r_tip_x",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-220.0, 360.0],
+   "comment": "Roof eave overhang tip X (hw + roof_overhang)."
+  },
+  {
+   "id": "r_tip_y",
+   "type": "math_2d",
+   "params": {"operation": "sub", "b": 0.06},
+   "visible": true,
+   "pos": [-20.0, 360.0],
+   "comment": "Roof overhang lower tip Y."
+  },
+  {
+   "id": "r_top_y",
+   "type": "math_2d",
+   "params": {"operation": "add", "b": 0.08},
+   "visible": true,
+   "pos": [-20.0, 460.0],
+   "comment": "Roof icing cap peak Y (peak_y + 0.08)."
+  },
+  {
+   "id": "r_tip_top_y",
+   "type": "math_2d",
+   "params": {"operation": "add", "b": 0.075},
+   "visible": true,
+   "pos": [180.0, 360.0],
+   "comment": "Roof overhang upper tip Y."
+  },
+  {
+   "id": "roof_top",
+   "type": "cubic_bezier_2d",
+   "params": {"x0": 0.0, "cx1": 0.0, "samples": 2},
+   "visible": true,
+   "pos": [420.0, 280.0],
+   "comment": "Upper edge of right roof icing cap."
+  },
+  {
+   "id": "roof_end",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 2},
+   "visible": true,
+   "pos": [420.0, 400.0],
+   "comment": "Outer eave edge of right roof icing cap."
+  },
+  {
+   "id": "roof_bot",
+   "type": "cubic_bezier_2d",
+   "params": {"x1": 0.0, "cx2": 0.0, "samples": 2},
+   "visible": true,
+   "pos": [420.0, 520.0],
+   "comment": "Lower edge of right roof icing cap."
+  },
+  {
+   "id": "roof_half",
+   "type": "join_wires_2d",
+   "params": {"closed": true},
+   "visible": true,
+   "pos": [680.0, 400.0],
+   "comment": "Closed right-half roof icing cap."
+  },
+  {
+   "id": "roof_full",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": true},
+   "visible": true,
+   "pos": [920.0, 400.0],
+   "comment": "Mirrors and unions roof icing cap across X=0."
+  },
+  {
+   "id": "roof_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [1160.0, 400.0],
+   "comment": "Gates roof icing cap by include_roof_trim."
+  },
+  {
+   "id": "ch_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.28},
+   "visible": true,
+   "pos": [-220.0, 560.0],
+   "comment": "Chimney width (0.28 * hw)."
+  },
+  {
+   "id": "ch_cx",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.6},
+   "visible": true,
+   "pos": [-220.0, 660.0],
+   "comment": "Chimney center X (0.60 * hw)."
+  },
+  {
+   "id": "ch_cy",
+   "type": "math_2d",
+   "params": {"operation": "sub", "b": 0.14},
+   "visible": true,
+   "pos": [-20.0, 660.0],
+   "comment": "Chimney center Y (peak_y - 0.14)."
+  },
+  {
+   "id": "chimney_rect",
+   "type": "rectangle",
+   "params": {"height": 0.18, "filled": false},
+   "visible": true,
+   "pos": [420.0, 660.0],
+   "comment": "Rectangular chimney on right roof slope."
+  },
+  {
+   "id": "chimney_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [920.0, 660.0],
+   "comment": "Gates chimney by include_chimney."
+  },
+  {
+   "id": "trim_y",
+   "type": "math_2d",
+   "params": {"operation": "add", "b": 0.03},
+   "visible": true,
+   "pos": [-20.0, 780.0],
+   "comment": "Base snow trim line Y (base_y + 0.03)."
+  },
+  {
+   "id": "trim_line",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 2},
+   "visible": true,
+   "pos": [420.0, 780.0],
+   "comment": "Horizontal base snow trim score line."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Body", "Roof", "Chimney", "Trim"]},
+   "visible": true,
+   "pos": [1420.0, 400.0],
+   "comment": "Emits Body, Roof, Chimney, and Trim."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_house_width", "from_socket": "Value", "to_node": "hw", "to_socket": "a"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "nhw", "to_socket": "a"},
+  {"from_node": "in_wall_height", "from_socket": "Value", "to_node": "total_h", "to_socket": "a"},
+  {"from_node": "in_roof_height", "from_socket": "Value", "to_node": "total_h", "to_socket": "b"},
+  {"from_node": "total_h", "from_socket": "Value", "to_node": "peak_y", "to_socket": "a"},
+  {"from_node": "peak_y", "from_socket": "Value", "to_node": "base_y", "to_socket": "a"},
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "eave_y", "to_socket": "a"},
+  {"from_node": "in_wall_height", "from_socket": "Value", "to_node": "eave_y", "to_socket": "b"},
+
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "body_bot", "to_socket": "y0"},
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "body_bot", "to_socket": "cy1"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "body_bot", "to_socket": "cx2"},
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "body_bot", "to_socket": "cy2"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "body_bot", "to_socket": "x1"},
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "body_bot", "to_socket": "y1"},
+
+  {"from_node": "hw", "from_socket": "Value", "to_node": "body_wall", "to_socket": "x0"},
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "body_wall", "to_socket": "y0"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "body_wall", "to_socket": "cx1"},
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "body_wall", "to_socket": "cy1"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "body_wall", "to_socket": "cx2"},
+  {"from_node": "eave_y", "from_socket": "Value", "to_node": "body_wall", "to_socket": "cy2"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "body_wall", "to_socket": "x1"},
+  {"from_node": "eave_y", "from_socket": "Value", "to_node": "body_wall", "to_socket": "y1"},
+
+  {"from_node": "hw", "from_socket": "Value", "to_node": "body_slope", "to_socket": "x0"},
+  {"from_node": "eave_y", "from_socket": "Value", "to_node": "body_slope", "to_socket": "y0"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "body_slope", "to_socket": "cx1"},
+  {"from_node": "eave_y", "from_socket": "Value", "to_node": "body_slope", "to_socket": "cy1"},
+  {"from_node": "peak_y", "from_socket": "Value", "to_node": "body_slope", "to_socket": "cy2"},
+  {"from_node": "peak_y", "from_socket": "Value", "to_node": "body_slope", "to_socket": "y1"},
+
+  {"from_node": "body_bot", "from_socket": "Shape", "to_node": "body_half", "to_socket": "A"},
+  {"from_node": "body_wall", "from_socket": "Shape", "to_node": "body_half", "to_socket": "B"},
+  {"from_node": "body_slope", "from_socket": "Shape", "to_node": "body_half", "to_socket": "C"},
+  {"from_node": "body_half", "from_socket": "Shape", "to_node": "body", "to_socket": "Shape"},
+
+  {"from_node": "hw", "from_socket": "Value", "to_node": "r_tip_x", "to_socket": "a"},
+  {"from_node": "in_roof_overhang", "from_socket": "Value", "to_node": "r_tip_x", "to_socket": "b"},
+  {"from_node": "eave_y", "from_socket": "Value", "to_node": "r_tip_y", "to_socket": "a"},
+  {"from_node": "peak_y", "from_socket": "Value", "to_node": "r_top_y", "to_socket": "a"},
+  {"from_node": "r_tip_y", "from_socket": "Value", "to_node": "r_tip_top_y", "to_socket": "a"},
+
+  {"from_node": "r_top_y", "from_socket": "Value", "to_node": "roof_top", "to_socket": "y0"},
+  {"from_node": "r_top_y", "from_socket": "Value", "to_node": "roof_top", "to_socket": "cy1"},
+  {"from_node": "r_tip_x", "from_socket": "Value", "to_node": "roof_top", "to_socket": "cx2"},
+  {"from_node": "r_tip_top_y", "from_socket": "Value", "to_node": "roof_top", "to_socket": "cy2"},
+  {"from_node": "r_tip_x", "from_socket": "Value", "to_node": "roof_top", "to_socket": "x1"},
+  {"from_node": "r_tip_top_y", "from_socket": "Value", "to_node": "roof_top", "to_socket": "y1"},
+
+  {"from_node": "r_tip_x", "from_socket": "Value", "to_node": "roof_end", "to_socket": "x0"},
+  {"from_node": "r_tip_top_y", "from_socket": "Value", "to_node": "roof_end", "to_socket": "y0"},
+  {"from_node": "r_tip_x", "from_socket": "Value", "to_node": "roof_end", "to_socket": "cx1"},
+  {"from_node": "r_tip_top_y", "from_socket": "Value", "to_node": "roof_end", "to_socket": "cy1"},
+  {"from_node": "r_tip_x", "from_socket": "Value", "to_node": "roof_end", "to_socket": "cx2"},
+  {"from_node": "r_tip_y", "from_socket": "Value", "to_node": "roof_end", "to_socket": "cy2"},
+  {"from_node": "r_tip_x", "from_socket": "Value", "to_node": "roof_end", "to_socket": "x1"},
+  {"from_node": "r_tip_y", "from_socket": "Value", "to_node": "roof_end", "to_socket": "y1"},
+
+  {"from_node": "r_tip_x", "from_socket": "Value", "to_node": "roof_bot", "to_socket": "x0"},
+  {"from_node": "r_tip_y", "from_socket": "Value", "to_node": "roof_bot", "to_socket": "y0"},
+  {"from_node": "r_tip_x", "from_socket": "Value", "to_node": "roof_bot", "to_socket": "cx1"},
+  {"from_node": "r_tip_y", "from_socket": "Value", "to_node": "roof_bot", "to_socket": "cy1"},
+  {"from_node": "peak_y", "from_socket": "Value", "to_node": "roof_bot", "to_socket": "cy2"},
+  {"from_node": "peak_y", "from_socket": "Value", "to_node": "roof_bot", "to_socket": "y1"},
+
+  {"from_node": "roof_top", "from_socket": "Shape", "to_node": "roof_half", "to_socket": "A"},
+  {"from_node": "roof_end", "from_socket": "Shape", "to_node": "roof_half", "to_socket": "B"},
+  {"from_node": "roof_bot", "from_socket": "Shape", "to_node": "roof_half", "to_socket": "C"},
+  {"from_node": "roof_half", "from_socket": "Shape", "to_node": "roof_full", "to_socket": "Shape"},
+  {"from_node": "roof_full", "from_socket": "Shape", "to_node": "roof_switch", "to_socket": "Shape"},
+  {"from_node": "in_include_roof_trim", "from_socket": "Value", "to_node": "roof_switch", "to_socket": "enabled"},
+
+  {"from_node": "hw", "from_socket": "Value", "to_node": "ch_w", "to_socket": "a"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "ch_cx", "to_socket": "a"},
+  {"from_node": "peak_y", "from_socket": "Value", "to_node": "ch_cy", "to_socket": "a"},
+  {"from_node": "ch_w", "from_socket": "Value", "to_node": "chimney_rect", "to_socket": "width"},
+  {"from_node": "ch_cx", "from_socket": "Value", "to_node": "chimney_rect", "to_socket": "center_x"},
+  {"from_node": "ch_cy", "from_socket": "Value", "to_node": "chimney_rect", "to_socket": "center_y"},
+  {"from_node": "chimney_rect", "from_socket": "Shape", "to_node": "chimney_switch", "to_socket": "Shape"},
+  {"from_node": "in_include_chimney", "from_socket": "Value", "to_node": "chimney_switch", "to_socket": "enabled"},
+
+  {"from_node": "base_y", "from_socket": "Value", "to_node": "trim_y", "to_socket": "a"},
+  {"from_node": "nhw", "from_socket": "Value", "to_node": "trim_line", "to_socket": "x0"},
+  {"from_node": "trim_y", "from_socket": "Value", "to_node": "trim_line", "to_socket": "y0"},
+  {"from_node": "nhw", "from_socket": "Value", "to_node": "trim_line", "to_socket": "cx1"},
+  {"from_node": "trim_y", "from_socket": "Value", "to_node": "trim_line", "to_socket": "cy1"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "trim_line", "to_socket": "cx2"},
+  {"from_node": "trim_y", "from_socket": "Value", "to_node": "trim_line", "to_socket": "cy2"},
+  {"from_node": "hw", "from_socket": "Value", "to_node": "trim_line", "to_socket": "x1"},
+  {"from_node": "trim_y", "from_socket": "Value", "to_node": "trim_line", "to_socket": "y1"},
+
+  {"from_node": "body", "from_socket": "Shape", "to_node": "out", "to_socket": "Body"},
+  {"from_node": "roof_switch", "from_socket": "Shape", "to_node": "out", "to_socket": "Roof"},
+  {"from_node": "chimney_switch", "from_socket": "Shape", "to_node": "out", "to_socket": "Chimney"},
+  {"from_node": "trim_line", "from_socket": "Shape", "to_node": "out", "to_socket": "Trim"}
+ ]
+}

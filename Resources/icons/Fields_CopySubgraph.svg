@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="cardGrey" x1="8" y1="8" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="1" style="stop-color:#babdb6"/>
+    </linearGradient>
+    <linearGradient id="cardOrange" x1="26" y1="26" x2="56" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="0.55" style="stop-color:#f57900"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Back Aluminium Grey Subgraph Card -->
+  <rect x="8" y="8" width="28" height="26" rx="3" style="fill:url(#cardGrey);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <rect x="10" y="10" width="24" height="22" rx="2" style="fill:none;stroke:#eeeeec;stroke-width:2"/>
+  <line x1="15" y1="18" x2="27" y2="18" style="stroke:#888a85;stroke-width:2;stroke-linecap:round"/>
+  <circle cx="15" cy="18" r="2.5" style="fill:#d3d7cf;stroke:#555753;stroke-width:2"/>
+
+  <!-- Front Orange Signature Duplicated Subgraph Card -->
+  <rect x="26" y="26" width="30" height="28" rx="3" style="fill:url(#cardOrange);stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <rect x="28" y="28" width="26" height="24" rx="2" style="fill:none;stroke:#fcaf3e;stroke-width:2"/>
+
+  <!-- Mini Node Dots & Connecting Wire Inside Front Card -->
+  <path d="M 34,44 C 39,44 43,36 48,36" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 34,44 C 39,44 43,36 48,36" style="fill:none;stroke:#ffffff;stroke-width:2;stroke-linecap:round"/>
+  <circle cx="34" cy="44" r="3" style="fill:#fce94f;stroke:#321900;stroke-width:2"/>
+  <circle cx="48" cy="36" r="3" style="fill:#fce94f;stroke:#321900;stroke-width:2"/>
+</svg>

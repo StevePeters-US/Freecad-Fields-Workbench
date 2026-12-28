@@ -10,10 +10,11 @@ import FreeCAD
 import numpy as np
 from scipy.ndimage import map_coordinates
 from freecad.fields.core.sdf.sdf_field import SdfField, _transform_grid, _GLSL_APPLY_INV_MAT
+from freecad.fields.core.sdf.sdf_composer import _smooth_union_np
 
 
 # Union identity for an unsculpted SCULPT LAYER grid -- NOT the standalone
-# primitive's seed, which is default_voxel_grid()'s solid block (VOX-017).
+# primitive's seed, which is default_voxel_grid()'s solid block.
 # Large enough that min(base, VOXEL_FAR) never clips a real distance, small
 # enough to stay exact in float32.
 VOXEL_FAR = 1.0e4
@@ -27,6 +28,11 @@ VOXEL_FAR = 1.0e4
 # grow into without immediately hitting the outside-blend at the grid boundary.
 DEFAULT_FILL_FRACTION = 0.7
 
+#: Set while a normal is taken from points closer together than a cell: cubic sampling then does
+#: its sum in full precision (`to_glsl`; formula_shader sets it).
+FINE_HELPER = "fld_fine"
+_GLSL_FINE = "bool fld_fine = false;"
+
 #: Cubic sampling reads 2 nodes either side; a far node must not outweigh the surface.
 #: 8 cells equals the scene band default (fld_settings.get_voxel_band_voxels) when a
 #: scene voxel is one grid cell. A coarser bake (the interactive scale) can reach past
@@ -39,7 +45,7 @@ def default_voxel_grid(size, resolution) -> np.ndarray:
 
     The single definition of "a default field". `SdfVoxelField.__init__` uses it when
     `data is None`, which is every path that builds an unsculpted standalone grid --
-    `create_voxel_field_object` and `FldVoxelFieldProxy._build_field` both reach it that
+    `add_voxel_to_part` and `VoxelFieldNode.build` both reach it that
     way rather than keeping their own copy.
     """
     size = np.asarray(size, dtype=np.float64)
@@ -108,6 +114,19 @@ class SdfVoxelField(SdfField):
         return cls(size=size, resolution=resolution, data=sampled,
                    interpolation=interpolation, placement=placement)
 
+    def resampled(self, resolution, order=1):
+        """A copy of this field resampled to `resolution`, edits kept. Corner
+        samples map to corner samples; `order` is map_coordinates' spline order."""
+        nx, ny, nz = (int(r) for r in resolution)
+        ox, oy, oz = self.resolution
+        gu, gv, gw = np.meshgrid(np.linspace(0, ox - 1, nx), np.linspace(0, oy - 1, ny),
+                                 np.linspace(0, oz - 1, nz), indexing="ij")
+        coords = np.vstack((gu.ravel(), gv.ravel(), gw.ravel()))
+        data = map_coordinates(self.data, coords, order=order, mode="nearest")
+        return SdfVoxelField(size=self.size, resolution=(nx, ny, nz),
+                             data=data.reshape((nx, ny, nz)).astype(np.float32),
+                             interpolation=self.interpolation, placement=self.placement)
+
     def evaluate(self, point: FreeCAD.Vector) -> float:
         # Pass WORLD coordinates through: evaluate_grid owns the placement
         # transform (`_to_local_grid` is its first line). Mapping the point with
@@ -137,7 +156,7 @@ class SdfVoxelField(SdfField):
             val = self.data[ix, iy, iz]
         elif self.interpolation == "cubic":
             # Uniform cubic B-spline, NOT interpolating (prefilter=False): the same
-            # function the GLSL 8-fetch path computes (VSS-004). Clamped data -- VSS-002.
+            # function the GLSL 8-fetch path computes. Clamped data.
             coords = np.column_stack((uvw[:, 0] * (nx - 1),
                                       uvw[:, 1] * (ny - 1),
                                       uvw[:, 2] * (nz - 1))).T
@@ -234,16 +253,32 @@ class SdfVoxelField(SdfField):
         out.geometry_version = self.geometry_version
         return out
 
+    @property
+    def geometry_version(self):
+        base = getattr(self, "_base_grid", None)
+        if base is not None:
+            return base.geometry_version
+        return getattr(self, "_geom_ver", 0)
+
+    @geometry_version.setter
+    def geometry_version(self, val):
+        self._geom_ver = val
+        base = getattr(self, "_base_grid", None)
+        if base is not None:
+            base.geometry_version = val
+
     def max_erosion(self) -> float:
         """Half the shortest box dimension -- beyond that the grid holds nothing."""
         return float(np.min(self.size) * 0.5)
 
     def texture3d_key(self):
         """Cheap: no allocation, no copy. Every mutator bumps `geometry_version`."""
-        return f"vox_{self.field_uid}_{self.geometry_version}"
+        base = getattr(self, "_base_grid", None)
+        uid = base.field_uid if base is not None else self.field_uid
+        return f"vox_{uid}_{self.geometry_version}"
 
     def texture3d_data(self):
-        """The grid as an R16F volume, clipped by `_sampling_data` (VSS-004)."""
+        """The grid as an R16F volume, clipped by `_sampling_data`."""
         nx, ny, nz = self.resolution
         # GL expects x fastest; self.data is indexed [ix, iy, iz] (C order = iz
         # fastest), so transpose before flattening.
@@ -275,13 +310,24 @@ float {func_name}(vec3 p, vec3 sz, int mode, vec3 res) {{
     float val;
     if (mode == 2) {{
         // Uniform cubic B-spline from 8 trilinear fetches (GPU Gems 2, ch. 20).
-        // Must equal map_coordinates(order=3, prefilter=False) -- VSS-003.
+        // Must equal map_coordinates(order=3, prefilter=False).
         vec3 idx = floor(coord - vec3(0.5)) + vec3(0.5);
         vec3 f = coord - idx, f2 = f * f, f3 = f2 * f, omf = vec3(1.0) - f;
         vec3 w0 = omf * omf * omf / 6.0;
         vec3 w1 = (3.0 * f3 - 6.0 * f2 + vec3(4.0)) / 6.0;
         vec3 w3 = f3 / 6.0;
         vec3 w2 = vec3(1.0) - w0 - w1 - w3;
+        if (fld_fine) {{
+            // The same sum texel by texel: the hardware's filter weights have 8 bits, which
+            // shows as bands in a normal taken from points a small part of a texel apart.
+            ivec3 at = ivec3(idx) - 1, last = textureSize({tex_name}, 0) - 1;
+            vec3 w[4] = vec3[4](w0, w1, w2, w3);
+            val = 0.0;
+            for (int i = 0; i < 64; ++i) {{
+                ivec3 k = ivec3(i & 3, (i >> 2) & 3, i >> 4);
+                val += w[k.x].x * w[k.y].y * w[k.z].z * texelFetch({tex_name}, clamp(at + k, ivec3(0), last), 0).r;
+            }}
+        }} else {{
         vec3 g0 = w0 + w1, g1 = w2 + w3;
         vec3 h0 = (idx - vec3(1.0) + w1 / g0) / res;
         vec3 h1 = (idx + vec3(1.0) + w3 / g1) / res;
@@ -291,6 +337,7 @@ float {func_name}(vec3 p, vec3 sz, int mode, vec3 res) {{
         float t011 = texture({tex_name}, vec3(h0.x, h1.y, h1.z)).r, t111 = texture({tex_name}, vec3(h1.x, h1.y, h1.z)).r;
         val = g0.z * (g0.y * (g0.x * t000 + g1.x * t100) + g1.y * (g0.x * t010 + g1.x * t110))
             + g1.z * (g0.y * (g0.x * t001 + g1.x * t101) + g1.y * (g0.x * t011 + g1.x * t111));
+        }}
     }} else {{
         // mode 1 nearest: (floor(coord) + 0.5) / res == the old
         // (floor(uvw * (res - 1) + 0.5) + 0.5) / res, since coord is that sum; mode 0
@@ -305,6 +352,7 @@ float {func_name}(vec3 p, vec3 sz, int mode, vec3 res) {{
     return val;
 }}
 """
+        ctx.add_custom_helper(FINE_HELPER, _GLSL_FINE)
         ctx.add_custom_helper(func_name, helper_body)
 
         if self.inv_matrix is not None:
@@ -352,8 +400,7 @@ float {func_name}(vec3 p, vec3 sz, int mode, vec3 res) {{
         sub = self.data[i0[0]:i1[0], i0[1]:i1[1], i0[2]:i1[2]]
         if operation == "add":
             if smooth_k > 0.0:
-                h = np.clip(0.5 + 0.5 * (other - sub) / smooth_k, 0.0, 1.0)
-                out = (1.0 - h) * other + h * sub - smooth_k * h * (1.0 - h)
+                out = _smooth_union_np(sub, other, smooth_k)
             else:
                 out = np.minimum(sub, other)
         elif operation == "cut":
@@ -585,7 +632,7 @@ float {func_name}(vec3 p, vec3 sz, int mode, vec3 res) {{
                     fld_logger.debug(f"voxel_field: measured Lipschitz {lip:.3f} after redistance")
 
     def preferred_scene_resolution(self, scene_extent) -> int:
-        """SB-033: Returns the scene-volume resolution along the longest axis at which one scene
+        """Returns the scene-volume resolution along the longest axis at which one scene
         voxel is no larger than one grid voxel."""
         spacing = self.size / np.maximum(np.array(self.resolution) - 1, 1)
         grid_vox = float(np.min(spacing))

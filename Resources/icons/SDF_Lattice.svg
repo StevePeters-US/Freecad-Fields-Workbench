@@ -1,31 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <radialGradient id="latticeGrad" cx="30%" cy="30%" r="70%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#e0e0e0"/>
-        </radialGradient>
-    </defs>
-    <!-- Deformed shape inside -->
-    <path d="M 22 22 C 22 22, 32 14, 42 22 C 42 22, 50 32, 42 42 C 42 42, 32 50, 22 42 C 22 42, 14 32, 22 22 Z" style="fill:url(#latticeGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    
-    <!-- Lattice lines (grid) enclosing/deforming the shape -->
-    <!-- Outer frame -->
-    <path d="M 12 12 C 32 8, 32 8, 52 12 C 56 32, 56 32, 52 52 C 32 56, 32 56, 12 52 C 8 32, 8 32, 12 12 Z" style="fill:none;stroke:#ffaa00;stroke-width:1.5;stroke-dasharray:2,2"/>
-    
-    <!-- Interior grid lines -->
-    <path d="M 25 10 C 27 30, 27 30, 25 54" style="fill:none;stroke:#ffaa00;stroke-width:1"/>
-    <path d="M 39 10 C 37 30, 37 30, 39 54" style="fill:none;stroke:#ffaa00;stroke-width:1"/>
-    <path d="M 10 25 C 30 27, 30 27, 54 25" style="fill:none;stroke:#ffaa00;stroke-width:1"/>
-    <path d="M 10 39 C 30 37, 30 37, 54 39" style="fill:none;stroke:#ffaa00;stroke-width:1"/>
-    
-    <!-- Control points (small circles at grid intersections) -->
-    <circle cx="12" cy="12" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="32" cy="10" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="52" cy="12" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="10" cy="32" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="32" cy="32" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="54" cy="32" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="12" cy="52" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="32" cy="54" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
-    <circle cx="52" cy="52" r="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <radialGradient id="latBody" cx="26" cy="28" r="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </radialGradient>
+  </defs>
+  <!-- Deformed Blue Solid Inside Lattice (distinct from Cage patch faces) -->
+  <path d="M 16,36 C 16,22 28,16 46,12 C 44,28 44,42 40,50 C 30,54 16,48 16,36 Z" style="fill:url(#latBody);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 18,36 C 18,24 29,18 44,15 C 42,29 42,41 38,48 C 30,51 18,46 18,36 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 3x3 FFD Lattice Grid Lines (Flared Top-Right Corner) -->
+  <path d="M 12,18 L 32,16 L 54,10 M 12,36 L 32,34 L 50,32 M 12,52 L 32,52 L 48,52 M 12,18 L 12,52 M 32,16 L 32,52 M 54,10 L 50,32 L 48,52" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round;stroke-linejoin:round"/>
+  <path d="M 12,18 L 32,16 L 54,10 M 12,36 L 32,34 L 50,32 M 12,52 L 32,52 L 48,52 M 12,18 L 12,52 M 32,16 L 32,52 M 54,10 L 50,32 L 48,52" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Lattice Control Points -->
+  <circle cx="12" cy="18" r="3" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2"/>
+  <circle cx="32" cy="16" r="3" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2"/>
+  <circle cx="12" cy="36" r="3" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2"/>
+  <circle cx="32" cy="34" r="3" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2"/>
+  <circle cx="50" cy="32" r="3" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2"/>
+  <circle cx="12" cy="52" r="3" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2"/>
+  <circle cx="32" cy="52" r="3" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2"/>
+  <circle cx="48" cy="52" r="3" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2"/>
+  <!-- Pulled Active Corner Point -->
+  <circle cx="54" cy="10" r="5" style="fill:#f57900;stroke:#321900;stroke-width:2"/>
+  <circle cx="53" cy="9" r="2" style="fill:#ffffff;stroke:none"/>
 </svg>

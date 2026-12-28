@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="faceTop" x1="14" y1="10" x2="46" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="1" style="stop-color:#3465a4"/>
+    </linearGradient>
+    <linearGradient id="faceLeft" x1="10" y1="20" x2="32" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+    <linearGradient id="faceRight" x1="32" y1="20" x2="50" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+  <!-- 3 Meeting Blue Modify Quad Faces of Zoomed Isometric Cage Corner -->
+  <path d="M 32,24 L 10,18 L 10,46 L 32,54 Z" style="fill:url(#faceLeft);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 32,24 L 50,16 L 50,44 L 32,54 Z" style="fill:url(#faceRight);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 32,24 L 10,18 L 28,10 L 50,16 Z" style="fill:url(#faceTop);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight on Top and Left Quad Faces -->
+  <path d="M 32,22 L 14,17 L 28,12 L 46,16 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 12,21 L 12,45 L 30,52" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Bold Orange Cage Edges -->
+  <path d="M 10,18 L 32,24 L 50,16 M 32,24 L 32,54 M 10,18 L 10,46 L 32,54 L 50,44 L 50,16" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round;stroke-linejoin:round"/>
+  <path d="M 10,18 L 32,24 L 50,16 M 32,24 L 32,54 M 10,18 L 10,46 L 32,54 L 50,44 L 50,16" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Secondary Corner Vertices -->
+  <circle cx="10" cy="18" r="3" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="50" cy="16" r="3" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="32" cy="54" r="3" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <!-- Upward-Right Transform Gizmo Arrow Pulling Apex Vertex -->
+  <path d="M 34,22 L 50,10" style="fill:none;stroke:#0b1521;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 34,22 L 50,10" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linecap:round"/>
+  <polygon points="56,6 45,8 52,16" style="fill:#fce94f;stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Large Selected Orange Apex Vertex -->
+  <circle cx="32" cy="24" r="5" style="fill:#f57900;stroke:#321900;stroke-width:2"/>
+  <circle cx="31" cy="23" r="2" style="fill:#ffffff;stroke:none"/>
+</svg>

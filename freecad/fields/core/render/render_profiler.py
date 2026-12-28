@@ -24,20 +24,25 @@ class RenderProfiler:
     """
     # voxel_bake is split by KIND, not merged: a full bake and a region rebake
     # are the same call costing wildly different amounts, and which one a drag
-    # gets is the open question (SceneVolume.ensure remaps the world->voxel
-    # mapping whenever the scene box grows, and bake() then refuses a region).
+    # gets is the open question (a refitted field's volume remaps its world->voxel
+    # mapping, and bake_fields then bakes that field in full).
     # One averaged column cannot answer it; two counts and two averages can.
     # `inherited_queue` is first because it is not our cost: it is the host's
     # queued drawing, drained at a known point so that no pass below inherits
     # it. Before it existed, Pass 4 -- the only unthrottled pass, and so usually
-    # the first to glFinish -- was billed for all of it (LE-001).
+    # the first to glFinish -- was billed for all of it.
     _STAGES = [
         "inherited_queue",
         "callback_total", "ssbo_pack",
         "tex3d_upload", "voxel_bake", "voxel_bake_full", "voxel_bake_region",
         "pass1_dispatch", "pass2_ssao", "pass3_blur", "pass4_composite",
         "rebuild_total", "rebuild_compile", "rebuild_shadergen",
+        # GL timer queries (gpu_pass_timer): GPU time, read a frame late.
+        "pass1_gpu", "pass2_gpu", "pass3_gpu", "pass4_gpu", "frame_gpu",
     ]
+
+    #: Per-stage samples kept for a session median; the newest this many.
+    SESSION_SAMPLES = 256
 
     def __init__(self):
         self.reset()
@@ -56,12 +61,22 @@ class RenderProfiler:
         self._s_totals = {}
         self._s_counts = {}
         self._s_frames = 0
+        self._s_samples = {}
 
     def session_snapshot(self):
         """(totals, counts, frames) accumulated since the last session_reset."""
         return dict(self._s_totals), dict(self._s_counts), self._s_frames
 
+    def session_samples(self, stage):
+        """Each value `stage` was given since the last session_reset, oldest first
+        (at most SESSION_SAMPLES), so a caller can take a median, not only a mean."""
+        return list(self._s_samples.get(stage, ()))
+
     def add(self, stage, seconds):
+        samples = self._s_samples.setdefault(stage, [])
+        samples.append(seconds)
+        if len(samples) > self.SESSION_SAMPLES:
+            del samples[0]
         self._totals[stage] = self._totals.get(stage, 0.0) + seconds
         self._counts[stage] = self._counts.get(stage, 0) + 1
         self._s_totals[stage] = self._s_totals.get(stage, 0.0) + seconds

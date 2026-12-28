@@ -65,12 +65,25 @@ class PointCreator(NURBSPrimitiveCreator):
             hit_desc = getattr(self, "_last_hit_desc", "Unknown")
             # fld_logger.info(f"Placing point at: ({pt.x:.2f}, {pt.y:.2f}, {pt.z:.2f}) on {hit_desc}")
 
-            self.update_active_object("point", {"Position": pt, "debug_pt": pt})
-
-            if self._active_obj:
-                self._active_obj.Label = "Point"
-                self.created_points.append(self._active_obj.Name)
+            # One "Create Point" step per click. Nothing else may open a transaction while
+            # this one is open (a nested openTransaction commits ours early).
+            doc = self.doc or FreeCAD.ActiveDocument
+            if not self.created_points:
+                self._mark_undo_base(doc)     # the session's first click: Cancel undoes back to here
+            doc.openTransaction("Create Point")
+            try:
+                self.update_active_object("point", {"Position": pt, "debug_pt": pt})
+            except Exception:
+                doc.abortTransaction()
                 self._active_obj = None
+                raise
+            if not self._active_obj:
+                doc.abortTransaction()
+                return False
+            self._active_obj.Label = "Point"
+            self.created_points.append(self._active_obj.Name)
+            self._active_obj = None
+            doc.commitTransaction()
 
             # Permanent sphere at committed position
             fld_pt = FldPoint(pt)
@@ -87,7 +100,7 @@ class PointCreator(NURBSPrimitiveCreator):
         if pt:
             pt = self.resolve_world_point(event_dict, base_pt=pt)
         if pt:
-            self.update_active_object("point", {"Position": pt, "debug_pt": pt})
+            # The Coin cursor only: no document object exists before a click.
             if self._cursor_fld_pt is None:
                 self._cursor_fld_pt = FldPoint(pt)
                 self._cursor_fld_pt.draw_point(self.points_root, self._compute_handle_radius(ref_pt=pt))
@@ -95,43 +108,20 @@ class PointCreator(NURBSPrimitiveCreator):
                 self._cursor_fld_pt.position = pt
                 self._cursor_fld_pt.update_draw(radius=self._compute_handle_radius(ref_pt=pt))
 
-    def _do_finish(self):
-        """Clean up the active preview point so it is not committed in the document."""
-        if self._active_obj:
-            doc = self.doc or FreeCAD.ActiveDocument
-            obj_name = self._active_obj.Name
-            if doc:
-                def _deferred_remove(d=doc, n=obj_name):
-                    try:
-                        d.removeObject(n)
-                        d.recompute()
-                    except Exception as e:
-                        fld_logger.debug(f"PointCreator._do_finish: Failed to remove active preview object: {e}")
-                QtCore.QTimer.singleShot(0, _deferred_remove)
-            self._active_obj = None
-
     def cancel_points(self):
+        """Cancel: undo the session's "Create Point" steps, so the document and its undo list
+        are as the session found them."""
         doc = self.doc or FreeCAD.ActiveDocument
         if doc:
-            pt_names = list(self.created_points)
-            active_name = self._active_obj.Name if self._active_obj else None
-            def _deferred_remove(d=doc, names=pt_names, active=active_name):
-                for pt_name in names:
+            self._undo_to_base(doc)
+            # A document with no undo list can't undo: write what is left of the session away.
+            for pt_name in self.created_points:
+                if doc.getObject(pt_name) is not None:
                     try:
-                        d.removeObject(pt_name)
+                        doc.removeObject(pt_name)
                     except Exception as e:
                         fld_logger.error(f"Failed to remove point {pt_name}: {e}")
-                if active:
-                    try:
-                        d.removeObject(active)
-                    except Exception as e:
-                        fld_logger.debug(f"PointCreator.cancel_points: Failed to remove active object: {e}")
-                d.recompute()
-            QtCore.QTimer.singleShot(0, _deferred_remove)
-            self._active_obj = None
-
         self.created_points.clear()
-        self._finished = True # prevent terminate from trying to remove again
         self.terminate()
 
     def cancel(self):

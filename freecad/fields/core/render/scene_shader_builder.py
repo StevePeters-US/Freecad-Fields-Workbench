@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """Single builder for compiled scene shaders and scene metadata.
 
-Extracted from FldSceneVoxelRenderer (RS-012). Replaces seven parallel list
+Extracted from FldSceneVoxelRenderer. Replaces seven parallel list
 attributes with a single CompiledScene object.
 """
 from dataclasses import dataclass, field
 from typing import List, Tuple, Any, Dict
 import FreeCAD
+
+from freecad.fields.core.render.field_appearance import SurfaceLook
 
 
 @dataclass
@@ -17,14 +19,15 @@ class CompiledField:
     bbox_max: Any
     is_subtractive: bool
     vis_alpha: float
-    shape_color: Tuple[float, float, float]
     selection_color: Tuple[float, float, float]
-    specular: Tuple[float, float, float, float]  # (sr, sg, sb, exponent)
-    # Matcap row, see FieldAppearance.matcap. Defaults mean "off": layer < 0 keeps
-    # the directional light.
-    matcap_layer: float = -1.0
-    matcap_uv_source: float = 0.0
-    matcap_ao_bypass: float = 0.0
+    # {surface id: ((position, (r, g, b)), ...)}, FieldAppearance.surface_ramps.
+    surface_ramps: Dict[int, tuple] = field(default_factory=dict)
+    # {surface id: SurfaceLook}, FieldAppearance.surface_looks; an id not listed here takes
+    # `default_look`.
+    surface_looks: Dict[int, SurfaceLook] = field(default_factory=dict)
+    default_look: SurfaceLook = SurfaceLook()
+    # A ghost cutter or a glass node: drawn from the overlay volume.
+    is_overlay: bool = False
 
 
 @dataclass
@@ -49,11 +52,11 @@ class SceneShaderBuilder:
                 bbox_max=d["bbox_max"],
                 is_subtractive=d["is_subtractive"],
                 vis_alpha=d["vis_alpha"],
-                shape_color=d["shape_color"],
                 selection_color=d["selection_color"],
-                specular=d["specular"],
-                **dict(zip(("matcap_layer", "matcap_uv_source",
-                            "matcap_ao_bypass"), d["matcap"])),
+                surface_ramps=d.get("surface_ramps", {}),
+                surface_looks=d.get("surface_looks", {}),
+                default_look=d["default_look"],
+                is_overlay=d.get("is_overlay", False),
             )
             compiled_fields.append(cf)
 

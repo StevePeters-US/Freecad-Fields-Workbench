@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="disc" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="0.55" style="stop-color:#d3d7cf"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+    <linearGradient id="letter" x1="24" y1="14" x2="40" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </linearGradient>
+  </defs>
+  <!-- The disc, its 2 px highlight, and an orange "i" -->
+  <circle cx="32" cy="32" r="25" style="fill:url(#disc);stroke:#2e3436;stroke-width:2"/>
+  <circle cx="32" cy="32" r="23" style="fill:none;stroke:#eeeeec;stroke-width:2"/>
+  <circle cx="32" cy="19" r="5" style="fill:url(#letter);stroke:#321900;stroke-width:2"/>
+  <path d="M 26,28 L 36,28 L 36,44 L 40,44 L 40,50 L 24,50 L 24,44 L 28,44 L 28,34 L 26,34 Z" style="fill:url(#letter);stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+</svg>

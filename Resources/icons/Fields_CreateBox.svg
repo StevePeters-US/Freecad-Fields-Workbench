@@ -1,14 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <radialGradient id="boxGrad" cx="30%" cy="30%" r="70%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#e0e0e0"/>
-        </radialGradient>
-    </defs>
-    <!-- Left Face -->
-    <polygon points="32,54 14,44 14,24 32,34" style="fill:#b0b0b0;stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Right Face (Gradient Fill) -->
-    <polygon points="32,54 50,44 50,24 32,34" style="fill:url(#boxGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Top Face (Highlight) -->
-    <polygon points="32,34 50,24 32,14 14,24" style="fill:#ffffff;stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="topFace" x1="14" y1="12" x2="50" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="1" style="stop-color:#edd400"/>
+    </linearGradient>
+    <linearGradient id="leftFace" x1="10" y1="22" x2="32" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#edd400"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+    <linearGradient id="rightFace" x1="32" y1="26" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#c4a000"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+  </defs>
+  <!-- Faces -->
+  <polygon points="32,8 54,20 32,32 10,20" style="fill:url(#topFace);stroke:none"/>
+  <polygon points="10,20 32,32 32,56 10,44" style="fill:url(#leftFace);stroke:none"/>
+  <polygon points="32,32 54,20 54,44 32,56" style="fill:url(#rightFace);stroke:none"/>
+  <!-- 2px Inner Highlight inside Silhouette -->
+  <polygon points="32,10 52,21 52,43 32,54 12,43 12,21" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linejoin:round"/>
+  <polyline points="12,21 32,32 52,21" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linejoin:round"/>
+  <line x1="32" y1="32" x2="32" y2="54" style="stroke:#fce94f;stroke-width:2;stroke-linecap:round"/>
+  <!-- 2px Dark Family Outline + Creases -->
+  <polygon points="32,8 54,20 54,44 32,56 10,44 10,20" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <polyline points="10,20 32,32 54,20" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <line x1="32" y1="32" x2="32" y2="56" style="stroke:#302b00;stroke-width:2;stroke-linecap:round"/>
 </svg>

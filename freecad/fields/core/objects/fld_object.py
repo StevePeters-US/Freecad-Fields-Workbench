@@ -2,16 +2,9 @@
 """
 core/objects/fld_object.py
 
-Core Fields document object. Uses Part::FeaturePython for native
-NURBS/BRep rendering.
-
-Factory
--------
-    obj = create_fld_object("Box", shape_type="sdf")   # or "curve", "point", "surface"
-    obj.Proxy.SdfField = SdfBoxField(...)              # an "sdf" object starts with no field
-
-The Proxy.execute() reads parametric properties and calls build_shape() to 
-generate the native BRep geometry.
+Helpers shared by Fields document objects: display tolerance, shaded display mode,
+post-create finalisation and the preference refresh. Objects are created by
+create_sdf_graph_object (SDF) and the graph geometry access modules (curves, points).
 """
 
 import FreeCAD
@@ -25,59 +18,6 @@ except ImportError:
 from freecad.fields.core import fld_logger
 from freecad.fields.core.fld_settings import get_line_width, get_point_size, get_show_wireframe
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Factory
-# ─────────────────────────────────────────────────────────────────────────────
-
-def create_fld_object(name, shape_type, params=None, placement=None):
-    """
-    Create a Fields object (Part::FeaturePython).
-    """
-    from freecad.fields.core import fld_logger
-    from freecad.fields.core.objects.fld_object_proxy import FldObjectProxy
-    from freecad.fields.core.objects.fld_view_provider import FldViewProvider
-
-    doc = FreeCAD.activeDocument()
-    if not doc:
-        doc = FreeCAD.newDocument()
-
-    try:
-        # fld_logger.debug(f"create_fld_object: name={name}, type={shape_type}, has_placement={placement is not None}")
-        obj = doc.addObject("Part::FeaturePython", name)
-        FldObjectProxy(obj, shape_type, params, placement=placement)
-
-        if FreeCAD.GuiUp:
-            FldViewProvider(obj.ViewObject)
-            if hasattr(obj, "ViewObject") and obj.ViewObject:
-                try:
-                    obj.ViewObject.Visibility = True
-                except Exception as e:
-                    fld_logger.debug(f"create_fld_object: Failed to set visibility for {name}: {e}")
-        
-
-        # Marked dirty, not recomputed. The recompute belongs to the caller --
-        # see finalize_new_object() for why (IF-016).
-        obj.touch()
-
-        # Appearance that does not need a computed Shape.
-        if hasattr(obj, "ViewObject") and obj.ViewObject:
-            # Orange for every Fields object regardless of Group. Subtractive state is
-            # shown by the crosshatch (see voxel_march_shader.py), not by hue, so
-            # this is a default the user is free to overwrite and nothing writes
-            # ShapeColor again after creation.
-            from freecad.fields.core.render.field_appearance import DEFAULT_ADDITIVE_COLOR
-            obj.ViewObject.ShapeColor = DEFAULT_ADDITIVE_COLOR
-            obj.ViewObject.LineWidth = get_line_width()
-            obj.ViewObject.PointSize = get_point_size()
-
-        return obj
-        
-    except Exception:
-        from freecad.fields.core import fld_logger
-        fld_logger.exception(f"create_fld_object FAILED for {name}")
-        return None
-
-
 def apply_display_tolerance(obj, max_sag_mm):
     """Draw `obj` to an absolute chord sag in millimetres instead of a size fraction.
 
@@ -86,8 +26,8 @@ def apply_display_tolerance(obj, max_sag_mm):
     slice that is 0.6 mm of allowed chord sag -- an order of magnitude coarser than
     anything this workbench fits, and coarse enough that a curve fitted to 0.05 mm is
     drawn as a polygon. The faceting is not merely ugly: the display breaks the
-    polyline at every control point, because `FldCurve._build_from_points` knots the
-    spline with multiplicity 3 there, so the drawn corners land exactly where a real
+    polyline at every control point, because the curve is drawn as a chain of Bezier
+    segments (`geometry_values.py`), so the drawn corners land exactly where a real
     tangent break would and there is no way to tell the two apart by looking.
 
     `AngularDeflection` (default 28.5 degrees) is the other half of the same budget
@@ -125,7 +65,7 @@ def apply_display_tolerance(obj, max_sag_mm):
 
 
 def apply_shaded_display_mode(obj):
-    """Put an sdf/surface object into "Shaded" display mode.
+    """Put an sdf object into "Shaded" display mode.
 
     Only works *after* a recompute. The enumeration comes from Part's view
     provider and stays empty while Shape is empty, which is why FldViewProvider
@@ -133,7 +73,7 @@ def apply_shaded_display_mode(obj):
     """
     from freecad.fields.core import fld_logger
     vobj = getattr(obj, "ViewObject", None) if obj else None
-    if not vobj or getattr(obj, "ShapeType", None) not in ("sdf", "surface"):
+    if not vobj or getattr(obj, "ShapeType", None) not in ("sdf",):
         return
     try:
         vobj.DisplayMode = "Shaded"
@@ -144,10 +84,10 @@ def apply_shaded_display_mode(obj):
 def finalize_new_object(obj):
     """Recompute, select, frame and shade a newly created object.
 
-    create_fld_object() deliberately does none of this. It is reached from tool
+    Object creation deliberately does none of this. It is reached from tool
     drag paths as well as from commands, and recomputing -- let alone calling
     updateGui() and zooming the camera -- inside an event callback is the
-    re-entrancy hazard U4 exists to prevent (IF-016). Commands that create an
+    re-entrancy hazard U4 exists to prevent. Commands that create an
     object in Activated() call this straight afterwards; tools recompute on
     their own drag tick and call apply_shaded_display_mode() at commit.
 

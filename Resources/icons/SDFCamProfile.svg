@@ -1,16 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <!-- Workpiece (Part) at the bottom -->
-    <path d="M 12 42 A 20 20 0 0 1 52 42 L 52 56 L 12 56 Z" style="fill:#e0e0e0;stroke:#000000;stroke-width:2;stroke-linejoin:round"/>
-    
-    <!-- Offset Toolpath layers -->
-    <!-- First layer (dashed) -->
-    <path d="M 6 36 A 26 26 0 0 1 58 36" style="fill:none;stroke:#ffaa00;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:4,3"/>
-    <!-- Second layer (solid cutter center path) -->
-    <path d="M 10 32 A 22 22 0 0 1 42 22" style="fill:none;stroke:#ffaa00;stroke-width:2.5;stroke-linecap:round"/>
-
-    <!-- Cutter Tool (Ball-end mill) touching the second layer at (42, 22) -->
-    <!-- Tool center at (42, 18), radius 4, so bottom touch point is (42, 22) -->
-    <path d="M 38 6 L 38 18 A 4 4 0 0 0 46 18 L 46 6 Z" style="fill:#ffffff;stroke:#000000;stroke-width:2;stroke-linejoin:round"/>
-    <!-- Cutter center line -->
-    <path d="M 42 3 L 42 18" style="fill:none;stroke:#ffaa00;stroke-width:1;stroke-dasharray:2,2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="stockGrey" x1="8" y1="38" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="0.5" style="stop-color:#d3d7cf"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+    <linearGradient id="endmillBlue" x1="26" y1="8" x2="38" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="0.55" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+  <!-- Stepped Aluminium Grey Machined Stock Block -->
+  <path d="M 8 38 H 18 V 48 H 46 V 38 H 56 V 56 H 8 Z" style="fill:url(#stockGrey);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 10 54 V 40 H 16 V 50 H 48 V 40 H 54 V 54 Z" style="fill:none;stroke:#eeeeec;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Orange Signature Stepped Toolpath Pass + Feed Arrow -->
+  <path d="M 10 34 H 22 V 44 H 42 V 34 H 50" style="fill:none;stroke:#321900;stroke-width:4;stroke-linejoin:round;stroke-linecap:round"/>
+  <path d="M 10 34 H 22 V 44 H 42 V 34 H 50" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+  <polygon points="48,30 55,34 48,38" style="fill:#fcaf3e;stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Vertical Blue Modify Fluted CNC Endmill Cutter -->
+  <path d="M 26 8 H 38 V 32 L 35 34 H 29 L 26 32 Z" style="fill:url(#endmillBlue);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <line x1="28" y1="10" x2="28" y2="30" style="stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <line x1="26" y1="16" x2="38" y2="12" style="stroke:#0b1521;stroke-width:2;stroke-linecap:round"/>
+  <line x1="26" y1="24" x2="38" y2="20" style="stroke:#0b1521;stroke-width:2;stroke-linecap:round"/>
+  <line x1="28" y1="32" x2="38" y2="28" style="stroke:#0b1521;stroke-width:2;stroke-linecap:round"/>
 </svg>

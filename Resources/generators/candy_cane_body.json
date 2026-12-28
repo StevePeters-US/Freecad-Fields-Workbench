@@ -1,0 +1,298 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/candy_cane_body",
+  "name": "Candy Cane Body",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Outline"
+  ],
+  "description": "Reusable J-hook candy cane silhouette assembled from rounded shaft, semicircular hook ring, and rounded tip drop."
+ },
+ "nodes": [
+  {
+   "id": "in_cane_thickness",
+   "type": "graph_input_number",
+   "params": {"name": "cane_thickness", "label": "Thickness", "default": 0.16, "min": 0.08, "max": 0.26, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting cane_thickness."
+  },
+  {
+   "id": "in_hook_radius",
+   "type": "graph_input_number",
+   "params": {"name": "hook_radius", "label": "Hook Radius", "default": 0.17, "min": 0.1, "max": 0.28, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting hook_radius."
+  },
+  {
+   "id": "in_shaft_length",
+   "type": "graph_input_number",
+   "params": {"name": "shaft_length", "label": "Shaft Length", "default": 0.62, "min": 0.3, "max": 0.85, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting shaft_length."
+  },
+  {
+   "id": "half_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-340.0, -40.0],
+   "comment": "Half cane thickness."
+  },
+  {
+   "id": "min_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.58},
+   "visible": true,
+   "pos": [-340.0, 60.0],
+   "comment": "Minimum hook centerline radius (0.58 * cane_thickness)."
+  },
+  {
+   "id": "r",
+   "type": "math_2d",
+   "params": {"operation": "max"},
+   "visible": true,
+   "pos": [-140.0, 100.0],
+   "comment": "Effective hook centerline radius."
+  },
+  {
+   "id": "neg_r",
+   "type": "math_2d",
+   "params": {"operation": "neg"},
+   "visible": true,
+   "pos": [60.0, 100.0],
+   "comment": "Left hook tip X (-r)."
+  },
+  {
+   "id": "hook_cy",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-340.0, 240.0],
+   "comment": "Hook center Y (0.5 * shaft_length)."
+  },
+  {
+   "id": "r_out",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [60.0, -40.0],
+   "comment": "Outer hook arc radius (r + half_w)."
+  },
+  {
+   "id": "r_in_raw",
+   "type": "math_2d",
+   "params": {"operation": "sub"},
+   "visible": true,
+   "pos": [60.0, 20.0],
+   "comment": "Raw inner hook arc radius (r - half_w)."
+  },
+  {
+   "id": "r_in",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 0.01},
+   "visible": true,
+   "pos": [240.0, 20.0],
+   "comment": "Clamped inner hook arc radius (>= 0.01)."
+  },
+  {
+   "id": "shaft_h",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-140.0, 240.0],
+   "comment": "Total shaft rounded-rect height (shaft_length + cane_thickness)."
+  },
+  {
+   "id": "tip_drop",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.45},
+   "visible": true,
+   "pos": [60.0, 200.0],
+   "comment": "Short straight drop on the hook tip (0.45 * r)."
+  },
+  {
+   "id": "tip_h",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [240.0, 200.0],
+   "comment": "Total tip drop rounded-rect height (tip_drop + cane_thickness)."
+  },
+  {
+   "id": "tip_half_drop",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [240.0, 280.0],
+   "comment": "Half of tip_drop."
+  },
+  {
+   "id": "tip_cy",
+   "type": "math_2d",
+   "params": {"operation": "sub"},
+   "visible": true,
+   "pos": [420.0, 280.0],
+   "comment": "Center Y of the left hook tip drop (hook_cy - 0.5 * tip_drop)."
+  },
+  {
+   "id": "mask_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 2.4},
+   "visible": true,
+   "pos": [240.0, -120.0],
+   "comment": "Width of lower half-plane clip rectangle."
+  },
+  {
+   "id": "mask_h",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 2.0},
+   "visible": true,
+   "pos": [240.0, -60.0],
+   "comment": "Height of lower half-plane clip rectangle."
+  },
+  {
+   "id": "mask_cy",
+   "type": "math_2d",
+   "params": {"operation": "sub"},
+   "visible": true,
+   "pos": [420.0, -100.0],
+   "comment": "Center Y of lower half-plane clip rectangle (hook_cy - r_out)."
+  },
+  {
+   "id": "hook_outer",
+   "type": "circle",
+   "params": {"center_x": 0.0, "filled": false},
+   "visible": true,
+   "pos": [620.0, -160.0],
+   "comment": "Outer circle of the top J-hook."
+  },
+  {
+   "id": "hook_inner",
+   "type": "circle",
+   "params": {"center_x": 0.0, "filled": false},
+   "visible": true,
+   "pos": [620.0, -40.0],
+   "comment": "Inner cutout circle of the top J-hook."
+  },
+  {
+   "id": "hook_ring",
+   "type": "combine_2d",
+   "params": {"operation": "cut"},
+   "visible": true,
+   "pos": [860.0, -120.0],
+   "comment": "Full circular ring for the J-hook."
+  },
+  {
+   "id": "lower_mask",
+   "type": "rectangle",
+   "params": {"center_x": 0.0, "filled": false},
+   "visible": true,
+   "pos": [620.0, 80.0],
+   "comment": "Lower half-plane mask below hook_cy."
+  },
+  {
+   "id": "hook_arch",
+   "type": "combine_2d",
+   "params": {"operation": "cut"},
+   "visible": true,
+   "pos": [1100.0, -60.0],
+   "comment": "Upper 180-degree semicircular hook arch."
+  },
+  {
+   "id": "shaft_rect",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_y": 0.0, "arc_steps": 8, "filled": false},
+   "visible": true,
+   "pos": [620.0, 220.0],
+   "comment": "Straight vertical shaft with rounded endcaps."
+  },
+  {
+   "id": "tip_rect",
+   "type": "rounded_rectangle_2d",
+   "params": {"arc_steps": 8, "filled": false},
+   "visible": true,
+   "pos": [620.0, 360.0],
+   "comment": "Short left hook tip drop with rounded endcap."
+  },
+  {
+   "id": "body_1",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [1340.0, 60.0],
+   "comment": "Unions the semicircular hook arch with the vertical shaft."
+  },
+  {
+   "id": "body_all",
+   "type": "combine_2d",
+   "params": {"operation": "union"},
+   "visible": true,
+   "pos": [1580.0, 140.0],
+   "comment": "Unions the hook+shaft with the left hook tip drop."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Outline"]},
+   "visible": true,
+   "pos": [1820.0, 140.0],
+   "comment": "Emits the closed candy cane J-hook silhouette."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "half_w", "to_socket": "a"},
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "min_r", "to_socket": "a"},
+  {"from_node": "min_r", "from_socket": "Value", "to_node": "r", "to_socket": "a"},
+  {"from_node": "in_hook_radius", "from_socket": "Value", "to_node": "r", "to_socket": "b"},
+  {"from_node": "r", "from_socket": "Value", "to_node": "neg_r", "to_socket": "a"},
+  {"from_node": "in_shaft_length", "from_socket": "Value", "to_node": "hook_cy", "to_socket": "a"},
+  {"from_node": "r", "from_socket": "Value", "to_node": "r_out", "to_socket": "a"},
+  {"from_node": "half_w", "from_socket": "Value", "to_node": "r_out", "to_socket": "b"},
+  {"from_node": "r", "from_socket": "Value", "to_node": "r_in_raw", "to_socket": "a"},
+  {"from_node": "half_w", "from_socket": "Value", "to_node": "r_in_raw", "to_socket": "b"},
+  {"from_node": "r_in_raw", "from_socket": "Value", "to_node": "r_in", "to_socket": "a"},
+  {"from_node": "in_shaft_length", "from_socket": "Value", "to_node": "shaft_h", "to_socket": "a"},
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "shaft_h", "to_socket": "b"},
+  {"from_node": "r", "from_socket": "Value", "to_node": "tip_drop", "to_socket": "a"},
+  {"from_node": "tip_drop", "from_socket": "Value", "to_node": "tip_h", "to_socket": "a"},
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "tip_h", "to_socket": "b"},
+  {"from_node": "tip_drop", "from_socket": "Value", "to_node": "tip_half_drop", "to_socket": "a"},
+  {"from_node": "hook_cy", "from_socket": "Value", "to_node": "tip_cy", "to_socket": "a"},
+  {"from_node": "tip_half_drop", "from_socket": "Value", "to_node": "tip_cy", "to_socket": "b"},
+  {"from_node": "r_out", "from_socket": "Value", "to_node": "mask_w", "to_socket": "a"},
+  {"from_node": "r_out", "from_socket": "Value", "to_node": "mask_h", "to_socket": "a"},
+  {"from_node": "hook_cy", "from_socket": "Value", "to_node": "mask_cy", "to_socket": "a"},
+  {"from_node": "r_out", "from_socket": "Value", "to_node": "mask_cy", "to_socket": "b"},
+  {"from_node": "r_out", "from_socket": "Value", "to_node": "hook_outer", "to_socket": "radius"},
+  {"from_node": "hook_cy", "from_socket": "Value", "to_node": "hook_outer", "to_socket": "center_y"},
+  {"from_node": "r_in", "from_socket": "Value", "to_node": "hook_inner", "to_socket": "radius"},
+  {"from_node": "hook_cy", "from_socket": "Value", "to_node": "hook_inner", "to_socket": "center_y"},
+  {"from_node": "hook_outer", "from_socket": "Shape", "to_node": "hook_ring", "to_socket": "A"},
+  {"from_node": "hook_inner", "from_socket": "Shape", "to_node": "hook_ring", "to_socket": "B"},
+  {"from_node": "mask_w", "from_socket": "Value", "to_node": "lower_mask", "to_socket": "width"},
+  {"from_node": "mask_h", "from_socket": "Value", "to_node": "lower_mask", "to_socket": "height"},
+  {"from_node": "mask_cy", "from_socket": "Value", "to_node": "lower_mask", "to_socket": "center_y"},
+  {"from_node": "hook_ring", "from_socket": "Shape", "to_node": "hook_arch", "to_socket": "A"},
+  {"from_node": "lower_mask", "from_socket": "Shape", "to_node": "hook_arch", "to_socket": "B"},
+  {"from_node": "r", "from_socket": "Value", "to_node": "shaft_rect", "to_socket": "center_x"},
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "shaft_rect", "to_socket": "width"},
+  {"from_node": "shaft_h", "from_socket": "Value", "to_node": "shaft_rect", "to_socket": "height"},
+  {"from_node": "half_w", "from_socket": "Value", "to_node": "shaft_rect", "to_socket": "corner_radius"},
+  {"from_node": "neg_r", "from_socket": "Value", "to_node": "tip_rect", "to_socket": "center_x"},
+  {"from_node": "tip_cy", "from_socket": "Value", "to_node": "tip_rect", "to_socket": "center_y"},
+  {"from_node": "in_cane_thickness", "from_socket": "Value", "to_node": "tip_rect", "to_socket": "width"},
+  {"from_node": "tip_h", "from_socket": "Value", "to_node": "tip_rect", "to_socket": "height"},
+  {"from_node": "half_w", "from_socket": "Value", "to_node": "tip_rect", "to_socket": "corner_radius"},
+  {"from_node": "hook_arch", "from_socket": "Shape", "to_node": "body_1", "to_socket": "A"},
+  {"from_node": "shaft_rect", "from_socket": "Shape", "to_node": "body_1", "to_socket": "B"},
+  {"from_node": "body_1", "from_socket": "Shape", "to_node": "body_all", "to_socket": "A"},
+  {"from_node": "tip_rect", "from_socket": "Shape", "to_node": "body_all", "to_socket": "B"},
+  {"from_node": "body_all", "from_socket": "Shape", "to_node": "out", "to_socket": "Outline"}
+ ]
+}

@@ -1,7 +1,18 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
+"""freecad.fields.core.sdf.sdf.array
+
+`SdfArrayField`: copies of a source field on a grid or by a repeated step.
+
+Copy `i` is the source moved by `copy_matrix(i)` and evaluated with copy index `i`
+(`sdf/copy_index.py`), so per-copy values upstream may differ between copies. The fold
+strategies are shortcuts for the same shape; `strategy()` uses one only where it is exact.
+`draw_copies()` splits the array for the renderer: one field per distinct copy, drawn at each
+place it stands.
+"""
 import math
 import FreeCAD
 import numpy as np
+from freecad.fields.core.sdf import copy_index
 from freecad.fields.core.sdf.sdf_field import SdfField
 from freecad.fields.core.sdf.sdf_constants import SURFACE_ID_UNSET
 from freecad.fields.core import fld_logger
@@ -9,6 +20,16 @@ from freecad.fields.core.sdf.sdf.formula_eval import EVAL_NS, safe_compile
 from freecad.fields.core.input.fld_gizmo import _perp_pair
 
 AXES = {"X": 0, "Y": 1, "Z": 2}
+_MIN_COPY_SCALE = 1e-9
+MAX_INSTANCES = 256
+
+#: An array of more copies than this is baked as one volume: every drawn copy is one more
+#: field to march, and past this a fold is cheaper.
+MAX_DRAWN_COPIES = 64
+
+
+def _nonzero(s):
+    return 1e-6 if abs(s) < 1e-6 else s
 
 
 class SdfArrayField(SdfField):
@@ -43,31 +64,13 @@ class SdfArrayField(SdfField):
         super().__init__()
         self.source = source
         self.mode = "step" if str(mode).lower() == "step" else "grid"
-
-        self.counts = (
-            max(1, int(counts[0])),
-            max(1, int(counts[1])),
-            max(1, int(counts[2])),
-        )
-        self.spacing = (
-            float(spacing[0]),
-            float(spacing[1]),
-            float(spacing[2]),
-        )
-
+        self.counts = tuple(max(1, int(counts[k])) for k in range(3))
+        self.spacing = tuple(float(spacing[k]) for k in range(3))
         self.step_count = max(1, int(step_count))
-        self.step_offset = (
-            float(step_offset[0]),
-            float(step_offset[1]),
-            float(step_offset[2]),
-        )
+        self.step_offset = tuple(float(step_offset[k]) for k in range(3))
         self.step_axis = step_axis.upper() if isinstance(step_axis, str) else "Z"
         self.step_angle = float(step_angle)
-        self.step_center = (
-            float(step_center[0]),
-            float(step_center[1]),
-            float(step_center[2]),
-        )
+        self.step_center = tuple(float(step_center[k]) for k in range(3))
         self.step_scale = float(step_scale)
 
         self.angle_formula = str(angle_formula or "")
@@ -81,6 +84,43 @@ class SdfArrayField(SdfField):
 
         self._warned_cap = False
         self._warned_formula = False
+        # Filled on first use; a field's parameters do not change after it is built.
+        self._source_box = None          # (box or None, error or None)
+        self._per_copy = None
+        self._transforms = None
+        self._drawn = None
+        self._alike_table = None
+        self._snug = None
+
+    # ── The source ────────────────────────────────────────────────────
+
+    def _box(self):
+        """((min, max), None) of the source over every copy, or (None, the error)."""
+        if self._source_box is None:
+            try:
+                with copy_index.over(self.copy_count()):
+                    self._source_box = (self.source.bounding_box(), None)
+            except Exception as e:
+                self._source_box = (None, e)
+        return self._source_box
+
+    def _need_box(self):
+        box, err = self._box()
+        if err is not None:
+            raise err
+        return box
+
+    def copy_count(self) -> int:
+        """Copies, the skipped ones included."""
+        if self.mode == "grid":
+            return self.counts[0] * self.counts[1] * self.counts[2]
+        return self.step_count
+
+    def reads_copy_index(self) -> bool:
+        """True when the source has a value that may differ between copies."""
+        if self._per_copy is None:
+            self._per_copy = bool(copy_index.per_copy_values(self.source))
+        return self._per_copy
 
     # ── Strategy switch ───────────────────────────────────────────────
 
@@ -105,17 +145,53 @@ class SdfArrayField(SdfField):
         if abs(self.step_angle) < 1e-9:
             return "fold_step_linear"
 
-        # Rule 4: step_offset length < 1e-9 and abs(step_angle) * step_count <= 360 + 1e-6
-        off_len_sq = (
-            self.step_offset[0] ** 2
-            + self.step_offset[1] ** 2
-            + self.step_offset[2] ** 2
-        )
-        if off_len_sq < 1e-18 and (abs(self.step_angle) * self.step_count <= 360.0 + 1e-6):
+        # Rule 4: step_offset length < 1e-9, one turn at most, and the source inside its sector
+        off_len_sq = sum(o * o for o in self.step_offset)
+        if (off_len_sq < 1e-18 and abs(self.step_angle) * self.step_count <= 360.0 + 1e-6
+                and self._radial_fold_fits()):
             return "fold_radial"
 
         # Rule 5: otherwise fall back to instances
         return "instances"
+
+    def _radial_fold_fits(self) -> bool:
+        """True when the radial fold draws every copy whole. It turns forward from angle 0 and
+        looks at the two copies nearest a point, so the step must be positive and the source
+        must lie within one step of angle 0 on both sides (a source modelled at +Y, or one
+        wider than two steps, goes to the instance loop)."""
+        if self.step_angle < 0.0:
+            return False
+        if self.step_count == 1:
+            return True
+        box, _err = self._box()
+        if box is None:
+            return True         # nothing known about the source: keep the fold
+        lo, hi = box
+        c = self.step_center
+        worst = 0.0
+        for x in (lo.x, hi.x):
+            for y in (lo.y, hi.y):
+                for z in (lo.z, hi.z):
+                    a = self._angle(x - c[0], y - c[1], z - c[2], math.atan2)
+                    worst = max(worst, abs(a))
+        return worst < math.radians(self.step_angle)
+
+    def _angle(self, x, y, z, atan2):
+        """The angle about `step_axis` of a point relative to `step_center`."""
+        if self.step_axis == "X":
+            return atan2(z, y)
+        if self.step_axis == "Y":
+            return atan2(x, z)
+        return atan2(y, x)
+
+    def _fold_shift(self):
+        """Where the linear folds take their cell centres from: the source's box centre, so a
+        source modelled away from the origin still sits in the middle of its cell."""
+        box, _err = self._box()
+        if box is None:
+            return (0.0, 0.0, 0.0)
+        c = (box[0] + box[1]) * 0.5
+        return (c.x, c.y, c.z)
 
     # ── Overlap handling ──────────────────────────────────────────────
 
@@ -124,160 +200,133 @@ class SdfArrayField(SdfField):
             return True
         if self.overlap_mode == "never":
             return False
-        return self.needs_multi_cell()
+        return self.needs_multi_cell() or (self.reads_copy_index() and self.copy_count() > 1)
 
     def needs_multi_cell(self) -> bool:
         """Returns True if spacing along any arrayed axis/direction is smaller than source extent."""
         strat = self.strategy()
         if strat not in ("fold_grid", "fold_step_linear"):
             return False
-        try:
-            bb_min, bb_max = self.source.bounding_box()
-        except Exception as e:
+        box, err = self._box()
+        if err is not None:
             fld_logger.warn(
                 f"SdfArrayField.needs_multi_cell: {type(self.source).__name__}."
-                f"bounding_box() failed ({e}); assuming multi-cell IS needed."
+                f"bounding_box() failed ({err}); assuming multi-cell IS needed."
             )
             return True
-        extent = (
-            bb_max.x - bb_min.x,
-            bb_max.y - bb_min.y,
-            bb_max.z - bb_min.z,
-        )
-        if strat == "fold_grid":
-            for k in range(3):
-                if self.counts[k] > 1 and abs(self.spacing[k]) < extent[k]:
-                    return True
-            return False
-        elif strat == "fold_step_linear":
-            o = self.step_offset
-            o_len = math.sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2])
-            if self.step_count > 1 and o_len > 1e-9:
-                d = (abs(o[0]) / o_len, abs(o[1]) / o_len, abs(o[2]) / o_len)
-                proj_extent = extent[0] * d[0] + extent[1] * d[1] + extent[2] * d[2]
-                if o_len < proj_extent:
-                    return True
-            return False
-        return False
+        return self._extent_over_step(box) > 1.0
+
+    def _extent_over_step(self, box) -> float:
+        """The source's largest extent along an arrayed direction, in steps of that direction."""
+        ext = (box[1].x - box[0].x, box[1].y - box[0].y, box[1].z - box[0].z)
+        if self.mode == "grid":
+            return max([ext[k] / max(abs(self.spacing[k]), 1e-9)
+                        for k in range(3) if self.counts[k] > 1], default=0.0)
+        o = self.step_offset
+        o_len = math.sqrt(sum(v * v for v in o))
+        if self.step_count < 2 or o_len <= 1e-9:
+            return 0.0
+        return sum(ext[k] * abs(o[k]) for k in range(3)) / (o_len * o_len)
 
     # ── Bounds and Lipschitz ──────────────────────────────────────────
 
     def lipschitz(self) -> float:
-        return self.source.lipschitz()
+        with copy_index.over(self.copy_count()):
+            return self.source.lipschitz()
+
+    def scan_bound(self, h: float) -> float:
+        with copy_index.over(self.copy_count()):
+            return self.source.scan_bound(h)
 
     def bounding_box(self):
-        bb_min, bb_max = self.source.bounding_box()
+        bb_min, bb_max = self._need_box()
         strat = self.strategy()
-        if strat == "fold_grid":
-            min_x = bb_min.x + min(0.0, (self.counts[0] - 1) * self.spacing[0])
-            max_x = bb_max.x + max(0.0, (self.counts[0] - 1) * self.spacing[0])
-            min_y = bb_min.y + min(0.0, (self.counts[1] - 1) * self.spacing[1])
-            max_y = bb_max.y + max(0.0, (self.counts[1] - 1) * self.spacing[1])
-            min_z = bb_min.z + min(0.0, (self.counts[2] - 1) * self.spacing[2])
-            max_z = bb_max.z + max(0.0, (self.counts[2] - 1) * self.spacing[2])
-            return FreeCAD.Vector(min_x, min_y, min_z), FreeCAD.Vector(max_x, max_y, max_z)
-        elif strat == "fold_step_linear":
-            min_x = bb_min.x + min(0.0, (self.step_count - 1) * self.step_offset[0])
-            max_x = bb_max.x + max(0.0, (self.step_count - 1) * self.step_offset[0])
-            min_y = bb_min.y + min(0.0, (self.step_count - 1) * self.step_offset[1])
-            max_y = bb_max.y + max(0.0, (self.step_count - 1) * self.step_offset[1])
-            min_z = bb_min.z + min(0.0, (self.step_count - 1) * self.step_offset[2])
-            max_z = bb_max.z + max(0.0, (self.step_count - 1) * self.step_offset[2])
-            return FreeCAD.Vector(min_x, min_y, min_z), FreeCAD.Vector(max_x, max_y, max_z)
-        elif strat == "fold_radial":
-            c = self.step_center
-            corners = [
-                [bb_min.x, bb_min.y, bb_min.z],
-                [bb_min.x, bb_min.y, bb_max.z],
-                [bb_min.x, bb_max.y, bb_min.z],
-                [bb_min.x, bb_max.y, bb_max.z],
-                [bb_max.x, bb_min.y, bb_min.z],
-                [bb_max.x, bb_min.y, bb_max.z],
-                [bb_max.x, bb_max.y, bb_min.z],
-                [bb_max.x, bb_max.y, bb_max.z],
-            ]
-            r_max = 0.0
-            for x, y, z in corners:
-                rel_x = x - c[0]
-                rel_y = y - c[1]
-                rel_z = z - c[2]
-                if self.step_axis == "X":
-                    r = math.sqrt(rel_y * rel_y + rel_z * rel_z)
-                elif self.step_axis == "Y":
-                    r = math.sqrt(rel_x * rel_x + rel_z * rel_z)
-                else:  # "Z"
-                    r = math.sqrt(rel_x * rel_x + rel_y * rel_y)
-                if r > r_max:
-                    r_max = r
+        if strat in ("fold_grid", "fold_step_linear"):
+            if strat == "fold_grid":
+                reach = [(self.counts[k] - 1) * self.spacing[k] for k in range(3)]
+            else:
+                reach = [(self.step_count - 1) * o for o in self.step_offset]
+            return (bb_min + FreeCAD.Vector(*(min(0.0, r) for r in reach)),
+                    bb_max + FreeCAD.Vector(*(max(0.0, r) for r in reach)))
 
-            if self.step_axis == "X":
-                return (
-                    FreeCAD.Vector(bb_min.x, c[1] - r_max, c[2] - r_max),
-                    FreeCAD.Vector(bb_max.x, c[1] + r_max, c[2] + r_max),
-                )
-            elif self.step_axis == "Y":
-                return (
-                    FreeCAD.Vector(c[0] - r_max, bb_min.y, c[2] - r_max),
-                    FreeCAD.Vector(c[0] + r_max, bb_max.y, c[2] + r_max),
-                )
-            else:  # "Z"
-                return (
-                    FreeCAD.Vector(c[0] - r_max, c[1] - r_max, bb_min.z),
-                    FreeCAD.Vector(c[0] + r_max, c[1] + r_max, bb_max.z),
-                )
-        else:
-            # "instances": transform the eight source-box corners by each T_i and take the union
-            corners = [
-                FreeCAD.Vector(x, y, z)
-                for x in (bb_min.x, bb_max.x)
-                for y in (bb_min.y, bb_max.y)
-                for z in (bb_min.z, bb_max.z)
-            ]
-            mats, inv_mats, spheres, miscs = self._get_instance_transforms()
-            pts = []
-            for M, sphere, misc in zip(mats, spheres, miscs):
-                if misc[1] < 0.5:
-                    continue
-                for corn in corners:
-                    pts.append(M.multVec(corn))
-            if not pts:
-                return FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(0, 0, 0)
-            min_x = min(p.x for p in pts)
-            min_y = min(p.y for p in pts)
-            min_z = min(p.z for p in pts)
-            max_x = max(p.x for p in pts)
-            max_y = max(p.y for p in pts)
-            max_z = max(p.z for p in pts)
-            return FreeCAD.Vector(min_x, min_y, min_z), FreeCAD.Vector(max_x, max_y, max_z)
+        corners = [
+            FreeCAD.Vector(x, y, z)
+            for x in (bb_min.x, bb_max.x)
+            for y in (bb_min.y, bb_max.y)
+            for z in (bb_min.z, bb_max.z)
+        ]
+        if strat == "fold_radial":
+            c = self.step_center
+            along = AXES[self.step_axis]
+            r_max = max(math.sqrt(sum((p[k] - c[k]) ** 2 for k in range(3) if k != along))
+                        for p in ((v.x, v.y, v.z) for v in corners))
+            lo = [c[k] - r_max for k in range(3)]
+            hi = [c[k] + r_max for k in range(3)]
+            lo[along] = (bb_min.x, bb_min.y, bb_min.z)[along]
+            hi[along] = (bb_max.x, bb_max.y, bb_max.z)[along]
+            return FreeCAD.Vector(*lo), FreeCAD.Vector(*hi)
+
+        # "instances": transform the eight source-box corners by each T_i and take the union
+        mats, _inv_mats, _spheres, miscs = self._get_instance_transforms()
+        pts = [M.multVec(corn) for M, misc in zip(mats, miscs) if misc[1] >= 0.5
+               for corn in corners]
+        if not pts:
+            return FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(0, 0, 0)
+        return (FreeCAD.Vector(min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)),
+                FreeCAD.Vector(max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
 
     # ── Instance Transforms & SSBO Packing ────────────────────────────
 
+    def _warn_formula(self, text):
+        if not self._warned_formula:
+            fld_logger.warn(f"SdfArrayField: {text}, using default")
+            self._warned_formula = True
+
+    def _compile_formula(self, name):
+        text = getattr(self, name)
+        if not text.strip():
+            return None
+        try:
+            return safe_compile(text)
+        except (ValueError, SyntaxError) as e:
+            self._warn_formula(f"{name} compilation failed ({e})")
+            return None
+
+    def _formula_value(self, name, code, scope, default):
+        if code is None:
+            return default
+        try:
+            return float(eval(code, scope))
+        except Exception as e:
+            self._warn_formula(f"{name} eval failed ({e})")
+            return default
+
     def _get_instance_transforms(self):
-        """Compute (mats, inv_mats, spheres, miscs) for each instance."""
+        """(mats, inv_mats, spheres, miscs) for each instance of a step-mode array."""
+        if self._transforms is None:
+            self._transforms = self._make_instance_transforms()
+        return self._transforms
+
+    def _make_instance_transforms(self):
         n = self.step_count
-        if n > 256:
-            if not getattr(self, "_warned_cap", False):
+        if n > MAX_INSTANCES:
+            if not self._warned_cap:
                 fld_logger.warn(
                     f"SdfArrayField: step_count={n} exceeds 256-instance cap on instance path; clamping to 256."
                 )
                 self._warned_cap = True
-            n = 256
+            n = MAX_INSTANCES
 
-        if isinstance(self.step_axis, str):
-            a_v = {"X": FreeCAD.Vector(1, 0, 0), "Y": FreeCAD.Vector(0, 1, 0), "Z": FreeCAD.Vector(0, 0, 1)}.get(
-                self.step_axis.upper(), FreeCAD.Vector(0, 0, 1)
-            )
-        else:
-            a_v = FreeCAD.Vector(self.step_axis)
-        a_hat = a_v.normalize() if a_v.Length > 1e-9 else FreeCAD.Vector(0, 0, 1)
-
+        a_hat = {"X": FreeCAD.Vector(1, 0, 0), "Y": FreeCAD.Vector(0, 1, 0)}.get(
+            self.step_axis, FreeCAD.Vector(0, 0, 1))
         c = FreeCAD.Vector(*self.step_center)
 
-        try:
-            bb_min, bb_max = self.source.bounding_box()
+        box, _err = self._box()
+        if box is not None:
+            bb_min, bb_max = box
             p_src = (bb_min + bb_max) * 0.5
             r_src = (bb_max - bb_min).Length * 0.5
-        except Exception:
+        else:
             p_src = FreeCAD.Vector(0, 0, 0)
             r_src = 1.0
 
@@ -298,98 +347,21 @@ class SdfArrayField(SdfField):
         spheres = []
         miscs = []
 
-        ang_code = None
-        if self.angle_formula.strip():
-            try:
-                ang_code = safe_compile(self.angle_formula)
-            except (ValueError, SyntaxError) as e:
-                if not getattr(self, "_warned_formula", False):
-                    fld_logger.warn(f"SdfArrayField: angle_formula compilation failed ({e}), using default")
-                    self._warned_formula = True
-
-        rad_code = None
-        if self.radius_formula.strip():
-            try:
-                rad_code = safe_compile(self.radius_formula)
-            except (ValueError, SyntaxError) as e:
-                if not getattr(self, "_warned_formula", False):
-                    fld_logger.warn(f"SdfArrayField: radius_formula compilation failed ({e}), using default")
-                    self._warned_formula = True
-
-        rise_code = None
-        if self.rise_formula.strip():
-            try:
-                rise_code = safe_compile(self.rise_formula)
-            except (ValueError, SyntaxError) as e:
-                if not getattr(self, "_warned_formula", False):
-                    fld_logger.warn(f"SdfArrayField: rise_formula compilation failed ({e}), using default")
-                    self._warned_formula = True
-
-        scale_code = None
-        if self.scale_formula.strip():
-            try:
-                scale_code = safe_compile(self.scale_formula)
-            except (ValueError, SyntaxError) as e:
-                if not getattr(self, "_warned_formula", False):
-                    fld_logger.warn(f"SdfArrayField: scale_formula compilation failed ({e}), using default")
-                    self._warned_formula = True
+        codes = {name: self._compile_formula(name) for name in
+                 ("angle_formula", "radius_formula", "rise_formula", "scale_formula")}
 
         for i in range(n):
             t_param = float(i) / max(n - 1, 1)
             scope = dict(EVAL_NS)
             scope.update({"i": i, "n": n, "t": t_param})
 
-            # Angle
-            ang_def = i * self.step_angle
-            if ang_code is not None:
-                try:
-                    ang_i = float(eval(ang_code, scope))
-                except Exception as e:
-                    if not getattr(self, "_warned_formula", False):
-                        fld_logger.warn(f"SdfArrayField: angle_formula eval failed ({e}), using default")
-                        self._warned_formula = True
-                    ang_i = ang_def
-            else:
-                ang_i = ang_def
+            def value(name, default):
+                return self._formula_value(name, codes[name], scope, default)
 
-            # Radius (planar offset along u_hat)
-            rad_def = i * planar_len
-            if rad_code is not None:
-                try:
-                    rad_i = float(eval(rad_code, scope))
-                except Exception as e:
-                    if not getattr(self, "_warned_formula", False):
-                        fld_logger.warn(f"SdfArrayField: radius_formula eval failed ({e}), using default")
-                        self._warned_formula = True
-                    rad_i = rad_def
-            else:
-                rad_i = rad_def
-
-            # Rise (offset along a_hat)
-            rise_def = i * rise_comp
-            if rise_code is not None:
-                try:
-                    rise_i = float(eval(rise_code, scope))
-                except Exception as e:
-                    if not getattr(self, "_warned_formula", False):
-                        fld_logger.warn(f"SdfArrayField: rise_formula eval failed ({e}), using default")
-                        self._warned_formula = True
-                    rise_i = rise_def
-            else:
-                rise_i = rise_def
-
-            # Scale
-            scale_def = float(self.step_scale ** i)
-            if scale_code is not None:
-                try:
-                    scale_i = float(eval(scale_code, scope))
-                except Exception as e:
-                    if not getattr(self, "_warned_formula", False):
-                        fld_logger.warn(f"SdfArrayField: scale_formula eval failed ({e}), using default")
-                        self._warned_formula = True
-                    scale_i = scale_def
-            else:
-                scale_i = scale_def
+            ang_i = value("angle_formula", i * self.step_angle)
+            rad_i = value("radius_formula", i * planar_len)         # planar offset along u_hat
+            rise_i = value("rise_formula", i * rise_comp)           # offset along a_hat
+            scale_i = value("scale_formula", float(self.step_scale ** i))
 
             rot = FreeCAD.Rotation(a_hat, ang_i)
             rot_mat = rot.toMatrix()
@@ -403,14 +375,17 @@ class SdfArrayField(SdfField):
                 rot_mat.A31 * scale_i, rot_mat.A32 * scale_i, rot_mat.A33 * scale_i, trans.z,
                 0.0, 0.0, 0.0, 1.0,
             )
-            invM = M.inverse()
+            degenerate = abs(scale_i) < _MIN_COPY_SCALE
+            # A zero-scale copy has no volume and no inverse: disabled like a skipped copy,
+            # which every consumer of misc[1] already leaves out.
+            invM = FreeCAD.Matrix() if degenerate else M.inverse()
 
             # Bounding sphere
             c_i = M.multVec(p_src)
             R_i = abs(scale_i) * r_src
             sphere_i = (c_i.x, c_i.y, c_i.z, R_i)
 
-            enabled = 0.0 if i in self.skipped else 1.0
+            enabled = 0.0 if (degenerate or i in self.skipped) else 1.0
             misc_i = (scale_i, enabled, 0.0, 0.0)
 
             mats.append(M)
@@ -425,507 +400,361 @@ class SdfArrayField(SdfField):
         n = len(mats)
         buf = np.zeros((n, 20), dtype=np.float32)
         for i in range(n):
-            invM = inv_mats[i]
-            sph = spheres[i]
-            misc = miscs[i]
-            # inv0
-            buf[i, 0] = invM.A11
-            buf[i, 1] = invM.A12
-            buf[i, 2] = invM.A13
-            buf[i, 3] = invM.A14
-            # inv1
-            buf[i, 4] = invM.A21
-            buf[i, 5] = invM.A22
-            buf[i, 6] = invM.A23
-            buf[i, 7] = invM.A24
-            # inv2
-            buf[i, 8] = invM.A31
-            buf[i, 9] = invM.A32
-            buf[i, 10] = invM.A33
-            buf[i, 11] = invM.A34
-            # sphere
-            buf[i, 12] = sph[0]
-            buf[i, 13] = sph[1]
-            buf[i, 14] = sph[2]
-            buf[i, 15] = sph[3]
-            # misc
-            buf[i, 16] = misc[0]
-            buf[i, 17] = misc[1]
-            buf[i, 18] = misc[2]
-            buf[i, 19] = misc[3]
+            m = inv_mats[i]
+            buf[i, 0:12] = (m.A11, m.A12, m.A13, m.A14,       # inv0
+                            m.A21, m.A22, m.A23, m.A24,       # inv1
+                            m.A31, m.A32, m.A33, m.A34)       # inv2
+            buf[i, 12:16] = spheres[i]
+            buf[i, 16:20] = miscs[i]
         return buf
 
     def ssbo_packer(self, name: str) -> np.ndarray:
         return self.pack_instances()
 
-    # ------------------------------------------------------------------
-    # Fold Helpers (Scalar)
-    # ------------------------------------------------------------------
+    # ── Drawn copies ──────────────────────────────────────────────────
 
-    def _fold_linear_single(self, p: FreeCAD.Vector) -> FreeCAD.Vector:
-        coords = [p.x, p.y, p.z]
-        res = [0.0, 0.0, 0.0]
-        for k in range(3):
-            s = self.spacing[k]
-            sa = 1e-6 if abs(s) < 1e-6 else s
-            c = self.counts[k]
-            idx = min(max(0, round(coords[k] / sa)), c - 1)
-            res[k] = coords[k] - sa * idx
-        return FreeCAD.Vector(res[0], res[1], res[2])
+    def draw_copies(self):
+        """[(field, [FreeCAD.Placement, ...])]: the distinct copies and where each stands, or
+        None when the array has to be baked whole (one copy, too many, a scaled copy, or
+        copies wider than the folds the CPU field uses can hold). Copies whose per-copy values
+        agree are one entry. The fields are the same objects on every call."""
+        if self._drawn is None:
+            self._drawn = self._split_copies() or ()
+        return list(self._drawn) or None
 
-    def _fold_linear_candidates(self, p: FreeCAD.Vector):
-        coords = [p.x, p.y, p.z]
-        ranges = []
-        for k in range(3):
-            c = self.counts[k]
-            if c == 1:
-                ranges.append([0])
-            else:
-                s = self.spacing[k]
-                sa = 1e-6 if abs(s) < 1e-6 else s
-                idx_float = coords[k] / sa
-                i0 = min(max(0, math.floor(idx_float)), c - 1)
-                i1 = min(max(0, i0 + 1), c - 1)
-                if i0 == i1:
-                    ranges.append([i0])
-                else:
-                    ranges.append([i0, i1])
-
-        candidates = []
-        for ix in ranges[0]:
-            sx = 1e-6 if abs(self.spacing[0]) < 1e-6 else self.spacing[0]
-            px = coords[0] - sx * ix
-            for iy in ranges[1]:
-                sy = 1e-6 if abs(self.spacing[1]) < 1e-6 else self.spacing[1]
-                py = coords[1] - sy * iy
-                for iz in ranges[2]:
-                    sz = 1e-6 if abs(self.spacing[2]) < 1e-6 else self.spacing[2]
-                    pz = coords[2] - sz * iz
-                    candidates.append(FreeCAD.Vector(px, py, pz))
-        return candidates
-
-    def _fold_step_linear_single(self, p: FreeCAD.Vector) -> FreeCAD.Vector:
-        o = self.step_offset
-        oo = max(o[0] * o[0] + o[1] * o[1] + o[2] * o[2], 1e-12)
-        dot_po = p.x * o[0] + p.y * o[1] + p.z * o[2]
-        n = self.step_count
-        idx = min(max(0, round(dot_po / oo)), n - 1)
-        return FreeCAD.Vector(p.x - o[0] * idx, p.y - o[1] * idx, p.z - o[2] * idx)
-
-    def _fold_step_linear_candidates(self, p: FreeCAD.Vector):
-        o = self.step_offset
-        oo = max(o[0] * o[0] + o[1] * o[1] + o[2] * o[2], 1e-12)
-        dot_po = p.x * o[0] + p.y * o[1] + p.z * o[2]
-        n = self.step_count
-        idx_f = dot_po / oo
-        i0 = min(max(0, math.floor(idx_f)), n - 1)
-        i1 = min(max(0, i0 + 1), n - 1)
-        indices = [i0] if i0 == i1 else [i0, i1]
-        return [FreeCAD.Vector(p.x - o[0] * idx, p.y - o[1] * idx, p.z - o[2] * idx) for idx in indices]
-
-    def _fold_radial_candidates(self, p: FreeCAD.Vector):
-        span_deg = abs(self.step_angle) * self.step_count
-        span_rad = math.radians(span_deg)
-        n = self.step_count
-        sector = span_rad / max(1.0, float(n))
-
-        c_pt = self.step_center
-        x, y, z = p.x - c_pt[0], p.y - c_pt[1], p.z - c_pt[2]
-        if self.step_axis == "X":
-            a = math.atan2(z, y)
-        elif self.step_axis == "Y":
-            a = math.atan2(x, z)
-        else:  # "Z"
-            a = math.atan2(y, x)
-
-        if a < 0:
-            a += 2.0 * math.pi
-
-        idx_float = a / sector if sector > 1e-9 else 0.0
-        wrap = abs(span_deg - 360.0) < 1e-6
-        if wrap:
-            i0 = int(math.floor(idx_float)) % n
-            i1 = (i0 + 1) % n
+    def _split_copies(self):
+        n = self.copy_count()
+        if not 2 <= n <= MAX_DRAWN_COPIES or self._box()[0] is None:
+            return None
+        if self.mode == "grid" or self.strategy() == "fold_step_linear":
+            if self._extent_over_step(self._box()[0]) > 2.0 or (
+                    self.overlap_mode == "never" and self.needs_multi_cell()):
+                return None
+        if self.mode == "grid":
+            cx, cy, _cz = self.counts
+            places = [(i, FreeCAD.Placement(
+                FreeCAD.Vector(self.spacing[0] * (i % cx), self.spacing[1] * (i // cx % cy),
+                               self.spacing[2] * (i // (cx * cy))), FreeCAD.Rotation()))
+                for i in range(n)]
+        elif self.strategy() == "fold_step_linear":
+            # Not the instance transforms: those step outward from the axis, this fold along
+            # the offset itself.
+            places = [(i, FreeCAD.Placement(FreeCAD.Vector(*(i * o for o in self.step_offset)),
+                                            FreeCAD.Rotation())) for i in range(n)]
         else:
-            i0 = min(max(0, math.floor(idx_float)), n - 1)
-            i1 = min(max(0, i0 + 1), n - 1)
+            mats, _inv, _spheres, miscs = self._get_instance_transforms()
+            if any(m[1] >= 0.5 and abs(m[0] - 1.0) > 1e-9 for m in miscs):
+                return None
+            places = [(i, FreeCAD.Placement(M)) for i, (M, m) in enumerate(zip(mats, miscs))
+                      if m[1] >= 0.5]
+        values = copy_index.per_copy_values(self.source)
+        groups = {}
+        for i, place in places:
+            key = tuple(v.at(i) for v in values)
+            if key not in groups:
+                groups[key] = (copy_index.SdfCopyField(self.source, i), [])
+            else:
+                groups[key][0].copies.append(i)
+            groups[key][1].append(place)
+        return tuple(groups.values())
 
-        indices = [i0] if i0 == i1 else [i0, i1]
-        candidates = []
-        for idx in indices:
-            ang = -idx * sector
-            cos_a = math.cos(ang)
-            sin_a = math.sin(ang)
+    # ------------------------------------------------------------------
+    # Folds: the candidate copies of a point as [(copy index, point in the source's frame)]
+    # ------------------------------------------------------------------
+
+    def _cells(self, f, n):
+        """Candidate cells (0..n-1) of a point `f` steps along an arrayed direction."""
+        if n == 1:
+            return [np.zeros_like(f)]
+        if not self.use_multi_cell():
+            return [np.clip(np.round(f), 0, n - 1)]
+        i0 = np.clip(np.floor(f), 0, n - 1)
+        return [i0, np.clip(i0 + 1, 0, n - 1)]
+
+    def _fold_candidates(self, pts):
+        """[((N,) int index, (N, 3) float32 points)] for (N, 3) `pts`; every strategy but the
+        instance loop."""
+        strat = self.strategy()
+        if strat == "fold_radial":
+            return self._radial_candidates(pts)
+        shift = np.array(self._fold_shift(), dtype=np.float32)
+        rel = pts - shift
+        if strat == "fold_grid":
+            cx, cy, _cz = self.counts
+            step = np.array([_nonzero(s) for s in self.spacing])
+            axes = [self._cells(rel[:, k] / step[k], self.counts[k]) for k in range(3)]
+            out = []
+            for ix in axes[0]:
+                for iy in axes[1]:
+                    for iz in axes[2]:
+                        cell = np.stack([ix, iy, iz], axis=-1)
+                        index = ix + cx * (iy + cy * iz)
+                        out.append((index.astype(np.int64), (pts - cell * step).astype(pts.dtype)))
+            return out
+        o = np.array(self.step_offset)
+        cells = self._cells(rel @ o / max(float(o @ o), 1e-12), self.step_count)
+        return [(i.astype(np.int64), (pts - np.outer(i, o)).astype(pts.dtype)) for i in cells]
+
+    def _radial_candidates(self, pts):
+        n = self.step_count
+        sector = math.radians(self.step_angle)
+        c = np.array(self.step_center)
+        x, y, z = (pts[:, k] - c[k] for k in range(3))
+        a = self._angle(x, y, z, np.arctan2)
+        if self._full_turn():
+            i0 = np.mod(np.floor(np.mod(a, 2.0 * np.pi) / sector), n)
+            i1 = np.mod(i0 + 1, n)
+        else:
+            # Measured from the middle of the arc, so the cut is in the middle of the gap.
+            mid = 0.5 * (n - 1) * sector
+            a = np.mod(a - mid + np.pi, 2.0 * np.pi) - np.pi + mid
+            i0 = np.clip(np.floor(a / sector), 0, n - 1)
+            i1 = np.clip(i0 + 1, 0, n - 1)
+        out = []
+        for i in (i0, i1):
+            cos_a, sin_a = np.cos(-i * sector), np.sin(-i * sector)
             if self.step_axis == "X":
-                p_rot = FreeCAD.Vector(x, cos_a * y - sin_a * z, sin_a * y + cos_a * z)
+                q = (x, cos_a * y - sin_a * z, sin_a * y + cos_a * z)
             elif self.step_axis == "Y":
-                p_rot = FreeCAD.Vector(sin_a * z + cos_a * x, y, cos_a * z - sin_a * x)
+                q = (sin_a * z + cos_a * x, y, cos_a * z - sin_a * x)
             else:  # "Z"
-                p_rot = FreeCAD.Vector(cos_a * x - sin_a * y, sin_a * x + cos_a * y, z)
-            candidates.append(p_rot + FreeCAD.Vector(*c_pt))
-        return candidates
+                q = (cos_a * x - sin_a * y, sin_a * x + cos_a * y, z)
+            out.append((i.astype(np.int64),
+                        np.stack([q[k] + c[k] for k in range(3)], axis=-1).astype(pts.dtype)))
+        return out
+
+    def _full_turn(self) -> bool:
+        return abs(abs(self.step_angle) * self.step_count - 360.0) < 1e-6
 
     # ── Evaluation ────────────────────────────────────────────────────
 
     def evaluate(self, point: FreeCAD.Vector) -> float:
-        strat = self.strategy()
-        if strat == "fold_grid":
-            if self.use_multi_cell():
-                candidates = self._fold_linear_candidates(point)
-                return min(self.source.evaluate(cp) for cp in candidates)
-            else:
-                folded = self._fold_linear_single(point)
-                return self.source.evaluate(folded)
-        elif strat == "fold_step_linear":
-            if self.use_multi_cell():
-                candidates = self._fold_step_linear_candidates(point)
-                return min(self.source.evaluate(cp) for cp in candidates)
-            else:
-                folded = self._fold_step_linear_single(point)
-                return self.source.evaluate(folded)
-        elif strat == "fold_radial":
-            candidates = self._fold_radial_candidates(point)
-            return min(self.source.evaluate(cp) for cp in candidates)
+        if self.strategy() != "instances":
+            pts = np.array([[point.x, point.y, point.z]], dtype=np.float64)
+            best = 1e30
+            for index, q in self._fold_candidates(pts):
+                with copy_index.at(index[0]):
+                    best = min(best, self.source.evaluate(FreeCAD.Vector(*(float(c) for c in q[0]))))
+            return best
+        _mats, inv_mats, _spheres, miscs = self._get_instance_transforms()
+        best = 1e30
+        for i, (invM, misc) in enumerate(zip(inv_mats, miscs)):
+            if misc[1] < 0.5:
+                continue
+            with copy_index.at(i):
+                best = min(best, misc[0] * self.source.evaluate(invM.multVec(point)))
+        return best
+
+    def _source_grids(self, batches):
+        """The source at each `(copy index or (N,) indices, (N, 3) points)` of `batches`, as a list
+        of (N,) arrays. Copies whose per-copy values agree are evaluated together: a source is
+        far cheaper on one large batch than on one small batch per copy."""
+        sizes = np.cumsum([0] + [len(p) for _i, p in batches])
+        pts = np.concatenate([p for _i, p in batches])
+        if not self.reads_copy_index():
+            vals = np.asarray(self.source.evaluate_grid(pts), dtype=np.float32)
         else:
-            # "instances"
-            mats, inv_mats, spheres, miscs = self._get_instance_transforms()
-            d_vals = []
-            for invM, misc in zip(inv_mats, miscs):
-                if misc[1] < 0.5:
-                    continue
-                q = invM.multVec(point)
-                d_vals.append(misc[0] * self.source.evaluate(q))
-            return min(d_vals) if d_vals else 1e30
+            alike = self._alike()
+            index = np.concatenate([alike[np.broadcast_to(i, len(p))] for i, p in batches])
+            vals = np.empty(len(pts), dtype=np.float32)
+            for i in np.unique(index):
+                sel = index == i
+                with copy_index.at(i):
+                    vals[sel] = self.source.evaluate_grid(pts[sel])
+        return [vals[a:b] for a, b in zip(sizes, sizes[1:])]
+
+    def _alike(self):
+        """(copy_count,) int array: for each copy, the first copy with the same per-copy values."""
+        if self._alike_table is None:
+            values = copy_index.per_copy_values(self.source)
+            first = {}
+            self._alike_table = np.array([first.setdefault(tuple(v.at(i) for v in values), i)
+                                          for i in range(self.copy_count())])
+        return self._alike_table
 
     def evaluate_grid(self, points: np.ndarray) -> np.ndarray:
         pts = np.asarray(points, dtype=np.float32)
-        strat = self.strategy()
-        if strat == "fold_grid":
-            if self.use_multi_cell():
-                coords = [pts[:, 0], pts[:, 1], pts[:, 2]]
-                ranges_per_axis = []
-                for k in range(3):
-                    c = self.counts[k]
-                    if c == 1:
-                        ranges_per_axis.append([np.zeros(len(pts), dtype=np.int32)])
-                    else:
-                        s = self.spacing[k]
-                        sa = 1e-6 if abs(s) < 1e-6 else s
-                        idx_f = coords[k] / sa
-                        i0 = np.clip(np.floor(idx_f).astype(np.int32), 0, c - 1)
-                        i1 = np.clip(i0 + 1, 0, c - 1)
-                        ranges_per_axis.append([i0, i1])
+        if len(pts) == 0:
+            return np.zeros(0, dtype=np.float32)
+        if self.strategy() != "instances":
+            return np.minimum.reduce(self._source_grids(self._fold_candidates(pts)))
+        return self._nearest_instances(pts)
 
-                eval_results = []
-                for ix in ranges_per_axis[0]:
-                    sx = 1e-6 if abs(self.spacing[0]) < 1e-6 else self.spacing[0]
-                    px = coords[0] - sx * ix
-                    for iy in ranges_per_axis[1]:
-                        sy = 1e-6 if abs(self.spacing[1]) < 1e-6 else self.spacing[1]
-                        py = coords[1] - sy * iy
-                        for iz in ranges_per_axis[2]:
-                            sz = 1e-6 if abs(self.spacing[2]) < 1e-6 else self.spacing[2]
-                            pz = coords[2] - sz * iz
-                            cand_pts = np.stack([px, py, pz], axis=-1)
-                            eval_results.append(self.source.evaluate_grid(cand_pts).astype(np.float32))
-                return np.minimum.reduce(eval_results)
+    def _nearest_instances(self, pts):
+        """The least of every copy at `pts`. A copy is only evaluated where the distance to its box
+        is below what a nearer copy already gave, so the cost follows the copies that matter,
+        not their count."""
+        _mats, inv_mats, _spheres, miscs = self._get_instance_transforms()
+        on = [i for i, m in enumerate(miscs) if m[1] >= 0.5]
+        out = np.full(len(pts), 1e30, dtype=np.float32)
+        if not on:
+            return out
+        inv = np.array([[[m.A11, m.A12, m.A13, m.A14], [m.A21, m.A22, m.A23, m.A24],
+                         [m.A31, m.A32, m.A33, m.A34]] for m in (inv_mats[i] for i in on)])
+        scale = np.array([miscs[i][0] for i in on], dtype=np.float32)
+        copies = np.array(on)
+        box = self._snug_box(refine=len(pts) >= 256)
+        for a in range(0, len(pts), 50000):
+            P = pts[a:a + 50000]
+            q = np.einsum("cij,nj->cni", inv[:, :, :3], P) + inv[:, None, :, 3]     # (copies, n, 3)
+            if box is None:
+                bound = np.full(q.shape[:2], -np.inf)
             else:
-                coords = [pts[:, 0], pts[:, 1], pts[:, 2]]
-                folded_coords = []
-                for k in range(3):
-                    s = self.spacing[k]
-                    sa = 1e-6 if abs(s) < 1e-6 else s
-                    c = self.counts[k]
-                    idx = np.clip(np.round(coords[k] / sa).astype(np.int32), 0, c - 1)
-                    folded_coords.append(coords[k] - sa * idx)
-                folded = np.stack(folded_coords, axis=-1)
-                return self.source.evaluate_grid(folded).astype(np.float32)
-        elif strat == "fold_step_linear":
-            o = np.array(self.step_offset, dtype=np.float32)
-            oo = max(float(np.dot(o, o)), 1e-12)
-            dot_po = pts[:, 0] * o[0] + pts[:, 1] * o[1] + pts[:, 2] * o[2]
-            n = self.step_count
-            if not self.use_multi_cell():
-                idx = np.clip(np.round(dot_po / oo).astype(np.int32), 0, n - 1)
-                folded = pts - np.outer(idx, o)
-                return self.source.evaluate_grid(folded).astype(np.float32)
-            else:
-                i0 = np.clip(np.floor(dot_po / oo).astype(np.int32), 0, n - 1)
-                i1 = np.clip(i0 + 1, 0, n - 1)
-                f0 = self.source.evaluate_grid(pts - np.outer(i0, o)).astype(np.float32)
-                f1 = self.source.evaluate_grid(pts - np.outer(i1, o)).astype(np.float32)
-                return np.minimum(f0, f1)
-        elif strat == "fold_radial":
-            span_deg = abs(self.step_angle) * self.step_count
-            span_rad = math.radians(span_deg)
-            n = self.step_count
-            sector = span_rad / max(1.0, float(n))
+                gap = np.maximum(np.maximum(box[0] - q, q - box[1]), 0.0)
+                bound = np.sqrt((gap * gap).sum(-1)) * np.abs(scale)[:, None]
+            n = np.arange(len(P))
+            first = bound.argmin(axis=0)
+            best = scale[first] * self._source_grids(
+                [(copies[first], q[first, n].astype(np.float32))])[0]
+            todo = bound < best
+            todo[first, n] = False
+            c, k = np.nonzero(todo)
+            if len(c):
+                vals = scale[c] * self._source_grids([(copies[c], q[c, k].astype(np.float32))])[0]
+                np.minimum.at(best, k, vals)
+            out[a:a + 50000] = best
+        return out
 
-            c_pt = np.array(self.step_center, dtype=np.float32)
-            x = pts[:, 0] - c_pt[0]
-            y = pts[:, 1] - c_pt[1]
-            z = pts[:, 2] - c_pt[2]
-            if self.step_axis == "X":
-                a = np.arctan2(z, y)
-            elif self.step_axis == "Y":
-                a = np.arctan2(x, z)
-            else:  # "Z"
-                a = np.arctan2(y, x)
-
-            a = np.where(a < 0, a + 2.0 * np.pi, a)
-
-            idx_f = a / sector if sector > 1e-9 else np.zeros_like(a)
-            wrap = abs(span_deg - 360.0) < 1e-6
-            if wrap:
-                i0 = np.mod(np.floor(idx_f).astype(np.int32), n)
-                i1 = np.mod(i0 + 1, n)
-            else:
-                i0 = np.clip(np.floor(idx_f).astype(np.int32), 0, n - 1)
-                i1 = np.clip(i0 + 1, 0, n - 1)
-
-            eval_results = []
-            for i_cand in (i0, i1):
-                ang = -i_cand * sector
-                cos_a = np.cos(ang)
-                sin_a = np.sin(ang)
-                if self.step_axis == "X":
-                    px, py, pz = x, cos_a * y - sin_a * z, sin_a * y + cos_a * z
-                elif self.step_axis == "Y":
-                    px, py, pz = sin_a * z + cos_a * x, y, cos_a * z - sin_a * x
-                else:  # "Z"
-                    px, py, pz = cos_a * x - sin_a * y, sin_a * x + cos_a * y, z
-                cand_pts = np.stack([px + c_pt[0], py + c_pt[1], pz + c_pt[2]], axis=-1)
-                eval_results.append(self.source.evaluate_grid(cand_pts).astype(np.float32))
-            return np.minimum.reduce(eval_results)
-        else:
-            # "instances"
-            mats, inv_mats, spheres, miscs = self._get_instance_transforms()
-            eval_list = []
-            for invM, misc in zip(inv_mats, miscs):
-                if misc[1] < 0.5:
-                    continue
-                qx = invM.A11 * pts[:, 0] + invM.A12 * pts[:, 1] + invM.A13 * pts[:, 2] + invM.A14
-                qy = invM.A21 * pts[:, 0] + invM.A22 * pts[:, 1] + invM.A23 * pts[:, 2] + invM.A24
-                qz = invM.A31 * pts[:, 0] + invM.A32 * pts[:, 1] + invM.A33 * pts[:, 2] + invM.A34
-                q_pts = np.stack([qx, qy, qz], axis=-1)
-                d_i = misc[0] * self.source.evaluate_grid(q_pts).astype(np.float32)
-                eval_list.append(d_i)
-            return np.minimum.reduce(eval_list) if eval_list else np.full(len(pts), 1e30, dtype=np.float32)
+    def _snug_box(self, refine):
+        """(lo, hi) of the source over every copy as arrays, or None when unknown. `refine`
+        shrinks it to the cells of a coarse grid the source can reach: a shape cut out of large
+        ones reports a box many times its size. Kept, so it is paid for once."""
+        if self._snug is None and refine:
+            box, _err = self._box()
+            if box is not None:
+                lo, hi = (np.array([v.x, v.y, v.z]) for v in box)
+                n, cell = 16, (hi - lo) / 16
+                at = np.stack(np.meshgrid(*(lo[k] + cell[k] * (np.arange(n) + 0.5) for k in range(3)),
+                                          indexing="ij"), axis=-1).reshape(-1, 3).astype(np.float32)
+                reach = 0.5 * float(np.linalg.norm(cell)) * max(1.0, self.lipschitz())
+                hit = np.zeros(len(at), dtype=bool)
+                for i in np.unique(self._alike()) if self.reads_copy_index() else (0,):
+                    with copy_index.at(i):
+                        hit |= np.asarray(self.source.evaluate_grid(at)) <= reach
+                if hit.any():
+                    lo, hi = at[hit].min(axis=0) - cell / 2, at[hit].max(axis=0) + cell / 2
+                self._snug = (lo, hi)
+        if self._snug is not None:
+            return self._snug
+        box, _err = self._box()
+        return None if box is None else tuple(np.array([v.x, v.y, v.z]) for v in box)
 
     # ── GLSL Generation ───────────────────────────────────────────────
 
     def to_glsl(self, ctx, point_var="p"):
-        strat = self.strategy()
-        if strat == "fold_grid":
-            sp_u = ctx.uniform("vec3", self.spacing)
-            cn_u = ctx.uniform("vec3", (float(self.counts[0]), float(self.counts[1]), float(self.counts[2])))
-            if not self.use_multi_cell():
-                ctx.add_custom_helper("arr_linear", _GLSL_ARRAY_LINEAR)
-                deformed_var = f"arr_linear({point_var}, {sp_u}, {cn_u})"
-                return self.source.to_glsl(ctx, deformed_var)
-            else:
-                src_expr = self.source.to_glsl(ctx, "q")
-                fn = ctx.get_unique_name("arr_src")
-                ctx.add_custom_helper(fn, f"float {fn}(vec3 q) {{ return {src_expr}; }}\n")
-
-                ctx.add_custom_helper("arr_linear_idx", _GLSL_ARRAY_LINEAR_IDX)
-                c_x, c_y, c_z = self.counts[0], self.counts[1], self.counts[2]
-                offsets = []
-                for ix in range(2 if c_x > 1 else 1):
-                    for iy in range(2 if c_y > 1 else 1):
-                        for iz in range(2 if c_z > 1 else 1):
-                            offsets.append((ix, iy, iz))
-
-                eval_exprs = []
-                for ix, iy, iz in offsets:
-                    p_cand = f"arr_linear_idx({point_var}, {sp_u}, {cn_u}, vec3({ix}.0, {iy}.0, {iz}.0))"
-                    eval_exprs.append(f"{fn}({p_cand})")
-
-                result_expr = eval_exprs[0]
-                for expr in eval_exprs[1:]:
-                    result_expr = f"min({result_expr}, {expr})"
-                return result_expr
-
-        elif strat == "fold_step_linear":
-            o_u = ctx.uniform("vec3", self.step_offset)
-            n_u = ctx.uniform("float", float(self.step_count))
-            if not self.use_multi_cell():
-                ctx.add_custom_helper("arr_linear_dir", _GLSL_ARRAY_LINEAR_DIR)
-                return self.source.to_glsl(ctx, f"arr_linear_dir({point_var}, {o_u}, {n_u})")
-            else:
-                src_expr = self.source.to_glsl(ctx, "q")
-                fn = ctx.get_unique_name("arr_src")
-                ctx.add_custom_helper(fn, f"float {fn}(vec3 q) {{ return {src_expr}; }}\n")
-                ctx.add_custom_helper("arr_linear_dir_idx", _GLSL_ARRAY_LINEAR_DIR_IDX)
-                p0 = f"arr_linear_dir_idx({point_var}, {o_u}, {n_u}, 0.0)"
-                p1 = f"arr_linear_dir_idx({point_var}, {o_u}, {n_u}, 1.0)"
-                return f"min({fn}({p0}), {fn}({p1}))"
-
-        elif strat == "fold_radial":
-            src_expr = self.source.to_glsl(ctx, "q")
-            fn = ctx.get_unique_name("arr_src")
-            ctx.add_custom_helper(fn, f"float {fn}(vec3 q) {{ return {src_expr}; }}\n")
-
-            span_deg = abs(self.step_angle) * self.step_count
-            span_rad = math.radians(span_deg)
-            n_u = ctx.uniform("float", float(self.step_count))
-            span_u = ctx.uniform("float", float(span_rad))
-            wrap_u = ctx.uniform("float", 1.0 if abs(span_deg - 360.0) < 1e-6 else 0.0)
-            c_u = ctx.uniform("vec3", self.step_center)
-
-            axis = self.step_axis
-            if axis == "X":
-                ctx.add_custom_helper("arr_radial_x", _GLSL_ARRAY_RADIAL_X)
-                p0 = f"arr_radial_x({point_var}, {n_u}, {span_u}, 0.0, {wrap_u}, {c_u})"
-                p1 = f"arr_radial_x({point_var}, {n_u}, {span_u}, 1.0, {wrap_u}, {c_u})"
-            elif axis == "Y":
-                ctx.add_custom_helper("arr_radial_y", _GLSL_ARRAY_RADIAL_Y)
-                p0 = f"arr_radial_y({point_var}, {n_u}, {span_u}, 0.0, {wrap_u}, {c_u})"
-                p1 = f"arr_radial_y({point_var}, {n_u}, {span_u}, 1.0, {wrap_u}, {c_u})"
-            else:  # Z
-                ctx.add_custom_helper("arr_radial_z", _GLSL_ARRAY_RADIAL_Z)
-                p0 = f"arr_radial_z({point_var}, {n_u}, {span_u}, 0.0, {wrap_u}, {c_u})"
-                p1 = f"arr_radial_z({point_var}, {n_u}, {span_u}, 1.0, {wrap_u}, {c_u})"
-
-            return f"min({fn}({p0}), {fn}({p1}))"
-
-        else:
-            # "instances"
-            src_expr = self.source.to_glsl(ctx, "q")
-            src_fn = ctx.get_unique_name("arr_src")
-            ctx.add_custom_helper(src_fn, f"float {src_fn}(vec3 q) {{ return {src_expr}; }}\n")
-
-            buf = ctx.ssbo("arr_inst", self, struct_type="ArrayInstance")
-            loop_fn = ctx.get_unique_name("arr_inst")
-            loop_code = f"""
-float {loop_fn}(vec3 p, int n) {{
-    float best = 1e30;
-    for (int i = 0; i < n; ++i) {{
-        ArrayInstance ins = {buf}[i];
-        if (ins.misc.y < 0.5) continue;
-        if (length(p - ins.sphere.xyz) - ins.sphere.w >= best) continue;
-        vec3 q = vec3(dot(ins.inv0.xyz, p) + ins.inv0.w,
-                      dot(ins.inv1.xyz, p) + ins.inv1.w,
-                      dot(ins.inv2.xyz, p) + ins.inv2.w);
-        best = min(best, ins.misc.x * {src_fn}(q));
-    }}
-    return best;
-}}
-"""
-            ctx.add_custom_helper(loop_fn, loop_code)
-            n_val = min(self.step_count, 256)
-            n_u = ctx.uniform("int", int(n_val))
-            return f"{loop_fn}({point_var}, {n_u})"
+        return self._emit(ctx, point_var, False)
 
     def to_glsl_sample(self, ctx, point_var="p"):
         if getattr(self, "surface_id", SURFACE_ID_UNSET) < SURFACE_ID_UNSET and getattr(self.source, "surface_id", SURFACE_ID_UNSET) == SURFACE_ID_UNSET:
             setattr(self.source, "surface_id", self.surface_id)
+        return self._emit(ctx, point_var, True)
 
+    def _source_fn(self, ctx, sample):
+        """call(point expr, copy index expr) -> GLSL evaluating the source there. The source is
+        emitted once, in a function."""
+        expr = (self.source.to_glsl_sample if sample else self.source.to_glsl)(ctx, "q")
+        fn = ctx.get_unique_name("arr_srcs" if sample else "arr_src")
+        if self._needs_index(sample):
+            copy_index.glsl_wrapper(ctx, fn, expr, sample)
+            return lambda p, i: f"{fn}({p}, {i})"
+        ctx.add_custom_helper(fn, f"float {fn}(vec3 q) {{ return {expr}; }}\n")
+        return lambda p, i: f"{fn}({p})"
+
+    def _needs_index(self, sample):
+        """Whether the GLSL must know which copy it evaluates: the source reads it, or this is
+        the baked sample, which keeps the nearest copy's number for a material."""
+        return sample or self.reads_copy_index()
+
+    def _emit(self, ctx, point_var, sample):
         strat = self.strategy()
+        least = "fld_min" if sample else "min"
+        if strat == "instances":
+            return self._emit_instances(ctx, point_var, sample)
+        if strat == "fold_radial":
+            call = self._source_fn(ctx, sample)
+            n_u = ctx.uniform("float", float(self.step_count))
+            span_u = ctx.uniform("float", math.radians(abs(self.step_angle) * self.step_count))
+            wrap_u = ctx.uniform("float", 1.0 if self._full_turn() else 0.0)
+            c_u = ctx.uniform("vec3", self.step_center)
+            ax = self.step_axis.lower() if self.step_axis in ("X", "Y") else "z"
+            ctx.add_custom_helper("arr_radial_idx", _GLSL_ARRAY_RADIAL_IDX)
+            ctx.add_custom_helper(f"arr_radial_{ax}", _GLSL_ARRAY_RADIAL[ax])
+            ctx.add_custom_helper(f"arr_radial_copy_{ax}", _GLSL_ARRAY_RADIAL_COPY[ax])
+            calls = []
+            for k in ("0.0", "1.0"):
+                args = f"({point_var}, {n_u}, {span_u}, {k}, {wrap_u}, {c_u})"
+                calls.append(call(f"arr_radial_{ax}{args}", f"arr_radial_copy_{ax}{args}"))
+            return f"{least}({calls[0]}, {calls[1]})"
+
+        # The linear folds measure from the source's own centre (`_fold_shift`).
+        multi = self.use_multi_cell()
+        shift_u = ctx.uniform("vec3", self._fold_shift())
+        rel = f"(({point_var}) - {shift_u})"
         if strat == "fold_grid":
             sp_u = ctx.uniform("vec3", self.spacing)
-            cn_u = ctx.uniform("vec3", (float(self.counts[0]), float(self.counts[1]), float(self.counts[2])))
-            if not self.use_multi_cell():
-                ctx.add_custom_helper("arr_linear", _GLSL_ARRAY_LINEAR)
-                deformed_var = f"arr_linear({point_var}, {sp_u}, {cn_u})"
-                return self.source.to_glsl_sample(ctx, deformed_var)
-            else:
-                src_expr = self.source.to_glsl_sample(ctx, "q")
-                fn = ctx.get_unique_name("arr_srcs")
-                ctx.add_custom_helper(fn, f"FldSample {fn}(vec3 q) {{ return {src_expr}; }}\n")
-
-                ctx.add_custom_helper("arr_linear_idx", _GLSL_ARRAY_LINEAR_IDX)
-                c_x, c_y, c_z = self.counts[0], self.counts[1], self.counts[2]
-                offsets = []
-                for ix in range(2 if c_x > 1 else 1):
-                    for iy in range(2 if c_y > 1 else 1):
-                        for iz in range(2 if c_z > 1 else 1):
-                            offsets.append((ix, iy, iz))
-
-                eval_exprs = []
-                for ix, iy, iz in offsets:
-                    p_cand = f"arr_linear_idx({point_var}, {sp_u}, {cn_u}, vec3({ix}.0, {iy}.0, {iz}.0))"
-                    eval_exprs.append(f"{fn}({p_cand})")
-
-                result_expr = eval_exprs[0]
-                for expr in eval_exprs[1:]:
-                    result_expr = f"fld_min({result_expr}, {expr})"
-                return result_expr
-
-        elif strat == "fold_step_linear":
+            cn_u = ctx.uniform("vec3", tuple(float(c) for c in self.counts))
+            args = f"{rel}, {sp_u}, {cn_u}"
+            offsets = [f"vec3({ix}.0, {iy}.0, {iz}.0)"
+                       for ix in range(2 if self.counts[0] > 1 else 1)
+                       for iy in range(2 if self.counts[1] > 1 else 1)
+                       for iz in range(2 if self.counts[2] > 1 else 1)]
+            name, src, src_idx = "arr_linear", _GLSL_ARRAY_LINEAR, _GLSL_ARRAY_LINEAR_IDX
+            copy_src = _GLSL_ARRAY_LINEAR_COPY
+        else:
             o_u = ctx.uniform("vec3", self.step_offset)
             n_u = ctx.uniform("float", float(self.step_count))
-            if not self.use_multi_cell():
-                ctx.add_custom_helper("arr_linear_dir", _GLSL_ARRAY_LINEAR_DIR)
-                return self.source.to_glsl_sample(ctx, f"arr_linear_dir({point_var}, {o_u}, {n_u})")
-            else:
-                src_expr = self.source.to_glsl_sample(ctx, "q")
-                fn = ctx.get_unique_name("arr_srcs")
-                ctx.add_custom_helper(fn, f"FldSample {fn}(vec3 q) {{ return {src_expr}; }}\n")
-                ctx.add_custom_helper("arr_linear_dir_idx", _GLSL_ARRAY_LINEAR_DIR_IDX)
-                p0 = f"arr_linear_dir_idx({point_var}, {o_u}, {n_u}, 0.0)"
-                p1 = f"arr_linear_dir_idx({point_var}, {o_u}, {n_u}, 1.0)"
-                return f"fld_min({fn}({p0}), {fn}({p1}))"
+            args = f"{rel}, {o_u}, {n_u}"
+            offsets = ["0.0", "1.0"]
+            name, src, src_idx = "arr_linear_dir", _GLSL_ARRAY_LINEAR_DIR, _GLSL_ARRAY_LINEAR_DIR_IDX
+            copy_src = _GLSL_ARRAY_LINEAR_DIR_COPY
+        if not multi:
+            # One cell: the source goes in place, at the folded point. A source that reads the
+            # copy index gets here only with overlap mode "never", and then through a wrapper.
+            ctx.add_custom_helper(name, src)
+            folded = f"({name}({args}) + {shift_u})"
+            if not self._needs_index(sample):
+                return (self.source.to_glsl_sample if sample else self.source.to_glsl)(ctx, folded)
+            ctx.add_custom_helper(f"{name}_near", _GLSL_ARRAY_NEAR[name])
+            return self._source_fn(ctx, sample)(folded, f"{name}_near({args})")
+        call = self._source_fn(ctx, sample)
+        ctx.add_custom_helper(f"{name}_idx", src_idx)
+        if self._needs_index(sample):
+            ctx.add_custom_helper(f"{name}_copy", copy_src)
+        result = None
+        for k in offsets:
+            one = call(f"({name}_idx({args}, {k}) + {shift_u})", f"{name}_copy({args}, {k})")
+            result = one if result is None else f"{least}({result}, {one})"
+        return result
 
-        elif strat == "fold_radial":
-            src_expr = self.source.to_glsl_sample(ctx, "q")
-            fn = ctx.get_unique_name("arr_srcs")
-            ctx.add_custom_helper(fn, f"FldSample {fn}(vec3 q) {{ return {src_expr}; }}\n")
-
-            span_deg = abs(self.step_angle) * self.step_count
-            span_rad = math.radians(span_deg)
-            n_u = ctx.uniform("float", float(self.step_count))
-            span_u = ctx.uniform("float", float(span_rad))
-            wrap_u = ctx.uniform("float", 1.0 if abs(span_deg - 360.0) < 1e-6 else 0.0)
-            c_u = ctx.uniform("vec3", self.step_center)
-
-            axis = self.step_axis
-            if axis == "X":
-                ctx.add_custom_helper("arr_radial_x", _GLSL_ARRAY_RADIAL_X)
-                p0 = f"arr_radial_x({point_var}, {n_u}, {span_u}, 0.0, {wrap_u}, {c_u})"
-                p1 = f"arr_radial_x({point_var}, {n_u}, {span_u}, 1.0, {wrap_u}, {c_u})"
-            elif axis == "Y":
-                ctx.add_custom_helper("arr_radial_y", _GLSL_ARRAY_RADIAL_Y)
-                p0 = f"arr_radial_y({point_var}, {n_u}, {span_u}, 0.0, {wrap_u}, {c_u})"
-                p1 = f"arr_radial_y({point_var}, {n_u}, {span_u}, 1.0, {wrap_u}, {c_u})"
-            else:  # Z
-                ctx.add_custom_helper("arr_radial_z", _GLSL_ARRAY_RADIAL_Z)
-                p0 = f"arr_radial_z({point_var}, {n_u}, {span_u}, 0.0, {wrap_u}, {c_u})"
-                p1 = f"arr_radial_z({point_var}, {n_u}, {span_u}, 1.0, {wrap_u}, {c_u})"
-
-            return f"fld_min({fn}({p0}), {fn}({p1}))"
-
+    def _emit_instances(self, ctx, point_var, sample):
+        call = self._source_fn(ctx, sample)
+        buf = ctx.ssbo("arr_inst", self, struct_type="ArrayInstance")
+        loop_fn = ctx.get_unique_name("arr_insts" if sample else "arr_inst")
+        if sample:
+            ret, d = "FldSample", "best.d"
+            start = "    FldSample best;\n    best.d  = 1e30;\n    best.id = 65535u;\n"
+            take = (f"        FldSample c = {call('q', 'i')};\n"
+                    f"        c.d *= ins.misc.x;\n"
+                    f"        best = fld_min(best, c);\n")
         else:
-            # "instances"
-            src_expr = self.source.to_glsl_sample(ctx, "q")
-            src_fn = ctx.get_unique_name("arr_srcs")
-            ctx.add_custom_helper(src_fn, f"FldSample {src_fn}(vec3 q) {{ return {src_expr}; }}\n")
-
-            buf = ctx.ssbo("arr_inst", self, struct_type="ArrayInstance")
-            loop_fn = ctx.get_unique_name("arr_insts")
-            loop_code = f"""
-FldSample {loop_fn}(vec3 p, int n) {{
-    FldSample best;
-    best.d  = 1e30;
-    best.id = 65535u;
-    for (int i = 0; i < n; ++i) {{
+            ret, d = "float", "best"
+            start = "    float best = 1e30;\n"
+            take = f"        best = min(best, ins.misc.x * {call('q', 'i')});\n"
+        ctx.add_custom_helper(loop_fn, f"""
+{ret} {loop_fn}(vec3 p, int n) {{
+{start}    for (int i = 0; i < n; ++i) {{
         ArrayInstance ins = {buf}[i];
         if (ins.misc.y < 0.5) continue;
-        if (length(p - ins.sphere.xyz) - ins.sphere.w >= best.d) continue;
+        if (length(p - ins.sphere.xyz) - ins.sphere.w >= {d}) continue;
         vec3 q = vec3(dot(ins.inv0.xyz, p) + ins.inv0.w,
                       dot(ins.inv1.xyz, p) + ins.inv1.w,
                       dot(ins.inv2.xyz, p) + ins.inv2.w);
-        FldSample c = {src_fn}(q);
-        c.d *= ins.misc.x;
-        best = fld_min(best, c);
-    }}
+{take}    }}
     return best;
 }}
-"""
-            ctx.add_custom_helper(loop_fn, loop_code)
-            n_val = min(self.step_count, 256)
-            n_u = ctx.uniform("int", int(n_val))
-            return f"{loop_fn}({point_var}, {n_u})"
+""")
+        n_u = ctx.uniform("int", int(min(self.step_count, MAX_INSTANCES)))
+        return f"{loop_fn}({point_var}, {n_u})"
 
 
 _GLSL_ARRAY_LINEAR = """
@@ -949,6 +778,18 @@ vec3 arr_linear_idx(vec3 p, vec3 s, vec3 n, vec3 offset_idx) {
 }
 """
 
+# The copy number of the cell the matching fold above picks (X fastest, then Y, then Z).
+_GLSL_ARRAY_LINEAR_COPY = """
+int arr_linear_copy(vec3 p, vec3 s, vec3 n, vec3 offset_idx) {
+    vec3 sa = vec3(abs(s.x) < 1e-6 ? 1e-6 : s.x,
+                   abs(s.y) < 1e-6 ? 1e-6 : s.y,
+                   abs(s.z) < 1e-6 ? 1e-6 : s.z);
+    vec3 i0 = clamp(floor(p / sa), vec3(0.0), max(n - 1.0, vec3(0.0)));
+    vec3 id = clamp(i0 + offset_idx, vec3(0.0), max(n - 1.0, vec3(0.0)));
+    return int(id.x + n.x * (id.y + n.y * id.z) + 0.5);
+}
+"""
+
 _GLSL_ARRAY_LINEAR_DIR = """
 vec3 arr_linear_dir(vec3 p, vec3 o, float n) {
     float oo = max(dot(o, o), 1e-12);
@@ -966,44 +807,77 @@ vec3 arr_linear_dir_idx(vec3 p, vec3 o, float n, float offset_step) {
 }
 """
 
-_GLSL_ARRAY_RADIAL_X = """
-vec3 arr_radial_x(vec3 p, float n, float span_rad, float offset_step, float wrap, vec3 c_in) {
-    float sector = span_rad / max(n, 1.0);
-    vec3 p_rel = p - c_in;
-    float a = atan(p_rel.z, p_rel.y);
-    if (a < 0.0) a += 6.283185307179586;
-    float i0 = wrap > 0.5 ? mod(floor(a / sector), n) : clamp(floor(a / sector), 0.0, max(n - 1.0, 0.0));
-    float idx = wrap > 0.5 ? mod(i0 + offset_step, n) : clamp(i0 + offset_step, 0.0, max(n - 1.0, 0.0));
-    float ang = -idx * sector;
-    float c = cos(ang), s = sin(ang);
-    return vec3(p_rel.x, c * p_rel.y - s * p_rel.z, s * p_rel.y + c * p_rel.z) + c_in;
+_GLSL_ARRAY_LINEAR_DIR_COPY = """
+int arr_linear_dir_copy(vec3 p, vec3 o, float n, float offset_step) {
+    float oo = max(dot(o, o), 1e-12);
+    float i0 = clamp(floor(dot(p, o) / oo), 0.0, max(n - 1.0, 0.0));
+    return int(clamp(i0 + offset_step, 0.0, max(n - 1.0, 0.0)) + 0.5);
 }
 """
 
-_GLSL_ARRAY_RADIAL_Y = """
-vec3 arr_radial_y(vec3 p, float n, float span_rad, float offset_step, float wrap, vec3 c_in) {
-    float sector = span_rad / max(n, 1.0);
-    vec3 p_rel = p - c_in;
-    float a = atan(p_rel.x, p_rel.z);
-    if (a < 0.0) a += 6.283185307179586;
-    float i0 = wrap > 0.5 ? mod(floor(a / sector), n) : clamp(floor(a / sector), 0.0, max(n - 1.0, 0.0));
-    float idx = wrap > 0.5 ? mod(i0 + offset_step, n) : clamp(i0 + offset_step, 0.0, max(n - 1.0, 0.0));
-    float ang = -idx * sector;
-    float c = cos(ang), s = sin(ang);
-    return vec3(s * p_rel.z + c * p_rel.x, p_rel.y, c * p_rel.z - s * p_rel.x) + c_in;
+# The copy number of the one cell `arr_linear` / `arr_linear_dir` picks.
+_GLSL_ARRAY_NEAR = {
+    "arr_linear": """
+int arr_linear_near(vec3 p, vec3 s, vec3 n) {
+    vec3 sa = vec3(abs(s.x) < 1e-6 ? 1e-6 : s.x,
+                   abs(s.y) < 1e-6 ? 1e-6 : s.y,
+                   abs(s.z) < 1e-6 ? 1e-6 : s.z);
+    vec3 id = clamp(round(p / sa), vec3(0.0), max(n - 1.0, vec3(0.0)));
+    return int(id.x + n.x * (id.y + n.y * id.z) + 0.5);
+}
+""",
+    "arr_linear_dir": """
+int arr_linear_dir_near(vec3 p, vec3 o, float n) {
+    float oo = max(dot(o, o), 1e-12);
+    return int(clamp(round(dot(p, o) / oo), 0.0, max(n - 1.0, 0.0)) + 0.5);
+}
+"""}
+
+# Copy index of the point at angle `a`: the cell it is in, plus `offset_step`. A partial arc
+# measures from its middle, so the cut is in the middle of the gap and each end copy is whole.
+_GLSL_ARRAY_RADIAL_IDX = """
+float arr_radial_idx(float a, float n, float sector, float offset_step, float wrap) {
+    const float TAU = 6.283185307179586;
+    if (wrap > 0.5) {
+        float i0 = mod(floor(mod(a, TAU) / sector), n);
+        return mod(i0 + offset_step, n);
+    }
+    float mid = 0.5 * (n - 1.0) * sector;
+    a = mod(a - mid + 0.5 * TAU, TAU) - 0.5 * TAU + mid;
+    float last = max(n - 1.0, 0.0);
+    return clamp(clamp(floor(a / sector), 0.0, last) + offset_step, 0.0, last);
 }
 """
 
-_GLSL_ARRAY_RADIAL_Z = """
-vec3 arr_radial_z(vec3 p, float n, float span_rad, float offset_step, float wrap, vec3 c_in) {
+
+def _radial_glsl(ax, angle, turned):
+    return f"""
+vec3 arr_radial_{ax}(vec3 p, float n, float span_rad, float offset_step, float wrap, vec3 c_in) {{
     float sector = span_rad / max(n, 1.0);
     vec3 p_rel = p - c_in;
-    float a = atan(p_rel.y, p_rel.x);
-    if (a < 0.0) a += 6.283185307179586;
-    float i0 = wrap > 0.5 ? mod(floor(a / sector), n) : clamp(floor(a / sector), 0.0, max(n - 1.0, 0.0));
-    float idx = wrap > 0.5 ? mod(i0 + offset_step, n) : clamp(i0 + offset_step, 0.0, max(n - 1.0, 0.0));
-    float ang = -idx * sector;
+    float ang = -arr_radial_idx({angle}, n, sector, offset_step, wrap) * sector;
     float c = cos(ang), s = sin(ang);
-    return vec3(c * p_rel.x - s * p_rel.y, s * p_rel.x + c * p_rel.y, p_rel.z) + c_in;
-}
+    return {turned} + c_in;
+}}
 """
+
+
+def _radial_copy_glsl(ax, angle):
+    return f"""
+int arr_radial_copy_{ax}(vec3 p, float n, float span_rad, float offset_step, float wrap, vec3 c_in) {{
+    vec3 p_rel = p - c_in;
+    return int(arr_radial_idx({angle}, n, span_rad / max(n, 1.0), offset_step, wrap) + 0.5);
+}}
+"""
+
+
+_RADIAL = {
+    "x": ("atan(p_rel.z, p_rel.y)",
+          "vec3(p_rel.x, c * p_rel.y - s * p_rel.z, s * p_rel.y + c * p_rel.z)"),
+    "y": ("atan(p_rel.x, p_rel.z)",
+          "vec3(s * p_rel.z + c * p_rel.x, p_rel.y, c * p_rel.z - s * p_rel.x)"),
+    "z": ("atan(p_rel.y, p_rel.x)",
+          "vec3(c * p_rel.x - s * p_rel.y, s * p_rel.x + c * p_rel.y, p_rel.z)"),
+}
+_GLSL_ARRAY_RADIAL = {ax: _radial_glsl(ax, a, t) for ax, (a, t) in _RADIAL.items()}
+_GLSL_ARRAY_RADIAL_COPY = {ax: _radial_copy_glsl(ax, a) for ax, (a, _t) in _RADIAL.items()}

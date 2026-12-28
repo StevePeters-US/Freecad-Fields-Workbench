@@ -1,0 +1,417 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/gingerbread_details",
+  "name": "Gingerbread Man Details",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Details"
+  ],
+  "description": "Reusable gingerbread man icing and face details: mirrored eyes, Bezier smile, optional bow tie, and up to 4 chest buttons."
+ },
+ "nodes": [
+  {
+   "id": "in_head_ratio",
+   "type": "graph_input_number",
+   "params": {"name": "head_ratio", "label": "Head Size", "default": 0.22, "min": 0.15, "max": 0.3, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 0.0],
+   "comment": "Exposed setting head_ratio."
+  },
+  {
+   "id": "in_chubbiness",
+   "type": "graph_input_number",
+   "params": {"name": "chubbiness", "label": "Chubbiness", "default": 1.0, "min": 0.75, "max": 1.35, "step": 0.05, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 120.0],
+   "comment": "Exposed setting chubbiness."
+  },
+  {
+   "id": "in_button_count",
+   "type": "graph_input_number",
+   "params": {"name": "button_count", "label": "Buttons", "default": 2, "min": 0, "max": 4, "step": 1, "integer": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 240.0],
+   "comment": "Exposed setting button_count."
+  },
+  {
+   "id": "in_include_details",
+   "type": "graph_input_bool",
+   "params": {"name": "include_details", "label": "Include Icing & Face", "default": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 360.0],
+   "comment": "Exposed setting include_details."
+  },
+  {
+   "id": "in_include_bowtie",
+   "type": "graph_input_bool",
+   "params": {"name": "include_bowtie", "label": "Bow Tie", "default": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 480.0],
+   "comment": "Exposed setting include_bowtie."
+  },
+  {
+   "id": "head_cy",
+   "type": "math_2d",
+   "params": {"operation": "sub", "a": 0.5},
+   "visible": true,
+   "pos": [-420.0, 0.0],
+   "comment": "Head center Y (0.5 - head_ratio)."
+  },
+  {
+   "id": "eye_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.11},
+   "visible": true,
+   "pos": [-420.0, -100.0],
+   "comment": "Eye radius (0.11 * head_ratio)."
+  },
+  {
+   "id": "eye_x",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.34},
+   "visible": true,
+   "pos": [-420.0, -200.0],
+   "comment": "Right eye X (0.34 * head_ratio)."
+  },
+  {
+   "id": "eye_dy",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.16},
+   "visible": true,
+   "pos": [-220.0, -100.0],
+   "comment": "Eye vertical offset above head_cy."
+  },
+  {
+   "id": "eye_y",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-20.0, -100.0],
+   "comment": "Eye center Y."
+  },
+  {
+   "id": "eye_d",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 2.0},
+   "visible": true,
+   "pos": [-220.0, -200.0],
+   "comment": "Eye diameter (2 * eye_r)."
+  },
+  {
+   "id": "eye_r_circle",
+   "type": "rounded_rectangle_2d",
+   "params": {"arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [200.0, -140.0],
+   "comment": "Right eye circle."
+  },
+  {
+   "id": "eyes",
+   "type": "mirror_2d",
+   "params": {"axis": "x", "keep_original": true, "union": false},
+   "visible": true,
+   "pos": [440.0, -140.0],
+   "comment": "Mirrors right eye across X=0."
+  },
+  {
+   "id": "smile_x",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.36},
+   "visible": true,
+   "pos": [-220.0, 20.0],
+   "comment": "Smile half-width (0.36 * head_ratio)."
+  },
+  {
+   "id": "smile_nx",
+   "type": "math_2d",
+   "params": {"operation": "neg"},
+   "visible": true,
+   "pos": [-20.0, 20.0],
+   "comment": "Left smile X (-smile_x)."
+  },
+  {
+   "id": "smile_y0",
+   "type": "math_2d",
+   "params": {"operation": "sub", "b": 0.03},
+   "visible": true,
+   "pos": [-220.0, 120.0],
+   "comment": "Smile corner Y."
+  },
+  {
+   "id": "smile_cy",
+   "type": "math_2d",
+   "params": {"operation": "sub", "b": 0.11},
+   "visible": true,
+   "pos": [-220.0, 220.0],
+   "comment": "Smile bottom control Y."
+  },
+  {
+   "id": "smile",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 12},
+   "visible": true,
+   "pos": [200.0, 40.0],
+   "comment": "Curved icing smile."
+  },
+  {
+   "id": "bow_w",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.14},
+   "visible": true,
+   "pos": [-220.0, 320.0],
+   "comment": "Bow tie width (0.14 * chubbiness)."
+  },
+  {
+   "id": "bow_h",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.07},
+   "visible": true,
+   "pos": [-220.0, 420.0],
+   "comment": "Bow tie height (0.07 * chubbiness)."
+  },
+  {
+   "id": "bow_shape",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "center_y": 0.09, "corner_radius": 0.02, "arc_steps": 4, "filled": false},
+   "visible": true,
+   "pos": [200.0, 340.0],
+   "comment": "Neck bow tie outline."
+  },
+  {
+   "id": "bow_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [440.0, 340.0],
+   "comment": "Gates bow tie by include_bowtie."
+  },
+  {
+   "id": "btn_r",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.028},
+   "visible": true,
+   "pos": [-220.0, 520.0],
+   "comment": "Button radius (0.028 * chubbiness)."
+  },
+  {
+   "id": "btn_d",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 2.0},
+   "visible": true,
+   "pos": [-20.0, 520.0],
+   "comment": "Button diameter (2 * btn_r)."
+  },
+  {
+   "id": "btn1_c",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "center_y": 0.01, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [200.0, 500.0],
+   "comment": "Chest button 1."
+  },
+  {
+   "id": "btn1_sw",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [440.0, 500.0],
+   "comment": "Gates button 1 by button_count > 0."
+  },
+  {
+   "id": "btn2_cond",
+   "type": "math_2d",
+   "params": {"operation": "sub", "b": 1.0},
+   "visible": true,
+   "pos": [-220.0, 620.0],
+   "comment": "button_count - 1."
+  },
+  {
+   "id": "btn2_en",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 0.0},
+   "visible": true,
+   "pos": [-20.0, 620.0],
+   "comment": "Non-zero when button_count >= 2."
+  },
+  {
+   "id": "btn2_c",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "center_y": -0.07, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [200.0, 620.0],
+   "comment": "Chest button 2."
+  },
+  {
+   "id": "btn2_sw",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [440.0, 620.0],
+   "comment": "Gates button 2 by button_count >= 2."
+  },
+  {
+   "id": "btn3_cond",
+   "type": "math_2d",
+   "params": {"operation": "sub", "b": 2.0},
+   "visible": true,
+   "pos": [-220.0, 740.0],
+   "comment": "button_count - 2."
+  },
+  {
+   "id": "btn3_en",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 0.0},
+   "visible": true,
+   "pos": [-20.0, 740.0],
+   "comment": "Non-zero when button_count >= 3."
+  },
+  {
+   "id": "btn3_c",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "center_y": -0.15, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [200.0, 740.0],
+   "comment": "Chest button 3."
+  },
+  {
+   "id": "btn3_sw",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [440.0, 740.0],
+   "comment": "Gates button 3 by button_count >= 3."
+  },
+  {
+   "id": "c_face",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [680.0, -40.0],
+   "comment": "Combines eyes and smile."
+  },
+  {
+   "id": "c_btns12",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [680.0, 540.0],
+   "comment": "Combines buttons 1 and 2."
+  },
+  {
+   "id": "c_btns",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [900.0, 600.0],
+   "comment": "Combines all chest buttons."
+  },
+  {
+   "id": "c_face_bow",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [900.0, 140.0],
+   "comment": "Combines face and bow tie."
+  },
+  {
+   "id": "c_all",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [1120.0, 320.0],
+   "comment": "Combines all icing and face details."
+  },
+  {
+   "id": "details_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [1340.0, 320.0],
+   "comment": "Gates all details by include_details."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Details"]},
+   "visible": true,
+   "pos": [1580.0, 320.0],
+   "comment": "Emits icing and face details."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "head_cy", "to_socket": "b"},
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "eye_r", "to_socket": "a"},
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "eye_x", "to_socket": "a"},
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "eye_dy", "to_socket": "a"},
+  {"from_node": "head_cy", "from_socket": "Value", "to_node": "eye_y", "to_socket": "a"},
+  {"from_node": "eye_dy", "from_socket": "Value", "to_node": "eye_y", "to_socket": "b"},
+  {"from_node": "eye_r", "from_socket": "Value", "to_node": "eye_d", "to_socket": "a"},
+  {"from_node": "eye_d", "from_socket": "Value", "to_node": "eye_r_circle", "to_socket": "width"},
+  {"from_node": "eye_d", "from_socket": "Value", "to_node": "eye_r_circle", "to_socket": "height"},
+  {"from_node": "eye_r", "from_socket": "Value", "to_node": "eye_r_circle", "to_socket": "corner_radius"},
+  {"from_node": "eye_x", "from_socket": "Value", "to_node": "eye_r_circle", "to_socket": "center_x"},
+  {"from_node": "eye_y", "from_socket": "Value", "to_node": "eye_r_circle", "to_socket": "center_y"},
+  {"from_node": "eye_r_circle", "from_socket": "Shape", "to_node": "eyes", "to_socket": "Shape"},
+
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "smile_x", "to_socket": "a"},
+  {"from_node": "smile_x", "from_socket": "Value", "to_node": "smile_nx", "to_socket": "a"},
+  {"from_node": "head_cy", "from_socket": "Value", "to_node": "smile_y0", "to_socket": "a"},
+  {"from_node": "head_cy", "from_socket": "Value", "to_node": "smile_cy", "to_socket": "a"},
+  {"from_node": "smile_nx", "from_socket": "Value", "to_node": "smile", "to_socket": "x0"},
+  {"from_node": "smile_y0", "from_socket": "Value", "to_node": "smile", "to_socket": "y0"},
+  {"from_node": "smile_nx", "from_socket": "Value", "to_node": "smile", "to_socket": "cx1"},
+  {"from_node": "smile_cy", "from_socket": "Value", "to_node": "smile", "to_socket": "cy1"},
+  {"from_node": "smile_x", "from_socket": "Value", "to_node": "smile", "to_socket": "cx2"},
+  {"from_node": "smile_cy", "from_socket": "Value", "to_node": "smile", "to_socket": "cy2"},
+  {"from_node": "smile_x", "from_socket": "Value", "to_node": "smile", "to_socket": "x1"},
+  {"from_node": "smile_y0", "from_socket": "Value", "to_node": "smile", "to_socket": "y1"},
+
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "bow_w", "to_socket": "a"},
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "bow_h", "to_socket": "a"},
+  {"from_node": "bow_w", "from_socket": "Value", "to_node": "bow_shape", "to_socket": "width"},
+  {"from_node": "bow_h", "from_socket": "Value", "to_node": "bow_shape", "to_socket": "height"},
+  {"from_node": "bow_shape", "from_socket": "Shape", "to_node": "bow_switch", "to_socket": "Shape"},
+  {"from_node": "in_include_bowtie", "from_socket": "Value", "to_node": "bow_switch", "to_socket": "enabled"},
+
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "btn_r", "to_socket": "a"},
+  {"from_node": "btn_r", "from_socket": "Value", "to_node": "btn_d", "to_socket": "a"},
+  {"from_node": "btn_d", "from_socket": "Value", "to_node": "btn1_c", "to_socket": "width"},
+  {"from_node": "btn_d", "from_socket": "Value", "to_node": "btn1_c", "to_socket": "height"},
+  {"from_node": "btn_r", "from_socket": "Value", "to_node": "btn1_c", "to_socket": "corner_radius"},
+  {"from_node": "btn1_c", "from_socket": "Shape", "to_node": "btn1_sw", "to_socket": "Shape"},
+  {"from_node": "in_button_count", "from_socket": "Value", "to_node": "btn1_sw", "to_socket": "enabled"},
+
+  {"from_node": "in_button_count", "from_socket": "Value", "to_node": "btn2_cond", "to_socket": "a"},
+  {"from_node": "btn2_cond", "from_socket": "Value", "to_node": "btn2_en", "to_socket": "a"},
+  {"from_node": "btn_d", "from_socket": "Value", "to_node": "btn2_c", "to_socket": "width"},
+  {"from_node": "btn_d", "from_socket": "Value", "to_node": "btn2_c", "to_socket": "height"},
+  {"from_node": "btn_r", "from_socket": "Value", "to_node": "btn2_c", "to_socket": "corner_radius"},
+  {"from_node": "btn2_c", "from_socket": "Shape", "to_node": "btn2_sw", "to_socket": "Shape"},
+  {"from_node": "btn2_en", "from_socket": "Value", "to_node": "btn2_sw", "to_socket": "enabled"},
+
+  {"from_node": "in_button_count", "from_socket": "Value", "to_node": "btn3_cond", "to_socket": "a"},
+  {"from_node": "btn3_cond", "from_socket": "Value", "to_node": "btn3_en", "to_socket": "a"},
+  {"from_node": "btn_d", "from_socket": "Value", "to_node": "btn3_c", "to_socket": "width"},
+  {"from_node": "btn_d", "from_socket": "Value", "to_node": "btn3_c", "to_socket": "height"},
+  {"from_node": "btn_r", "from_socket": "Value", "to_node": "btn3_c", "to_socket": "corner_radius"},
+  {"from_node": "btn3_c", "from_socket": "Shape", "to_node": "btn3_sw", "to_socket": "Shape"},
+  {"from_node": "btn3_en", "from_socket": "Value", "to_node": "btn3_sw", "to_socket": "enabled"},
+
+  {"from_node": "eyes", "from_socket": "Shape", "to_node": "c_face", "to_socket": "A"},
+  {"from_node": "smile", "from_socket": "Shape", "to_node": "c_face", "to_socket": "B"},
+  {"from_node": "btn1_sw", "from_socket": "Shape", "to_node": "c_btns12", "to_socket": "A"},
+  {"from_node": "btn2_sw", "from_socket": "Shape", "to_node": "c_btns12", "to_socket": "B"},
+  {"from_node": "c_btns12", "from_socket": "Shape", "to_node": "c_btns", "to_socket": "A"},
+  {"from_node": "btn3_sw", "from_socket": "Shape", "to_node": "c_btns", "to_socket": "B"},
+  {"from_node": "c_face", "from_socket": "Shape", "to_node": "c_face_bow", "to_socket": "A"},
+  {"from_node": "bow_switch", "from_socket": "Shape", "to_node": "c_face_bow", "to_socket": "B"},
+  {"from_node": "c_face_bow", "from_socket": "Shape", "to_node": "c_all", "to_socket": "A"},
+  {"from_node": "c_btns", "from_socket": "Shape", "to_node": "c_all", "to_socket": "B"},
+  {"from_node": "c_all", "from_socket": "Shape", "to_node": "details_switch", "to_socket": "Shape"},
+  {"from_node": "in_include_details", "from_socket": "Value", "to_node": "details_switch", "to_socket": "enabled"},
+  {"from_node": "details_switch", "from_socket": "Shape", "to_node": "out", "to_socket": "Details"}
+ ]
+}

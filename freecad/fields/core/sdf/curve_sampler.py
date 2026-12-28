@@ -1,63 +1,134 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
-"""Curve sampling helpers for Fields objects.
+"""Curve sampling helpers for Fields spline values.
 
-Note on dual sampling functions (ST-009):
-- `sample_closed_curve_3d`: Samples in working-plane local space. Used when constructing
-  local 2D/3D profile representations.
-- `sample_curve_world_pts`: Samples in world space (applying obj.Placement). Used by
-  surface extrusions, best-fit placement solvers, and ray-march scene bounds.
-Both evaluate identical BSpline discretization; see test_curve_sampler_parity.py.
+- `spline_world_pts`: samples a `Spline` in world space (open stays open).
+- `spline_control_points`: the spline's world-space points.
+- `spline_segments_in_placement`: its Beziers projected into a placement's local XY.
+- `compute_best_fit_placement`, `compute_curve_rmf_frames`: plane fit and sweep frames.
 """
 import FreeCAD
 import math
 from freecad.fields.core import fld_logger
+from freecad.fields.core.graph.geometry_values import segments_from_lists
 
 
-def _discretize_curve_local(obj, n_samples, caller_name):
-    """Build an FldCurve from obj.Points/HandleIn/HandleOut and return its
-    discretized local-space FreeCAD.Vectors."""
-    from freecad.fields.core.objects.fld_point import FldPoint
-    from freecad.fields.core.objects.fld_curve import FldCurve
+def spline_world_pts(spline, n_samples=256):
+    """World-space FreeCAD.Vectors sampled along `spline`.
 
-    pts   = list(getattr(obj, "Points", []))
-    h_in  = list(getattr(obj, "HandleIn", []))
-    h_out = list(getattr(obj, "HandleOut", []))
-
-    fld_pts = []
-    for i, p in enumerate(pts):
-        hi = h_in[i]  if i < len(h_in)  else p
-        ho = h_out[i] if i < len(h_out) else p
-        dp = FldPoint(p)
-        dp.handle_in  = hi if (hi - p).Length > 0.001 else None
-        dp.handle_out = ho if (ho - p).Length > 0.001 else None
-        fld_pts.append(dp)
-
-    curve = FldCurve(points=fld_pts, is_closed=True)
-    bs = curve.bspline
-    if bs is None:
-        fld_logger.error(f"{caller_name}: Could not build BSpline from curve object")
-        raise ValueError("Could not build BSpline from curve object")
-
-    return bs.discretize(Number=n_samples)
-
-
-def sample_closed_curve_3d(obj, n_samples=256):
+    One Part.BezierCurve edge per non-degenerate segment, joined in a wire and
+    discretized. An open spline is sampled open; it is never closed here.
     """
-    Sample a closed curve FldObject into local-space (x, y, z) tuples.
-    Z is in working-plane local space — non-zero for 3D (non-planar) curves.
-    """
-    sampled = _discretize_curve_local(obj, n_samples, "sample_closed_curve_3d")
-    return [(v.x, v.y, v.z) for v in sampled]
+    import Part
+    from freecad.fields.core.graph.geometry_values import _is_degenerate
+    edges = []
+    for seg in spline.segments:
+        if _is_degenerate(seg):
+            continue
+        bc = Part.BezierCurve()
+        bc.setPoles([FreeCAD.Vector(*p) for p in seg])
+        edges.append(Part.Edge(bc))
+    if not edges:
+        return []
+    return list(Part.Wire(edges).discretize(Number=n_samples))
 
 
-def sample_curve_world_pts(obj, n_samples=256):
+def spline_control_points(spline):
+    """The world-space points of `spline` (FreeCAD.Vectors): p0 of every segment, plus p3 of
+    the last segment when the spline is open."""
+    segs = spline.segments
+    pts = [FreeCAD.Vector(*s[0]) for s in segs]
+    if segs and not spline.closed:
+        pts.append(FreeCAD.Vector(*segs[-1][3]))
+    return pts
+
+
+def spline_segments_in_placement(spline, placement):
+    """`spline`'s segments projected into `placement`'s local XY: (p0, p1, p2, p3) of (x, y).
+
+    A Bezier is affine-invariant, so each control point is projected on its own. An open
+    spline gets the straight closing span from its last p3 back to its first p0, so the
+    result is always a closed loop.
     """
-    Sample a closed curve FldObject in WORLD space by applying obj.Placement.
-    Returns list of FreeCAD.Vector in world coordinates.
+    inv = placement.inverse()
+
+    def to_2d(p):
+        v = inv.multVec(FreeCAD.Vector(*p))
+        return (v.x, v.y)
+
+    segs = [tuple(to_2d(p) for p in seg) for seg in spline.segments]
+    if segs and not spline.closed:
+        a, b = segs[-1][3], segs[0][0]
+        segs.append((a,
+                     (a[0] + (b[0] - a[0]) / 3.0, a[1] + (b[1] - a[1]) / 3.0),
+                     (a[0] + 2.0 * (b[0] - a[0]) / 3.0, a[1] + 2.0 * (b[1] - a[1]) / 3.0),
+                     b))
+    return segs
+
+
+def as_loops(splines) -> list:
+    """`splines` (one Spline or a sequence of them) as a list.
+
+    Raises:
+        ValueError: none, or several of which one is open (an open curve alone is closed by
+            a straight span).
     """
-    wp = obj.Placement
-    sampled_local = _discretize_curve_local(obj, n_samples, "sample_curve_world_pts")
-    return [wp.multVec(v) for v in sampled_local]
+    loops = [splines] if hasattr(splines, "segments") else list(splines)
+    if not loops:
+        raise ValueError("there is no curve")
+    if len(loops) > 1 and not all(s.closed for s in loops):
+        raise ValueError("every loop of a shape with several loops must be closed")
+    return loops
+
+
+def largest_loop_points(loops, n_samples=64) -> list:
+    """The sampled points of the loop enclosing the largest area: the one whose plane the
+    other loops are projected into."""
+    def area(pts):
+        total = FreeCAD.Vector()
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            total = total + a.cross(b)
+        return total.Length
+
+    sampled = [spline_world_pts(s, n_samples=n_samples) for s in loops]
+    return sampled[0] if len(sampled) == 1 else max(sampled, key=area)
+
+
+def even_odd_segments(loops_2d) -> list:
+    """The segments of closed 2D loops in one list, wound so that a loop inside another is a
+    hole (even-odd): counter-clockwise at an even nesting depth, clockwise at an odd one.
+    Sdf2dBezierCurve fills where the winding number is not zero, which then agrees."""
+    if len(loops_2d) == 1:
+        return list(loops_2d[0])
+
+    def polygon(segs):
+        out = []
+        for p0, p1, p2, p3 in segs:
+            for i in range(16):
+                t = i / 16.0
+                s = 1.0 - t
+                w = (s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t)
+                out.append(tuple(sum(c * p[k] for c, p in zip(w, (p0, p1, p2, p3)))
+                                 for k in (0, 1)))
+        return out
+
+    def inside(pt, poly):
+        hit = False
+        for a, b in zip(poly, poly[1:] + poly[:1]):
+            if (a[1] > pt[1]) != (b[1] > pt[1]):
+                if pt[0] < a[0] + (pt[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]):
+                    hit = not hit
+        return hit
+
+    polys = [polygon(segs) for segs in loops_2d]
+    out = []
+    for i, (segs, poly) in enumerate(zip(loops_2d, polys)):
+        # a point in the middle of the first segment, not a corner two loops may share
+        depth = sum(inside(poly[8], other) for j, other in enumerate(polys) if j != i)
+        ccw = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poly, poly[1:] + poly[:1])) > 0
+        if ccw != (depth % 2 == 0):
+            segs = [tuple(reversed(s)) for s in reversed(segs)]
+        out.extend(segs)
+    return out
 
 
 def compute_best_fit_placement(pts_world, fallback_placement=None):
@@ -170,82 +241,32 @@ def compute_best_fit_placement(pts_world, fallback_placement=None):
     return FreeCAD.Placement(m)
 
 
+def closed_spline_profile_2d(spline):
+    """Closed `spline` as a 2D sweep profile: an Sdf2dBezierCurve of its segments in its
+    best-fit plane, whose Base is the centroid of its control points, so the profile is
+    centred on the path it is swept along. (Centroid of the samples would be off-centre by
+    the sampling's asymmetry: 0.016 mm on a 4 x 2 rectangle.)
 
-def _interp_point(p0, p3, frac):
-    """Point at fraction `frac` along the straight segment p0->p3 (tuple of any length)."""
-    return tuple(p0[k] + frac * (p3[k] - p0[k]) for k in range(len(p0)))
-
-
-def _resolve_handle(handle, anchor, to_space, fallback_frac, p0, p3):
-    """The transformed handle if it's meaningfully offset from its anchor point,
-    else the straight-line fallback at fallback_frac between p0 and p3."""
-    if handle is not None and (handle - anchor).Length > 0.001:
-        return to_space(handle)
-    return _interp_point(p0, p3, fallback_frac)
-
-
-def extract_bezier_segments_in_placement(obj, placement):
+    Raises:
+        ValueError: the spline is open, does not span a plane, or no segments project.
     """
-    Extract Bezier control points from obj (stored in obj.Placement local space),
-    convert to world space, then project into `placement`'s local XY.
-    Returns list of (p0, p1, p2, p3) tuples, each point (x, y).
-    """
-    pts   = list(getattr(obj, "Points",    []))
-    h_in  = list(getattr(obj, "HandleIn",  []))
-    h_out = list(getattr(obj, "HandleOut", []))
-    obj_pl = obj.Placement
-    inv    = placement.inverse()
-
-    def to_2d(p):
-        world = obj_pl.multVec(p)
-        local = inv.multVec(world)
-        return (local.x, local.y)
-
-    n = len(pts)
-    segs = []
-    for i in range(n):
-        j = (i + 1) % n
-        p0 = to_2d(pts[i])
-        p3 = to_2d(pts[j])
-        h_out_i = h_out[i] if i < len(h_out) else None
-        p1 = _resolve_handle(h_out_i, pts[i], to_2d, 1.0 / 3.0, p0, p3)
-        h_in_j = h_in[j] if j < len(h_in) else None
-        p2 = _resolve_handle(h_in_j, pts[j], to_2d, 2.0 / 3.0, p0, p3)
-        segs.append((p0, p1, p2, p3))
-    return segs
-
-
-def extract_bezier_segments_3d(obj, closed=None):
-    """
-    Extract cubic Bezier segments from a curve object in world space (3D).
-    closed: if None, uses obj.Closed. Closed curves loop the last segment back to start.
-    Returns list of (p0, p1, p2, p3) tuples, each point (x, y, z).
-    """
-    pts   = list(getattr(obj, "Points",    []))
-    h_in  = list(getattr(obj, "HandleIn",  []))
-    h_out = list(getattr(obj, "HandleOut", []))
-    pl = obj.Placement
-    is_closed = getattr(obj, "Closed", False) if closed is None else closed
-
-    def to_world(p):
-        w = pl.multVec(p)
-        return (w.x, w.y, w.z)
-
-    n = len(pts)
-    if n < 2:
-        return []
-    num_segs = n if is_closed else n - 1
-    segs = []
-    for i in range(num_segs):
-        j = (i + 1) % n
-        p0 = to_world(pts[i])
-        p3 = to_world(pts[j])
-        h_out_i = h_out[i] if i < len(h_out) else None
-        p1 = _resolve_handle(h_out_i, pts[i], to_world, 1.0 / 3.0, p0, p3)
-        h_in_j = h_in[j] if j < len(h_in) else None
-        p2 = _resolve_handle(h_in_j, pts[j], to_world, 2.0 / 3.0, p0, p3)
-        segs.append((p0, p1, p2, p3))
-    return segs
+    from freecad.fields.core.sdf.sdf2d.bezier_curve import Sdf2dBezierCurve
+    if not spline.closed:
+        raise ValueError("must be closed")
+    plane = compute_best_fit_placement(spline_world_pts(spline, n_samples=64),
+                                       fallback_placement=None)
+    if plane is None:
+        raise ValueError("does not span a plane")
+    ctrl = spline_control_points(spline)
+    if ctrl:
+        n = len(ctrl)
+        centre = FreeCAD.Vector(sum(p.x for p in ctrl) / n, sum(p.y for p in ctrl) / n,
+                                sum(p.z for p in ctrl) / n)
+        plane = FreeCAD.Placement(centre, plane.Rotation)
+    segs = spline_segments_in_placement(spline, plane)
+    if not segs:
+        raise ValueError("has no usable segments")
+    return Sdf2dBezierCurve(segs)
 
 
 def compute_curve_rmf_frames(segments_3d, is_closed=False):

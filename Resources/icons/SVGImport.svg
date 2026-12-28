@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="docSheet" x1="12" y1="8" x2="50" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="1" style="stop-color:#babdb6"/>
+    </linearGradient>
+    <linearGradient id="impArrow" x1="22" y1="16" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+  </defs>
+  <!-- Aluminium Grey Document Sheet (replaces dark neon tile) -->
+  <polygon points="12,8 40,8 52,20 52,56 12,56" style="fill:url(#docSheet);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <polyline points="14,54 14,10 39,10 50,21 50,54 14,54" style="fill:none;stroke:#eeeeec;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="40,8 40,20 52,20" style="fill:#d3d7cf;stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Bezier Curve Motif on Page -->
+  <path d="M 18,48 C 24,38 40,52 46,42" style="fill:none;stroke:#ce5c00;stroke-width:2;stroke-linecap:round"/>
+  <!-- Yellow Create Import Arrow -->
+  <polygon points="28,16 36,16 36,28 44,28 32,40 20,28 28,28" style="fill:url(#impArrow);stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+</svg>

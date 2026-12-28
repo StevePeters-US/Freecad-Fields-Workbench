@@ -106,7 +106,7 @@ _FRAG_COMP = """#version 430 compatibility
 // The outline colour is per object (ViewObject.SelectionColor) and there is no
 // second copy of it: no palette uniform, no lookup texture beside the SSBO.
 // A runtime-indexed uniform ARRAY would have been the other way to do it and is
-// the one thing that must not come back here -- CP-014, NVIDIA register spill.
+// the one thing that must not come back here: NVIDIA register spill.
 // The #version line stays first: comments before it are legal GLSL and are also
 // the kind of thing a driver gets wrong.
 in vec2 v_uv;
@@ -115,19 +115,25 @@ uniform sampler2D u_color;
 uniform sampler2D u_pos;
 uniform sampler2D u_occlusion;
 uniform sampler2D u_depth;
-uniform sampler2D u_norm;      // .w is the surface id the march wrote (TR-008)
+uniform sampler2D u_norm;      // .w is the surface id the march wrote
+uniform sampler2D u_overlay_color;
+uniform sampler2D u_overlay_depth;
 uniform int       u_outline_size;
 uniform int       u_field_count;
 uniform float     u_res_scale;
-uniform bool      u_any_selected;  // false → skip outline loop entirely (VR-030)
+uniform bool      u_any_selected;  // false → skip outline loop entirely
+uniform int       u_lit;           // 1 = u_color is the lit view's finished picture
+uniform int       u_layer;         // 0 = opaque draw, 1 = glass/ghost draw (no depth write)
 
 struct FieldMeta {
     vec4 bmin;
     vec4 bmax;
-    vec4 diffuse;
-    vec4 specular;
+    vec4 tint;
+    vec4 light;         // .w = ao_bypass; the rest is read by the march only
     vec4 flags;         // .x = selected (0/1), .yzw = selection outline colour
-    vec4 matcap;        // .x = layer, .y = data layer (no hatch), .z = uv_source, .w = ao_bypass
+    vec4 ramp_info;     // read by the march only; here for the row's size
+    vec4 ramp[8];
+    vec4 look;
 };
 layout(std430, binding = 3) readonly buffer FieldMetaBlock { FieldMeta u_fields[]; };
 
@@ -150,7 +156,7 @@ void main() {
     // content — clamp neighbor lookups to that, not the full backing texture,
     // or edge detection near the downscaled frame's border reads stale/unrelated data.
     ivec2 content_size = ivec2(vec2(tex_size) * u_res_scale);
-    ivec2 center_pos = ivec2(gl_FragCoord.xy * u_res_scale);
+    ivec2 center_pos = clamp(ivec2(gl_FragCoord.xy * u_res_scale), ivec2(0), content_size - 1);
     vec4 color = texelFetch(u_color, center_pos, 0);
 
     // img_color.a is the selection channel: 1.0 unselected, 0.5 selected.
@@ -164,7 +170,9 @@ void main() {
 
     // Only perform selection edge detection if the pixel is not on an unselected object (alpha ~1.0).
     // u_any_selected is false when the last-marched SSBO had no selected fields, so the
-    // 289-iteration neighbourhood sweep is an identity and can be skipped entirely (VR-030).
+    // 289-iteration neighbourhood sweep is an identity and can be skipped entirely.
+    // Outlines are drawn, with depth, in the opaque draw only (u_layer == 0).
+    if (u_layer == 0) {
     if (u_any_selected && color.a < 0.8) {
         int size = clamp(u_outline_size, 0, 8);
         for (int dx = -8; dx <= 8; dx++) {
@@ -177,6 +185,15 @@ void main() {
                 float neighbor_a = texelFetch(u_color, offset_pos, 0).a;
                 float neighbor_sel = (neighbor_a > 0.2 && neighbor_a < 0.6) ? 1.0 : 0.0;
                 if (center_sel != neighbor_sel) {
+                    // An unselected object in front of the selected one, or touching it, is
+                    // not the selected one's edge: outlining there draws the OTHER object's
+                    // shape. Only one clearly behind counts (by over twice the sideways
+                    // step, so a flush neighbour on a tilted face doesn't).
+                    if (center_sel > 0.5 && neighbor_a > 0.8) {
+                        vec3 gap = texelFetch(u_pos, offset_pos, 0).xyz
+                                 - texelFetch(u_pos, center_pos, 0).xyz;
+                        if (-gap.z <= 2.0 * length(gap.xy)) continue;
+                    }
                     edge = 1.0;
                     sel_pos = (center_sel > 0.5) ? center_pos : offset_pos;
                     break;
@@ -185,12 +202,32 @@ void main() {
             if (edge > 0.5) break;
         }
     }
+    }
 
-    if (edge > 0.5) {
+    if (u_layer == 1) {
+        vec4 ov = texelFetch(u_overlay_color, center_pos, 0);
+        if (ov.a < 0.001) discard;
+        vec3 ov_rgb = ov.rgb;
+        float vis_a = texelFetch(u_pos, center_pos, 0).w;
+        if (vis_a < 0.95) {
+            float ao_ov = texture(u_occlusion, uv).r;
+            float sid_ov = texelFetch(u_norm, center_pos, 0).w;
+            int fid_ov = int(sid_ov + 0.5);
+            if (sid_ov >= 0.0 && fid_ov < u_field_count && u_fields[fid_ov].light.w > 0.5)
+                ao_ov = 1.0;
+            ov_rgb *= ao_ov;
+        }
+        ov_rgb = pow(max(ov_rgb, vec3(0.0)), vec3(1.0 / 2.2));
+        gl_FragColor = vec4(ov_rgb, ov.a);
+        gl_FragDepth = texelFetch(u_overlay_depth, center_pos, 0).r;
+        return;
+    }
+
+    if (u_layer == 0 && edge > 0.5) {
         vec3 outline_color;
         if (outline_color_at(sel_pos, outline_color)) {
             gl_FragColor = vec4(outline_color, 1.0);
-            gl_FragDepth = texture(u_depth, uv).r;
+            gl_FragDepth = min(texture(u_depth, uv).r, texelFetch(u_overlay_depth, center_pos, 0).r);
             return;
         }
     }
@@ -202,14 +239,20 @@ void main() {
     // id decode and bounds check as outline_color_at: a stale id reads nothing.
     float sid = texelFetch(u_norm, center_pos, 0).w;
     int   fid = int(sid + 0.5);
-    if (sid >= 0.0 && fid < u_field_count && u_fields[fid].matcap.w > 0.5)
+    if (sid >= 0.0 && fid < u_field_count && u_fields[fid].light.w > 0.5)
         ao = 1.0;
+    if (u_lit != 0) ao = 1.0;          // the lighting pass has used it already
     vec3 result = color.rgb * ao;
     result      = pow(result, vec3(1.0 / 2.2));
 
     float vis_alpha = texelFetch(u_pos, center_pos, 0).w;
     bool transparent = (vis_alpha < 0.95);
+    if ((u_layer == 1) != transparent) discard;
     gl_FragColor = vec4(result, transparent ? vis_alpha : 1.0);
-    gl_FragDepth = transparent ? 0.9999 : texture(u_depth, uv).r;
+    // In the lit view a mesh's pixel lies on FreeCAD's own drawing of it: win, by more
+    // the steeper the face runs away from the eye.
+    float depth = texture(u_depth, uv).r;
+    float nearer = clamp(1.5 * fwidth(depth), 2e-6, 3e-4);
+    gl_FragDepth = depth - (u_lit != 0 && sid > 65534.5 ? nearer : 0.0);
 }
 """

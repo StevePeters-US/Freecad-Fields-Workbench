@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="fuseGrad" x1="10" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="0.55" style="stop-color:#3465a4"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Unified Smooth-Fused Box + Sphere SDF Silhouette (Zero Internal Dividing Line) -->
+  <path d="M 8,56 L 8,26 L 17,26 C 22,26 23,21 26,16 A 16,16 0 1 1 48,38 C 43,41 38,42 38,47 L 38,56 Z" style="fill:url(#fuseGrad);stroke:#0b1521;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+
+  <!-- 2px Inner Highlight Following Unified Contour -->
+  <path d="M 10,54 L 10,28 L 18,28 C 23,28 25,22 28,17 A 14,14 0 1 1 47,36 C 42,39 36,41 36,46 L 36,54 Z" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>
+</svg>

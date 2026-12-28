@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="poly2d" x1="12" y1="8" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+  </defs>
+  <!-- Filled 2D Hexagon Profile Band with 2px Outline -->
+  <polygon points="32,8 52,20 52,44 32,56 12,44 12,20" style="fill:url(#poly2d);stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight -->
+  <polygon points="32,10 50,21 50,43 32,54 14,43 14,21" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Interior Hexagon Cutout -->
+  <polygon points="32,16 45,24 45,40 32,48 19,40 19,24" style="fill:#eeeeec;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Vertex Handles -->
+  <circle cx="32" cy="8" r="4" style="fill:#eeeeec;stroke:#302b00;stroke-width:2"/>
+  <circle cx="52" cy="44" r="4" style="fill:#fcaf3e;stroke:#321900;stroke-width:2"/>
+</svg>

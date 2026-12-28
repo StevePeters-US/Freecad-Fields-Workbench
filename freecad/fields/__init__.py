@@ -3,7 +3,7 @@ import os
 import time
 
 # When this process imported the workbench. run_live compares it to the source files'
-# mtimes: a FreeCAD older than its code is stale and must be restarted (INP-200).
+# mtimes: a FreeCAD older than its code is stale and must be restarted.
 LOADED_AT = time.time()
 
 ADDON_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

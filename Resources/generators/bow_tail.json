@@ -1,0 +1,330 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/bow_tail",
+  "name": "Bow Tail (Right Half)",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Outer",
+   "Cutout"
+  ],
+  "description": "Reusable right-half hanging ribbon tail with V-notch and optional inset cutout, gated by tail_length > 0.02."
+ },
+ "nodes": [
+  {
+   "id": "in_loop_width",
+   "type": "graph_input_number",
+   "params": {"name": "loop_width", "label": "Loop Width", "default": 0.42, "min": 0.15, "max": 0.8, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 0.0],
+   "comment": "Exposed setting loop_width."
+  },
+  {
+   "id": "in_loop_height",
+   "type": "graph_input_number",
+   "params": {"name": "loop_height", "label": "Loop Height", "default": 0.34, "min": 0.12, "max": 0.7, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 100.0],
+   "comment": "Exposed setting loop_height."
+  },
+  {
+   "id": "in_knot_width",
+   "type": "graph_input_number",
+   "params": {"name": "knot_width", "label": "Knot Width", "default": 0.16, "min": 0.04, "max": 0.5, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 200.0],
+   "comment": "Exposed setting knot_width."
+  },
+  {
+   "id": "in_knot_height",
+   "type": "graph_input_number",
+   "params": {"name": "knot_height", "label": "Knot Height", "default": 0.2, "min": 0.04, "max": 0.5, "step": 0.01, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 300.0],
+   "comment": "Exposed setting knot_height."
+  },
+  {
+   "id": "in_tail_length",
+   "type": "graph_input_number",
+   "params": {"name": "tail_length", "label": "Tail Length", "default": 0.38, "min": 0.0, "max": 0.8, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 400.0],
+   "comment": "Exposed setting tail_length."
+  },
+  {
+   "id": "in_tail_spread",
+   "type": "graph_input_number",
+   "params": {"name": "tail_spread", "label": "Tail Spread", "default": 0.26, "min": 0.04, "max": 0.6, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 500.0],
+   "comment": "Exposed setting tail_spread."
+  },
+  {
+   "id": "in_tail_notch",
+   "type": "graph_input_number",
+   "params": {"name": "tail_notch", "label": "Tail Notch", "default": 0.3, "min": 0.0, "max": 0.55, "step": 0.05, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 600.0],
+   "comment": "Exposed setting tail_notch."
+  },
+  {
+   "id": "in_border_width",
+   "type": "graph_input_number",
+   "params": {"name": "border_width", "label": "Border Width", "default": 0.055, "min": 0.01, "max": 0.2, "step": 0.005, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 700.0],
+   "comment": "Exposed setting border_width."
+  },
+  {
+   "id": "in_inner_cutout",
+   "type": "graph_input_bool",
+   "params": {"name": "inner_cutout", "label": "Inner Cutout", "default": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-680.0, 800.0],
+   "comment": "Exposed setting inner_cutout."
+  },
+  {
+   "id": "tl_diff",
+   "type": "math_2d",
+   "params": {"operation": "sub", "b": 0.02},
+   "visible": true,
+   "pos": [-420.0, 380.0],
+   "comment": "tail_length - 0.02 threshold test."
+  },
+  {
+   "id": "has_tail",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 0.0},
+   "visible": true,
+   "pos": [-220.0, 380.0],
+   "comment": "Non-zero when tail_length > 0.02; drives switch_2d."
+  },
+  {
+   "id": "safe_tl",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 0.35},
+   "visible": true,
+   "pos": [-420.0, 480.0],
+   "comment": "Clamped tail length (>= 0.35) so Bezier & cutout offset stay non-degenerate when gated off."
+  },
+  {
+   "id": "kx",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-420.0, 180.0],
+   "comment": "Half knot width (kx)."
+  },
+  {
+   "id": "ky_bot",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": -0.5},
+   "visible": true,
+   "pos": [-420.0, 280.0],
+   "comment": "Bottom of knot (-0.5 * knot_height)."
+  },
+  {
+   "id": "join_x",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.36},
+   "visible": true,
+   "pos": [-420.0, 0.0],
+   "comment": "Outer tail join X (0.36 * loop_width)."
+  },
+  {
+   "id": "bot_out_x",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-220.0, 120.0],
+   "comment": "Bottom outer tip X (join_x + tail_spread)."
+  },
+  {
+   "id": "bot_in_x",
+   "type": "math_2d",
+   "params": {"operation": "max", "b": 0.04},
+   "visible": true,
+   "pos": [-220.0, 220.0],
+   "comment": "Bottom inner tip X (max(kx, 0.04))."
+  },
+  {
+   "id": "bot_y",
+   "type": "math_2d",
+   "params": {"operation": "sub"},
+   "visible": true,
+   "pos": [-220.0, 480.0],
+   "comment": "Bottom tip Y (ky_bot - safe_tl)."
+  },
+  {
+   "id": "notch_x",
+   "type": "math_2d",
+   "params": {"operation": "lerp", "t": 0.45},
+   "visible": true,
+   "pos": [-20.0, 180.0],
+   "comment": "V-notch apex X (45% between inner and outer bottom tips)."
+  },
+  {
+   "id": "notch_rise",
+   "type": "math_2d",
+   "params": {"operation": "mul"},
+   "visible": true,
+   "pos": [-220.0, 600.0],
+   "comment": "V-notch vertical rise (safe_tl * tail_notch)."
+  },
+  {
+   "id": "notch_y",
+   "type": "math_2d",
+   "params": {"operation": "add"},
+   "visible": true,
+   "pos": [-20.0, 540.0],
+   "comment": "V-notch apex Y (bot_y + notch_rise)."
+  },
+  {
+   "id": "outer_edge",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 12},
+   "visible": true,
+   "pos": [240.0, 0.0],
+   "comment": "Curved outer edge of the right-half tail."
+  },
+  {
+   "id": "notch_r",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 2},
+   "visible": true,
+   "pos": [240.0, 180.0],
+   "comment": "Right half of the V-notch at the tail end."
+  },
+  {
+   "id": "notch_l",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 2},
+   "visible": true,
+   "pos": [240.0, 360.0],
+   "comment": "Left half of the V-notch at the tail end."
+  },
+  {
+   "id": "inner_edge",
+   "type": "cubic_bezier_2d",
+   "params": {"samples": 12},
+   "visible": true,
+   "pos": [240.0, 540.0],
+   "comment": "Curved inner edge sweeping back to the knot base."
+  },
+  {
+   "id": "tail_poly",
+   "type": "join_wires_2d",
+   "params": {"closed": true},
+   "visible": true,
+   "pos": [520.0, 260.0],
+   "comment": "Joins the four tail segments into a closed wire."
+  },
+  {
+   "id": "outer_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [760.0, 140.0],
+   "comment": "Gates the outer tail contour by tail_length > 0.02."
+  },
+  {
+   "id": "cutout_offset",
+   "type": "offset_2d",
+   "params": {"direction": "inward", "distance": 0.055, "count": 1, "corner_style": "sharp", "keep_original": false, "open_mode": "parallel"},
+   "visible": true,
+   "pos": [760.0, 360.0],
+   "comment": "Inward offset of the tail for the inner cutout."
+  },
+  {
+   "id": "cutout_tail_gate",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [1000.0, 360.0],
+   "comment": "Gates the tail cutout by tail_length > 0.02."
+  },
+  {
+   "id": "cutout_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [1220.0, 360.0],
+   "comment": "Gates the tail cutout by inner_cutout."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Outer", "Cutout"]},
+   "visible": true,
+   "pos": [1460.0, 240.0],
+   "comment": "Emits Outer and Cutout right-half tail contours."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_tail_length", "from_socket": "Value", "to_node": "tl_diff", "to_socket": "a"},
+  {"from_node": "tl_diff", "from_socket": "Value", "to_node": "has_tail", "to_socket": "a"},
+  {"from_node": "in_tail_length", "from_socket": "Value", "to_node": "safe_tl", "to_socket": "a"},
+  {"from_node": "in_knot_width", "from_socket": "Value", "to_node": "kx", "to_socket": "a"},
+  {"from_node": "in_knot_height", "from_socket": "Value", "to_node": "ky_bot", "to_socket": "a"},
+  {"from_node": "in_loop_width", "from_socket": "Value", "to_node": "join_x", "to_socket": "a"},
+  {"from_node": "join_x", "from_socket": "Value", "to_node": "bot_out_x", "to_socket": "a"},
+  {"from_node": "in_tail_spread", "from_socket": "Value", "to_node": "bot_out_x", "to_socket": "b"},
+  {"from_node": "kx", "from_socket": "Value", "to_node": "bot_in_x", "to_socket": "a"},
+  {"from_node": "ky_bot", "from_socket": "Value", "to_node": "bot_y", "to_socket": "a"},
+  {"from_node": "safe_tl", "from_socket": "Value", "to_node": "bot_y", "to_socket": "b"},
+  {"from_node": "bot_in_x", "from_socket": "Value", "to_node": "notch_x", "to_socket": "a"},
+  {"from_node": "bot_out_x", "from_socket": "Value", "to_node": "notch_x", "to_socket": "b"},
+  {"from_node": "safe_tl", "from_socket": "Value", "to_node": "notch_rise", "to_socket": "a"},
+  {"from_node": "in_tail_notch", "from_socket": "Value", "to_node": "notch_rise", "to_socket": "b"},
+  {"from_node": "bot_y", "from_socket": "Value", "to_node": "notch_y", "to_socket": "a"},
+  {"from_node": "notch_rise", "from_socket": "Value", "to_node": "notch_y", "to_socket": "b"},
+  {"from_node": "join_x", "from_socket": "Value", "to_node": "outer_edge", "to_socket": "x0"},
+  {"from_node": "ky_bot", "from_socket": "Value", "to_node": "outer_edge", "to_socket": "y0"},
+  {"from_node": "join_x", "from_socket": "Value", "to_node": "outer_edge", "to_socket": "cx1"},
+  {"from_node": "notch_y", "from_socket": "Value", "to_node": "outer_edge", "to_socket": "cy1"},
+  {"from_node": "bot_out_x", "from_socket": "Value", "to_node": "outer_edge", "to_socket": "cx2"},
+  {"from_node": "notch_y", "from_socket": "Value", "to_node": "outer_edge", "to_socket": "cy2"},
+  {"from_node": "bot_out_x", "from_socket": "Value", "to_node": "outer_edge", "to_socket": "x1"},
+  {"from_node": "bot_y", "from_socket": "Value", "to_node": "outer_edge", "to_socket": "y1"},
+  {"from_node": "bot_out_x", "from_socket": "Value", "to_node": "notch_r", "to_socket": "x0"},
+  {"from_node": "bot_y", "from_socket": "Value", "to_node": "notch_r", "to_socket": "y0"},
+  {"from_node": "bot_out_x", "from_socket": "Value", "to_node": "notch_r", "to_socket": "cx1"},
+  {"from_node": "bot_y", "from_socket": "Value", "to_node": "notch_r", "to_socket": "cy1"},
+  {"from_node": "notch_x", "from_socket": "Value", "to_node": "notch_r", "to_socket": "cx2"},
+  {"from_node": "notch_y", "from_socket": "Value", "to_node": "notch_r", "to_socket": "cy2"},
+  {"from_node": "notch_x", "from_socket": "Value", "to_node": "notch_r", "to_socket": "x1"},
+  {"from_node": "notch_y", "from_socket": "Value", "to_node": "notch_r", "to_socket": "y1"},
+  {"from_node": "notch_x", "from_socket": "Value", "to_node": "notch_l", "to_socket": "x0"},
+  {"from_node": "notch_y", "from_socket": "Value", "to_node": "notch_l", "to_socket": "y0"},
+  {"from_node": "notch_x", "from_socket": "Value", "to_node": "notch_l", "to_socket": "cx1"},
+  {"from_node": "notch_y", "from_socket": "Value", "to_node": "notch_l", "to_socket": "cy1"},
+  {"from_node": "bot_in_x", "from_socket": "Value", "to_node": "notch_l", "to_socket": "cx2"},
+  {"from_node": "bot_y", "from_socket": "Value", "to_node": "notch_l", "to_socket": "cy2"},
+  {"from_node": "bot_in_x", "from_socket": "Value", "to_node": "notch_l", "to_socket": "x1"},
+  {"from_node": "bot_y", "from_socket": "Value", "to_node": "notch_l", "to_socket": "y1"},
+  {"from_node": "bot_in_x", "from_socket": "Value", "to_node": "inner_edge", "to_socket": "x0"},
+  {"from_node": "bot_y", "from_socket": "Value", "to_node": "inner_edge", "to_socket": "y0"},
+  {"from_node": "bot_in_x", "from_socket": "Value", "to_node": "inner_edge", "to_socket": "cx1"},
+  {"from_node": "notch_y", "from_socket": "Value", "to_node": "inner_edge", "to_socket": "cy1"},
+  {"from_node": "kx", "from_socket": "Value", "to_node": "inner_edge", "to_socket": "cx2"},
+  {"from_node": "ky_bot", "from_socket": "Value", "to_node": "inner_edge", "to_socket": "cy2"},
+  {"from_node": "kx", "from_socket": "Value", "to_node": "inner_edge", "to_socket": "x1"},
+  {"from_node": "ky_bot", "from_socket": "Value", "to_node": "inner_edge", "to_socket": "y1"},
+  {"from_node": "outer_edge", "from_socket": "Shape", "to_node": "tail_poly", "to_socket": "A"},
+  {"from_node": "notch_r", "from_socket": "Shape", "to_node": "tail_poly", "to_socket": "B"},
+  {"from_node": "notch_l", "from_socket": "Shape", "to_node": "tail_poly", "to_socket": "C"},
+  {"from_node": "inner_edge", "from_socket": "Shape", "to_node": "tail_poly", "to_socket": "D"},
+  {"from_node": "tail_poly", "from_socket": "Shape", "to_node": "outer_switch", "to_socket": "Shape"},
+  {"from_node": "has_tail", "from_socket": "Value", "to_node": "outer_switch", "to_socket": "enabled"},
+  {"from_node": "tail_poly", "from_socket": "Shape", "to_node": "cutout_offset", "to_socket": "Shape"},
+  {"from_node": "in_border_width", "from_socket": "Value", "to_node": "cutout_offset", "to_socket": "distance"},
+  {"from_node": "cutout_offset", "from_socket": "Shape", "to_node": "cutout_tail_gate", "to_socket": "Shape"},
+  {"from_node": "has_tail", "from_socket": "Value", "to_node": "cutout_tail_gate", "to_socket": "enabled"},
+  {"from_node": "cutout_tail_gate", "from_socket": "Shape", "to_node": "cutout_switch", "to_socket": "Shape"},
+  {"from_node": "in_inner_cutout", "from_socket": "Value", "to_node": "cutout_switch", "to_socket": "enabled"},
+  {"from_node": "outer_switch", "from_socket": "Shape", "to_node": "out", "to_socket": "Outer"},
+  {"from_node": "cutout_switch", "from_socket": "Shape", "to_node": "out", "to_socket": "Cutout"}
+ ]
+}

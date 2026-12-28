@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
-import FreeCAD
 import numpy as np
 
 
@@ -7,50 +6,9 @@ def to_xyz_list(v):
     """(x, y, z) as a plain list, from a FreeCAD.Vector or any 3-element sequence.
 
     Shared by every `[v.x, v.y, v.z] if hasattr(v, "x") else [v[0], v[1], v[2]]`
-    site that builds an (N,3) numpy array from a mixed Vector/sequence list
-    (CR-032) -- `CageNetView.__init__`, `carry_ring_handles_to_cap` (twice),
-    `build_extrusion_cage`, and `fld_deform_objects._extrusion_records.to_np`.
+    site that builds an (N,3) numpy array from a mixed Vector/sequence list.
     """
     return [v.x, v.y, v.z] if hasattr(v, "x") else [v[0], v[1], v[2]]
-
-
-class CageNetView:
-    """Read-only cage topology view backed by an object's properties.
-
-    Exposes the same attribute names a cage SdfField does (`vertices`,
-    `handles`, `_edges`, `_face_verts`, `_edge_lookup`, `_handle_types`) so
-    every existing topology reader works unchanged.
-    """
-
-    def __init__(self, obj):
-        self.vertices = np.array([to_xyz_list(v) for v in (getattr(obj, "Vertices", None) or [])], dtype=np.float64)
-        if len(self.vertices) == 0:
-            self.vertices = np.zeros((0, 3), dtype=np.float64)
-        self.handles = np.array([to_xyz_list(v) for v in (getattr(obj, "Handles", None) or [])], dtype=np.float64)
-        if len(self.handles) == 0:
-            self.handles = np.zeros((0, 3), dtype=np.float64)
-        ev = list(getattr(obj, "EdgeVertices", None) or [])
-        self._edges = [(ev[2 * i], ev[2 * i + 1]) for i in range(len(ev) // 2)]
-        self._edge_lookup = {frozenset(e): i for i, e in enumerate(self._edges)}
-        fv, fs = list(getattr(obj, "FaceVertices", None) or []), list(getattr(obj, "FaceSizes", None) or [])
-        self._face_verts, at = [], 0
-        for n in fs:
-            self._face_verts.append(fv[at:at + n])
-            at += n
-        self._handle_types = list(getattr(obj, "HandleTypes", None) or []) or [1] * len(self.handles)
-
-
-def cage_net_of(obj):
-    """The cage topology for `obj`: its SdfField when that IS a cage, else its
-    properties. Returns None when the object carries no cage net."""
-    if obj is None:
-        return None
-    field = getattr(getattr(obj, "Proxy", None), "SdfField", None)
-    if field is not None and hasattr(field, "vertices") and hasattr(field, "_edges"):
-        return field
-    if list(getattr(obj, "EdgeVertices", [])) and list(getattr(obj, "Vertices", [])):
-        return CageNetView(obj)
-    return None
 
 
 def _set_edge_handles(handles_np, edges, ei, va, vb, h_near_a, h_near_b):
@@ -173,36 +131,6 @@ def build_extrusion_cage(base_ring, top_ring, base_edge_handles=None):
 
 
 
-
-def _source_face_handles(source_cage, ring_indices):
-    """(links, points) for the boundary handles of one source cage face.
-
-    Ordered 2 per ring edge j as (near ring[j], near ring[j+1]) -- the cage
-    stores each edge once in an arbitrary direction, so the pair is swapped when
-    the stored edge runs against the ring. links index into the source object's
-    Points (vertices first, then handles), so the handles can be re-read live.
-    """
-    n_verts = len(source_cage.vertices)
-    handles = source_cage.handles
-    k = len(ring_indices)
-    links, pts = [], []
-    for j in range(k):
-        a, b = ring_indices[j], ring_indices[(j + 1) % k]
-        ei = source_cage._edge_lookup.get(frozenset((a, b)))
-        if ei is None:
-            # No such edge (non-manifold face): fall back to a straight chord.
-            va = np.asarray(source_cage.vertices[a])
-            vb = np.asarray(source_cage.vertices[b])
-            pts.extend([FreeCAD.Vector(*(va + (vb - va) / 3.0)),
-                        FreeCAD.Vector(*(va + 2.0 * (vb - va) / 3.0))])
-            links.extend([-1, -1])
-            continue
-        h0, h1 = 2 * ei, 2 * ei + 1
-        if source_cage._edges[ei][0] != a:
-            h0, h1 = h1, h0
-        links.extend([n_verts + h0, n_verts + h1])
-        pts.extend([FreeCAD.Vector(*handles[h0]), FreeCAD.Vector(*handles[h1])])
-    return links, pts
 
 
 def ring_handles(field, ring_indices, frame="rest"):

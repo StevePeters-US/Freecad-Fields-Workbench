@@ -1,21 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <radialGradient id="sdfGrad" cx="30%" cy="30%" r="70%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#e0e0e0"/>
-        </radialGradient>
-    </defs>
-    
-    <!-- SDF (Sphere) on the left - Larger and Orange outline -->
-    <circle cx="18" cy="32" r="16" style="fill:url(#sdfGrad);stroke:#ffaa00;stroke-width:2.5"/>
-    
-    <!-- Arrow - Orange -->
-    <path d="M 36 32 L 44 32 M 40 28 L 44 32 L 40 36" style="fill:none;stroke:#ffaa00;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
-    
-    <!-- Mesh (Box) on the right - Larger and Green outline -->
-    <g transform="translate(48, 32) scale(0.65) translate(-32, -34)">
-        <polygon points="32,54 14,44 14,24 32,34" style="fill:#b0b0b0;stroke:#55aa00;stroke-width:3;stroke-linejoin:round"/>
-        <polygon points="32,54 50,44 50,24 32,34" style="fill:url(#sdfGrad);stroke:#55aa00;stroke-width:3;stroke-linejoin:round"/>
-        <polygon points="32,34 50,24 32,14 14,24" style="fill:#ffffff;stroke:#55aa00;stroke-width:3;stroke-linejoin:round"/>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <radialGradient id="sdfLeft" cx="24" cy="22" r="28" fx="22" fy="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#ffffff"/>
+      <stop offset="0.3" style="stop-color:#fcaf3e"/>
+      <stop offset="0.7" style="stop-color:#f57900"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </radialGradient>
+  </defs>
+  <!-- Left Half: Smooth Orange SDF Hemisphere -->
+  <path d="M 32 10 A 22 22 0 0 0 32 54 Z" style="fill:url(#sdfLeft);stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 30 12 A 20 20 0 0 0 30 52" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <!-- Right Half: Faceted Triangulated Green Polygon Mesh -->
+  <polygon points="32,10 46,15 42,25" style="fill:#8ae234;stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="32,10 42,25 32,32" style="fill:#8ae234;stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="46,15 54,32 42,25" style="fill:#73d216;stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="32,32 42,25 42,39" style="fill:#73d216;stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="42,25 54,32 42,39" style="fill:#4e9a06;stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="32,32 42,39 32,54" style="fill:#73d216;stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="42,39 54,32 46,49" style="fill:#4e9a06;stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="42,39 46,49 32,54" style="fill:#4e9a06;stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Green Top-Left Inner Highlight -->
+  <line x1="34" y1="13" x2="43" y2="16" style="stroke:#8ae234;stroke-width:2;stroke-linecap:round"/>
 </svg>

@@ -1,0 +1,119 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/ornament_cap",
+  "name": "Ornament Cap & Ring",
+  "category": "Seasonal",
+  "private": true,
+  "outputs": [
+   "Cap",
+   "Ring"
+  ],
+  "description": "Reusable top ornament cap (rounded rectangle) and optional hanging ring (outer + inner hole)."
+ },
+ "nodes": [
+  {
+   "id": "in_cap_width",
+   "type": "graph_input_number",
+   "params": {"name": "cap_width", "label": "Cap Width", "default": 0.24, "min": 0.14, "max": 0.38, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-420.0, 0.0],
+   "comment": "Width of the top ornament cap."
+  },
+  {
+   "id": "in_ry",
+   "type": "graph_input_number",
+   "params": {"name": "ry", "label": "Body Radius Y", "default": 0.38, "min": 0.1, "max": 1.0, "step": 0.02, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-420.0, 120.0],
+   "comment": "Vertical radius of the ornament body."
+  },
+  {
+   "id": "in_include_ring",
+   "type": "graph_input_bool",
+   "params": {"name": "include_ring", "label": "Hanging Ring", "default": true, "section": "Shape"},
+   "visible": true,
+   "pos": [-420.0, 240.0],
+   "comment": "Include the top hanging loop cutout."
+  },
+  {
+   "id": "cap_cy",
+   "type": "math_2d",
+   "params": {"operation": "add", "b": 0.032},
+   "visible": true,
+   "pos": [-160.0, 80.0],
+   "comment": "Cap center Y (ry + 0.32 * cap_h)."
+  },
+  {
+   "id": "ring_cy",
+   "type": "math_2d",
+   "params": {"operation": "add", "b": 0.095},
+   "visible": true,
+   "pos": [40.0, 160.0],
+   "comment": "Hanging ring center Y (cap_cy + 0.5 * cap_h + 0.045)."
+  },
+  {
+   "id": "cap_rect",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "height": 0.1, "corner_radius": 0.02, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [260.0, 0.0],
+   "comment": "Top cap rounded rectangle."
+  },
+  {
+   "id": "ring_outer",
+   "type": "circle",
+   "params": {"center_x": 0.0, "radius": 0.055, "filled": false},
+   "visible": true,
+   "pos": [260.0, 140.0],
+   "comment": "Outer hanging ring circle."
+  },
+  {
+   "id": "ring_inner",
+   "type": "circle",
+   "params": {"center_x": 0.0, "radius": 0.026, "filled": false},
+   "visible": true,
+   "pos": [260.0, 260.0],
+   "comment": "Inner hanging ring cutout hole."
+  },
+  {
+   "id": "ring_pair",
+   "type": "combine_2d",
+   "params": {"operation": "compound"},
+   "visible": true,
+   "pos": [500.0, 200.0],
+   "comment": "Combines outer and inner hanging ring circles."
+  },
+  {
+   "id": "ring_switch",
+   "type": "switch_2d",
+   "params": {"enabled": true},
+   "visible": true,
+   "pos": [740.0, 220.0],
+   "comment": "Gates the hanging ring based on include_ring."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Cap", "Ring"]},
+   "visible": true,
+   "pos": [980.0, 100.0],
+   "comment": "Emits Cap and Ring contours."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_ry", "from_socket": "Value", "to_node": "cap_cy", "to_socket": "a"},
+  {"from_node": "cap_cy", "from_socket": "Value", "to_node": "ring_cy", "to_socket": "a"},
+  {"from_node": "in_cap_width", "from_socket": "Value", "to_node": "cap_rect", "to_socket": "width"},
+  {"from_node": "cap_cy", "from_socket": "Value", "to_node": "cap_rect", "to_socket": "center_y"},
+  {"from_node": "ring_cy", "from_socket": "Value", "to_node": "ring_outer", "to_socket": "center_y"},
+  {"from_node": "ring_cy", "from_socket": "Value", "to_node": "ring_inner", "to_socket": "center_y"},
+  {"from_node": "ring_outer", "from_socket": "Shape", "to_node": "ring_pair", "to_socket": "A"},
+  {"from_node": "ring_inner", "from_socket": "Shape", "to_node": "ring_pair", "to_socket": "B"},
+  {"from_node": "ring_pair", "from_socket": "Shape", "to_node": "ring_switch", "to_socket": "Shape"},
+  {"from_node": "in_include_ring", "from_socket": "Value", "to_node": "ring_switch", "to_socket": "enabled"},
+  {"from_node": "cap_rect", "from_socket": "Shape", "to_node": "out", "to_socket": "Cap"},
+  {"from_node": "ring_switch", "from_socket": "Shape", "to_node": "out", "to_socket": "Ring"}
+ ]
+}

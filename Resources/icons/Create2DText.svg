@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="textGrad" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+  </defs>
+  <!-- Vector Serif 'T' Glyph (Qt SVG Tiny 1.2 compliant, pure path geometry) -->
+  <path d="M 10,10 L 54,10 L 54,24 L 48,24 L 46,18 L 36,18 L 36,48 L 42,50 L 42,56 L 22,56 L 22,50 L 28,48 L 28,18 L 18,18 L 16,24 L 10,24 Z" style="fill:url(#textGrad);stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight -->
+  <path d="M 12,12 L 52,12 L 52,22 L 49,22 L 47,16 L 34,16 L 34,50 L 40,52 L 40,54 L 24,54 L 24,52 L 30,50 L 30,16 L 17,16 L 15,22 L 12,22 Z" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linejoin:round"/>
+</svg>

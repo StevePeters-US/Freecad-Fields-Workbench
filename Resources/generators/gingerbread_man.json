@@ -1,0 +1,384 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:seasonal/gingerbread_man",
+  "name": "Gingerbread Man",
+  "category": "Seasonal",
+  "private": false,
+  "outputs": [
+   "Base",
+   "Upper",
+   "Details",
+   "Border"
+  ],
+  "default_layers": {
+   "Base": [
+    1,
+    "Cut"
+   ],
+   "Upper": [
+    2,
+    "Cut"
+   ],
+   "Details": [
+    2,
+    "Score"
+   ],
+   "Border": [
+    3,
+    "Cut"
+   ]
+  },
+  "presets": {
+   "Classic Cookie": {
+    "head_ratio": 0.22,
+    "arm_span": 0.78,
+    "arm_angle": 12.0,
+    "leg_spread": 0.26,
+    "chubbiness": 1.0,
+    "button_count": 2,
+    "include_details": true,
+    "include_bowtie": true
+   },
+   "Jolly Chubby": {
+    "head_ratio": 0.24,
+    "arm_span": 0.74,
+    "arm_angle": 20.0,
+    "leg_spread": 0.28,
+    "chubbiness": 1.22,
+    "button_count": 3,
+    "include_details": true,
+    "include_bowtie": true
+   },
+   "Blank Silhouette": {
+    "head_ratio": 0.22,
+    "arm_span": 0.78,
+    "arm_angle": 10.0,
+    "leg_spread": 0.25,
+    "chubbiness": 1.0,
+    "button_count": 0,
+    "include_details": false,
+    "include_bowtie": false
+   }
+  },
+  "description": "Compositional Gingerbread Man assembled from gingerbread_body and gingerbread_details subgraphs with scale, place, noise, and miter border."
+ },
+ "nodes": [
+  {
+   "id": "in_target_size",
+   "type": "graph_input_number",
+   "params": {"default": 40.0, "integer": false, "label": "Size", "max": 1000000.0, "min": 0.0, "name": "target_size", "section": "Placement", "step": 1.0, "tooltip": "Size of the shape in mm."},
+   "visible": true,
+   "pos": [-600.0, 0.0],
+   "comment": "Exposed setting target_size."
+  },
+  {
+   "id": "in_head_ratio",
+   "type": "graph_input_number",
+   "params": {"default": 0.22, "integer": false, "label": "Head Size", "max": 0.3, "min": 0.15, "name": "head_ratio", "section": "Shape", "step": 0.01, "tooltip": "Radius of the head relative to body height."},
+   "visible": true,
+   "pos": [-600.0, 120.0],
+   "comment": "Exposed setting head_ratio."
+  },
+  {
+   "id": "in_arm_span",
+   "type": "graph_input_number",
+   "params": {"default": 0.78, "integer": false, "label": "Arm Span", "max": 1.05, "min": 0.5, "name": "arm_span", "section": "Shape", "step": 0.02, "tooltip": "Total width across the outstretched arms."},
+   "visible": true,
+   "pos": [-600.0, 240.0],
+   "comment": "Exposed setting arm_span."
+  },
+  {
+   "id": "in_arm_angle",
+   "type": "graph_input_number",
+   "params": {"default": 12.0, "integer": false, "label": "Arm Angle (deg)", "max": 45.0, "min": -25.0, "name": "arm_angle", "section": "Shape", "step": 2.0, "tooltip": "Upward/downward angle of the arms."},
+   "visible": true,
+   "pos": [-600.0, 360.0],
+   "comment": "Exposed setting arm_angle."
+  },
+  {
+   "id": "in_leg_spread",
+   "type": "graph_input_number",
+   "params": {"default": 0.26, "integer": false, "label": "Leg Spread", "max": 0.42, "min": 0.12, "name": "leg_spread", "section": "Shape", "step": 0.02, "tooltip": "Horizontal spread of the legs."},
+   "visible": true,
+   "pos": [-600.0, 480.0],
+   "comment": "Exposed setting leg_spread."
+  },
+  {
+   "id": "in_chubbiness",
+   "type": "graph_input_number",
+   "params": {"default": 1.0, "integer": false, "label": "Chubbiness", "max": 1.35, "min": 0.75, "name": "chubbiness", "section": "Shape", "step": 0.05, "tooltip": "Overall limb and torso fullness."},
+   "visible": true,
+   "pos": [-600.0, 600.0],
+   "comment": "Exposed setting chubbiness."
+  },
+  {
+   "id": "in_button_count",
+   "type": "graph_input_number",
+   "params": {"default": 2, "integer": true, "label": "Buttons", "max": 4, "min": 0, "name": "button_count", "section": "Shape", "step": 1, "tooltip": "Number of icing buttons on the chest."},
+   "visible": true,
+   "pos": [-600.0, 720.0],
+   "comment": "Exposed setting button_count."
+  },
+  {
+   "id": "in_include_details",
+   "type": "graph_input_bool",
+   "params": {"default": true, "label": "Include Icing & Face", "name": "include_details", "section": "Shape", "tooltip": "Include eyes, smile, bow tie, buttons, and wrist/ankle icing."},
+   "visible": true,
+   "pos": [-600.0, 840.0],
+   "comment": "Exposed setting include_details."
+  },
+  {
+   "id": "in_include_bowtie",
+   "type": "graph_input_bool",
+   "params": {"default": true, "label": "Bow Tie", "name": "include_bowtie", "section": "Shape", "tooltip": "Include a small bow tie at the neck."},
+   "visible": true,
+   "pos": [-600.0, 960.0],
+   "comment": "Exposed setting include_bowtie."
+  },
+  {
+   "id": "in_angle_deg",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Angle", "max": 1000000.0, "min": -1000000.0, "name": "angle_deg", "section": "Placement", "step": 5.0, "tooltip": "Rotation in degrees."},
+   "visible": true,
+   "pos": [600.0, -320.0],
+   "comment": "Exposed setting angle_deg."
+  },
+  {
+   "id": "in_pos_x",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position X", "max": 1000000.0, "min": -1000000.0, "name": "pos_x", "section": "Placement", "step": 1.0, "tooltip": "Move along X in mm."},
+   "visible": true,
+   "pos": [600.0, -200.0],
+   "comment": "Exposed setting pos_x."
+  },
+  {
+   "id": "in_pos_y",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Position Y", "max": 1000000.0, "min": -1000000.0, "name": "pos_y", "section": "Placement", "step": 1.0, "tooltip": "Move along Y in mm."},
+   "visible": true,
+   "pos": [600.0, -80.0],
+   "comment": "Exposed setting pos_y."
+  },
+  {
+   "id": "in_flip_x",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip X", "name": "flip_x", "section": "Advanced", "tooltip": "Mirror left to right."},
+   "visible": true,
+   "pos": [600.0, 40.0],
+   "comment": "Exposed setting flip_x."
+  },
+  {
+   "id": "in_flip_y",
+   "type": "graph_input_bool",
+   "params": {"default": false, "label": "Flip Y", "name": "flip_y", "section": "Advanced", "tooltip": "Mirror top to bottom."},
+   "visible": true,
+   "pos": [600.0, 160.0],
+   "comment": "Exposed setting flip_y."
+  },
+  {
+   "id": "in_noise_type",
+   "type": "graph_input_choice",
+   "params": {"choices": ["none", "perlin", "smooth_value", "organic_wave"], "default": "none", "label": "Noise type", "name": "noise_type", "section": "Advanced", "tooltip": "Roughens the outline with this noise; none leaves it clean."},
+   "visible": true,
+   "pos": [1200.0, -320.0],
+   "comment": "Exposed setting noise_type."
+  },
+  {
+   "id": "in_noise_strength",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Strength", "max": 50.0, "min": 0.0, "name": "noise_strength", "section": "Advanced", "step": 0.5, "tooltip": "Maximum displacement distance in mm."},
+   "visible": true,
+   "pos": [1200.0, -200.0],
+   "comment": "Exposed setting noise_strength."
+  },
+  {
+   "id": "in_noise_scale",
+   "type": "graph_input_number",
+   "params": {"default": 20.0, "integer": false, "label": "Scale", "max": 200.0, "min": 0.1, "name": "noise_scale", "section": "Advanced", "step": 5.0, "tooltip": "Size of the noise features in mm (smaller is tighter)."},
+   "visible": true,
+   "pos": [1200.0, -80.0],
+   "comment": "Exposed setting noise_scale."
+  },
+  {
+   "id": "in_noise_seed",
+   "type": "graph_input_number",
+   "params": {"default": 0, "integer": true, "label": "Seed", "max": 2147483647, "min": 0, "name": "noise_seed", "section": "Advanced", "step": 1, "tooltip": "Different seeds give different wobbles."},
+   "visible": true,
+   "pos": [1200.0, 40.0],
+   "comment": "Exposed setting noise_seed."
+  },
+  {
+   "id": "in_noise_octaves",
+   "type": "graph_input_number",
+   "params": {"default": 1, "integer": true, "label": "Octaves", "max": 4, "min": 1, "name": "noise_octaves", "section": "Advanced", "step": 1, "tooltip": "Layers of finer detail (1 is smooth, 2 to 4 is rougher)."},
+   "visible": true,
+   "pos": [1200.0, 160.0],
+   "comment": "Exposed setting noise_octaves."
+  },
+  {
+   "id": "in_noise_roughness",
+   "type": "graph_input_number",
+   "params": {"default": 0.5, "integer": false, "label": "Roughness", "max": 0.9, "min": 0.1, "name": "noise_roughness", "section": "Advanced", "step": 0.1, "tooltip": "How much each finer layer adds."},
+   "visible": true,
+   "pos": [1200.0, 280.0],
+   "comment": "Exposed setting noise_roughness."
+  },
+  {
+   "id": "in_border_offset_mm",
+   "type": "graph_input_number",
+   "params": {"default": 0.0, "integer": false, "label": "Border offset", "max": 1000000.0, "min": -1000000.0, "name": "border_offset_mm", "section": "Advanced", "step": 0.5, "tooltip": "Distance in mm of a second outline around each cut outline; 0 adds none."},
+   "visible": true,
+   "pos": [1820.0, -240.0],
+   "comment": "Exposed setting border_offset_mm."
+  },
+  {
+   "id": "in_border_join",
+   "type": "graph_input_choice",
+   "params": {"choices": ["round", "miter"], "default": "miter", "label": "Border join", "name": "border_join", "section": "Advanced", "tooltip": "Corner style of the border offset: round or miter (squared)."},
+   "visible": true,
+   "pos": [1820.0, -120.0],
+   "comment": "Exposed setting border_join."
+  },
+  {
+   "id": "body_part",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/gingerbread_body"},
+   "visible": true,
+   "pos": [-160.0, 200.0],
+   "comment": "Gingerbread cookie body silhouette subgraph."
+  },
+  {
+   "id": "details_part",
+   "type": "generator_2d",
+   "params": {"generator_id": "gen:seasonal/gingerbread_details"},
+   "visible": true,
+   "pos": [-160.0, 620.0],
+   "comment": "Gingerbread icing, face, bow tie, and buttons subgraph."
+  },
+  {
+   "id": "body_scaled",
+   "type": "scale_to_size_2d",
+   "params": {"target_size": 40.0, "center": true},
+   "visible": true,
+   "pos": [260.0, 200.0],
+   "comment": "Normalizes cookie silhouette to target_size mm and centers at origin."
+  },
+  {
+   "id": "details_scaled",
+   "type": "transform_2d",
+   "params": {"tx": 0.0, "ty": 0.0, "angle_deg": 0.0, "scale_x": 40.0, "scale_y": 40.0, "pivot_x": 0.0, "pivot_y": 0.0},
+   "visible": true,
+   "pos": [260.0, 620.0],
+   "comment": "Scales icing and face details to target_size mm in body coordinates."
+  },
+  {
+   "id": "body_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [900.0, 200.0],
+   "comment": "Applies flip, rotation, and translation to body silhouette."
+  },
+  {
+   "id": "details_place",
+   "type": "place_2d",
+   "params": {},
+   "visible": true,
+   "pos": [900.0, 620.0],
+   "comment": "Applies flip, rotation, and translation to details."
+  },
+  {
+   "id": "body_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1500.0, 200.0],
+   "comment": "Applies optional organic deform noise to body silhouette."
+  },
+  {
+   "id": "details_noise",
+   "type": "noise_2d",
+   "params": {},
+   "visible": true,
+   "pos": [1500.0, 620.0],
+   "comment": "Applies optional organic deform noise to details."
+  },
+  {
+   "id": "border",
+   "type": "border_2d",
+   "params": {"border_join": "miter"},
+   "visible": true,
+   "pos": [2080.0, 80.0],
+   "comment": "Miter-cornered offset outline around the base silhouette."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Base", "Upper", "Details", "Border"]},
+   "visible": true,
+   "pos": [2440.0, 320.0],
+   "comment": "Emits Base, Upper, Details, and Border named outputs."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "body_part", "to_socket": "head_ratio"},
+  {"from_node": "in_arm_span", "from_socket": "Value", "to_node": "body_part", "to_socket": "arm_span"},
+  {"from_node": "in_arm_angle", "from_socket": "Value", "to_node": "body_part", "to_socket": "arm_angle"},
+  {"from_node": "in_leg_spread", "from_socket": "Value", "to_node": "body_part", "to_socket": "leg_spread"},
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "body_part", "to_socket": "chubbiness"},
+
+  {"from_node": "in_head_ratio", "from_socket": "Value", "to_node": "details_part", "to_socket": "head_ratio"},
+  {"from_node": "in_chubbiness", "from_socket": "Value", "to_node": "details_part", "to_socket": "chubbiness"},
+  {"from_node": "in_button_count", "from_socket": "Value", "to_node": "details_part", "to_socket": "button_count"},
+  {"from_node": "in_include_details", "from_socket": "Value", "to_node": "details_part", "to_socket": "include_details"},
+  {"from_node": "in_include_bowtie", "from_socket": "Value", "to_node": "details_part", "to_socket": "include_bowtie"},
+
+  {"from_node": "body_part", "from_socket": "Body", "to_node": "body_scaled", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "body_scaled", "to_socket": "target_size"},
+
+  {"from_node": "details_part", "from_socket": "Details", "to_node": "details_scaled", "to_socket": "Shape"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "details_scaled", "to_socket": "scale_x"},
+  {"from_node": "in_target_size", "from_socket": "Value", "to_node": "details_scaled", "to_socket": "scale_y"},
+
+  {"from_node": "body_scaled", "from_socket": "Shape", "to_node": "body_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "body_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "body_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "body_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "body_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "body_place", "to_socket": "flip_y"},
+
+  {"from_node": "details_scaled", "from_socket": "Shape", "to_node": "details_place", "to_socket": "Layers"},
+  {"from_node": "in_angle_deg", "from_socket": "Value", "to_node": "details_place", "to_socket": "angle_deg"},
+  {"from_node": "in_pos_x", "from_socket": "Value", "to_node": "details_place", "to_socket": "pos_x"},
+  {"from_node": "in_pos_y", "from_socket": "Value", "to_node": "details_place", "to_socket": "pos_y"},
+  {"from_node": "in_flip_x", "from_socket": "Value", "to_node": "details_place", "to_socket": "flip_x"},
+  {"from_node": "in_flip_y", "from_socket": "Value", "to_node": "details_place", "to_socket": "flip_y"},
+
+  {"from_node": "body_place", "from_socket": "Layers", "to_node": "body_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "body_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "details_place", "from_socket": "Layers", "to_node": "details_noise", "to_socket": "Layers"},
+  {"from_node": "in_noise_type", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_type"},
+  {"from_node": "in_noise_strength", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_strength"},
+  {"from_node": "in_noise_scale", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_scale"},
+  {"from_node": "in_noise_seed", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_seed"},
+  {"from_node": "in_noise_octaves", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_octaves"},
+  {"from_node": "in_noise_roughness", "from_socket": "Value", "to_node": "details_noise", "to_socket": "noise_roughness"},
+
+  {"from_node": "body_noise", "from_socket": "Layers", "to_node": "border", "to_socket": "Layers"},
+  {"from_node": "in_border_offset_mm", "from_socket": "Value", "to_node": "border", "to_socket": "border_offset_mm"},
+  {"from_node": "in_border_join", "from_socket": "Value", "to_node": "border", "to_socket": "border_join"},
+
+  {"from_node": "body_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Base"},
+  {"from_node": "body_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Upper"},
+  {"from_node": "details_noise", "from_socket": "Cut", "to_node": "out", "to_socket": "Details"},
+  {"from_node": "border", "from_socket": "Cut", "to_node": "out", "to_socket": "Border"}
+ ]
+}

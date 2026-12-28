@@ -43,9 +43,23 @@ class CageNetOverlay:
         self.edge_curves = None
         self.handle_arms = None
 
+    def _clear_net(self):
+        """Undraw every control-point sphere and both line sets; net_sep stays attached."""
+        for fld_pt in self.fld_points:
+            try:
+                fld_pt.undraw()
+            except Exception as e:
+                fld_logger.warn(f"CageNetOverlay: failed to undraw point: {e}")
+        self.fld_points = []
+        for name in ("edge_curves", "handle_arms"):
+            lines = getattr(self, name)
+            if lines:
+                lines.undraw()
+                setattr(self, name, None)
+
     def build(self, points, n_verts, radius):
         """Draw one sphere per control point and create the curve and arm line sets."""
-        self.fld_points = []
+        self._clear_net()
         for i, pt in enumerate(points):
             is_vert = i < n_verts
             fld_pt = FldPoint(pt)
@@ -165,21 +179,7 @@ class CageNetOverlay:
     def teardown(self):
         """Undraw every node and detach both roots from the scene graph."""
         try:
-            # Clean up Coin3D handles
-            for fld_pt in self.fld_points:
-                try:
-                    fld_pt.undraw()
-                except Exception as e:
-                    fld_logger.warn(f"CageEditTool._do_terminate: failed to undraw point: {e}")
-            self.fld_points = []
-
-            # Clean up lines
-            if self.edge_curves:
-                self.edge_curves.undraw()
-                self.edge_curves = None
-            if self.handle_arms:
-                self.handle_arms.undraw()
-                self.handle_arms = None
+            self._clear_net()
 
             sg = self.view.getSceneGraph() if self.view else None
             if sg:

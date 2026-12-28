@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="planeGrey" x1="8" y1="34" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+    <linearGradient id="lockBlue" x1="20" y1="22" x2="44" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+  </defs>
+  <!-- Locked Isometric 2.5D Plane (Pure vector paths — Qt SVG Tiny 1.2 compliant) -->
+  <polygon points="32,34 58,44 32,56 6,44" style="fill:url(#planeGrey);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <polygon points="32,36 54,44 32,54 10,44" style="fill:none;stroke:#eeeeec;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Lock Shackle -->
+  <path d="M 24,24 L 24,16 A 8,8 0 0 1 40,16 L 40,24" style="fill:none;stroke:#2e3436;stroke-width:6;stroke-linecap:round"/>
+  <path d="M 24,24 L 24,16 A 8,8 0 0 1 40,16 L 40,24" style="fill:none;stroke:#eeeeec;stroke-width:2;stroke-linecap:round"/>
+  <!-- Blue Modify Padlock Body -->
+  <rect x="18" y="24" width="28" height="22" rx="3" style="fill:url(#lockBlue);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <rect x="20" y="26" width="24" height="18" rx="2" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Keyhole -->
+  <circle cx="32" cy="34" r="3" style="fill:#0b1521;stroke:none"/>
+  <line x1="32" y1="36" x2="32" y2="41" style="stroke:#0b1521;stroke-width:2;stroke-linecap:round"/>
+</svg>

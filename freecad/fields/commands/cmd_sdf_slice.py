@@ -7,6 +7,7 @@ Slice an SDF on a plane and create Fields curve objects.
 import FreeCAD
 import FreeCADGui
 from freecad.fields.core import fld_logger
+from freecad.fields.ui_helpers import show_reason
 
 
 class CommandFldSdfSlice:
@@ -16,43 +17,52 @@ class CommandFldSdfSlice:
         from freecad.fields.ui_helpers import QT_TRANSLATE_NOOP, rich_tooltip
         return {
             'Pixmap': 'SDFSlice',
-            'MenuText': 'SDF Slice',
-            'ToolTip': rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Creates cross-section curves where a plane cuts the selected SDF object.\nSelect one SDF object.")),
+            'MenuText': QT_TRANSLATE_NOOP("Fields", 'SDF Slice'),
+            'ToolTip': rich_tooltip("Fields", QT_TRANSLATE_NOOP("Fields", "Creates cross-section curves where a plane cuts the selected shape.\nSelect a shape in the 3D view.")),
         }
+
+    @staticmethod
+    def _refuse(message):
+        """Say why Slice did nothing, where the user is looking."""
+        fld_logger.warn(f"SDF Slice: {message}")
+        show_reason(message, 4000)
 
     def Activated(self):
         try:
-            sel = FreeCADGui.Selection.getSelection()
-            if not sel:
-                fld_logger.warn("SDFSlice: No object selected")
-                return
-            from freecad.fields.core.objects.fld_modifier_stack import stack_target
-            obj = stack_target(sel[0]) or sel[0]
+            from freecad.fields.core.graph.field_nodes import (
+                FieldGraphError, branch_section_frame, finished_field)
+            from freecad.fields.core.input.fld_tool_manager import resolve_drawn_shape
             from freecad.fields.tools.sdf_slice_tool import SdfSliceTool, panel_slice_plan
-            plan = panel_slice_plan(obj)
+            try:
+                hit = resolve_drawn_shape()
+            except ValueError as e:
+                self._refuse(str(e))
+                return
+            if hit is None:
+                self._refuse("select a shape in the 3D view.")
+                return
+            sdf, node_id = hit
+            plan = panel_slice_plan(sdf, node_id) if node_id else None
             if plan is not None:
-                SdfSliceTool().start_slicing(obj, plan.source, plan.origin, plan.normal,
-                                             panel_plan=plan)
+                layout_frame = branch_section_frame(sdf, plan.node_id)
+                SdfSliceTool().start_slicing(sdf, plan.source, plan.origin, plan.normal,
+                                             panel_plan=plan, layout_frame=layout_frame)
                 return
 
-            proxy = getattr(obj, "Proxy", None)
-            field = (proxy.get_sdf_field(obj) if (proxy and hasattr(proxy, "get_sdf_field"))
-                     else getattr(proxy, "SdfField", None)) if proxy else None
+            try:
+                field = finished_field(sdf, node_id) if node_id else sdf.Proxy.get_sdf_field(sdf)
+            except FieldGraphError as e:
+                self._refuse(str(e))
+                return
             if field is None:
-                fld_logger.warn("SDFSlice: Selected object has no SdfField")
+                self._refuse("the selected shape has no field.")
                 return
 
-            # Slice plane originates at the part's own placement
-            pl = getattr(obj, 'Placement', None)
-            if pl:
-                origin = FreeCAD.Vector(pl.Base)
-                normal = pl.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
-            else:
-                origin = FreeCAD.Vector(0, 0, 0)
-                normal = FreeCAD.Vector(0, 0, 1)
-
-            tool = SdfSliceTool()
-            tool.start_slicing(obj, field, origin, normal)
+            # The slice plane starts at the shape's own frame
+            frame = branch_section_frame(sdf, node_id) if node_id else FreeCAD.Placement(sdf.Placement)
+            origin = FreeCAD.Vector(frame.Base)
+            normal = frame.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
+            SdfSliceTool().start_slicing(sdf, field, origin, normal, layout_frame=frame)
 
         except Exception as e:
             fld_logger.exception(f"SDFSlice: Error: {e}")

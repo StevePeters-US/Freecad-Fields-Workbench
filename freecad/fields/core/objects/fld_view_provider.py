@@ -4,8 +4,8 @@ core/objects/fld_view_provider.py
 
 FldViewProvider — the Gui-level ViewProvider for Fields document
 objects: Coin3D display modes, handle/overlay rendering, viewport event
-handling. See core/objects/fld_object_proxy.py for the paired App-level
-FldObjectProxy.
+handling. The paired App-level proxies are FldSdfGraphProxy and
+FldGeometryGraphProxy.
 """
 
 import FreeCAD
@@ -18,42 +18,6 @@ except ImportError:
 from freecad.fields.core import fld_logger
 from freecad.fields.core.fld_settings import apply_near_clip_override, get_line_width, get_point_size
 from freecad.fields.core.render.field_appearance import DEFAULT_ADDITIVE_COLOR
-
-
-def refresh_matcap_choices(vobj):
-    """Set `Matcap`'s choices to the built-ins plus the document's variants.
-
-    Keeps the current value when it is still a choice, else falls back to "studio"
-    (callers that remove a variant reassign its objects to the base first, so the
-    fallback covers a document edited elsewhere, and an undo that restores the name of
-    a variant since removed: its recipe, and so its base, is gone). Called by `attach`
-    and by `refresh_document_matcap_choices`.
-    """
-    from freecad.fields.core.render.matcap_texture_cache import MATCAP_NAMES_WITH_NONE
-    from freecad.fields.core.render.matcap_variants import variants
-    choices = MATCAP_NAMES_WITH_NONE + [v["name"] for v in variants(vobj.Object.Document)]
-    current = vobj.Matcap
-    try:
-        existing = list(vobj.getEnumerationsOfProperty("Matcap"))
-    except Exception:
-        existing = None
-    if existing == choices and current in choices:
-        return                          # nothing to change; skip the onChanged chatter
-    vobj.Matcap = choices
-    vobj.Matcap = current if current in choices else "studio"
-
-
-def fields_objects(doc):
-    """Every object of `doc` whose view provider carries a Matcap property."""
-    return [o for o in doc.Objects
-            if getattr(o, "ViewObject", None) is not None and hasattr(o.ViewObject, "Matcap")]
-
-
-def refresh_document_matcap_choices(doc):
-    """Re-derive every Fields object's Matcap choices from doc.Meta. Meta decides:
-    the choice list is a view property and rides the undo stack, Meta does not."""
-    for o in fields_objects(doc):
-        refresh_matcap_choices(o.ViewObject)
 
 
 class FldViewProvider:
@@ -72,30 +36,21 @@ class FldViewProvider:
         vobj.LineWidth = get_line_width()
         vobj.PointSize = get_point_size()
         
+        from freecad.fields.core.graph.points_access import is_point_object
         shape_type = getattr(vobj.Object, "ShapeType", None)
-        if shape_type == "point":
-            vobj.PointSize = 0.0
-            vobj.LineWidth = 0.0
-        elif shape_type == "surface":
-            vobj.PointSize = 0.0
-            vobj.LineWidth = 0.0
-            # Same reason as "sdf" below: this runs before attach() or any recompute, so
-            # Shape is empty and "Shaded" is not in the enumeration yet. The attempt could
-            # only ever fail, and it logged
-            #   'Shaded' is not part of the enumeration in Fields#FldSurface…
-            # on every fill-curve, which reads like a fault. create_fld_object() sets it for
-            # "surface" as well as "sdf" once the recompute has produced a mesh.
+        if is_point_object(vobj.Object):
+            pass  # drawn Shaded by create_geometry_graph_object; sizes are floored at 1.0
         elif shape_type == "sdf":
             vobj.PointSize = 0.0
             vobj.LineWidth = 0.0
             # No attempt to set DisplayMode here: this runs before attach() or
             # any recompute, so Shape is still empty and "Shaded" isn't yet a
-            # valid mode. create_fld_object() retries this after recompute,
+            # valid mode. finalize_new_object() retries this after recompute,
             # once Shape may have a real preview mesh.
         else:
             # Same timing problem as the two branches above, but curves DO want a
-            # display mode and nothing downstream sets one for them: create_fld_object
-            # only retries for shape_type in ("sdf", "surface") (fld_object.py:116).
+            # display mode and nothing downstream sets one for them: finalize_new_object
+            # only retries for shape_type "sdf" (fld_object.py:116).
             # So the assignment stays and is guarded instead of dropped -- it becomes a
             # no-op while Shape is empty, rather than logging a failure on every curve,
             # and it still takes effect if the enumeration is already populated.
@@ -123,34 +78,8 @@ class FldViewProvider:
         if not hasattr(vobj, "SelectionColor"):
             from freecad.fields.core.render.field_appearance import DEFAULT_SELECTION_COLOR
             vobj.addProperty("App::PropertyColor", "SelectionColor", "Fields",
-                             "Colour of this object's selection outline")
+                             "Color of this object's selection outline")
             vobj.SelectionColor = DEFAULT_SELECTION_COLOR
-
-        # Per-object matcap choice. Same guard as above so the properties exist on
-        # creation and on restore alike, including for objects saved before them;
-        # FieldAppearance.matcap reads them with defaults for the same reason.
-        #
-        # Matcap is ON by default: the fixed world-space light leaves the side
-        # facing FreeCAD's default views flat on the ambient floor, and a matcap
-        # follows the camera. The matcap owns the colour; ShapeColor shades only the
-        # Matcap = None path.
-        from freecad.fields.core.render.matcap_texture_cache import (
-            MATCAP_NAMES_WITH_NONE)
-        if not hasattr(vobj, "Matcap"):
-            vobj.addProperty("App::PropertyEnumeration", "Matcap", "Fields",
-                             "Material capture texture; None uses the directional light")
-            vobj.Matcap = MATCAP_NAMES_WITH_NONE
-            vobj.Matcap = "studio"
-        if not hasattr(vobj, "MatcapNoAO"):
-            vobj.addProperty("App::PropertyBool", "MatcapNoAO", "Fields",
-                             "Skip ambient occlusion; forced on for the normals, zebra and curvature layers")
-            vobj.MatcapNoAO = False
-        # The choice list is the built-ins plus THIS document's variants, so it is
-        # refreshed on every attach, not only on creation: a reopened document
-        # carries its variants in Meta, not in the saved enumeration.
-        from freecad.fields.core.render import matcap_variants
-        matcap_variants.ensure_loaded(vobj.Object.Document)
-        refresh_matcap_choices(vobj)
 
         if coin:
             from freecad.fields.core.render.fld_renderer import FldRenderer, SdfRendererStrategy, NURBSRendererStrategy
@@ -189,7 +118,7 @@ class FldViewProvider:
     def updateData(self, fp, prop):
         from freecad.fields.core import fld_logger
         
-        if prop in ["ShowWireframe", "Group"]:
+        if prop == "ShowWireframe":
             self.on_prefs_changed()
         
         if prop == "DisplayMode":
@@ -214,16 +143,15 @@ class FldViewProvider:
                 sr = FldSceneVoxelRenderer.get_instance()
                 sr.set_field_visible(self._scene_rm_label, vobj.Visibility)
             fp = getattr(vobj, "Object", None)
-            if fp is not None and getattr(fp, "ShapeType", None) == "curve" and getattr(fp, "ControlNodes", None):
-                for node in fp.ControlNodes:
+            from freecad.fields.core.graph.curve_access import is_curve_object, curve_nodes
+            if fp is not None and is_curve_object(fp):
+                for node in curve_nodes(fp):
                     if node is None:
                         continue
                     in_list = getattr(node, "InList", []) or []
                     want = False
                     for parent in in_list:
-                        if (getattr(parent, "ShapeType", None) == "curve"
-                                and hasattr(parent, "ControlNodes")
-                                and node in (parent.ControlNodes or [])):
+                        if is_curve_object(parent) and node in curve_nodes(parent):
                             p_vobj = getattr(parent, "ViewObject", None)
                             if p_vobj and getattr(p_vobj, "Visibility", False):
                                 want = True
@@ -231,24 +159,10 @@ class FldViewProvider:
                     n_vobj = getattr(node, "ViewObject", None)
                     if n_vobj is not None and getattr(n_vobj, "Visibility", None) != want:
                         n_vobj.Visibility = want
-        elif prop in ("ShapeAppearance", "SelectionColor", "Matcap",
-                      "MatcapNoAO"):
-            # SelectionColor is ours and arrives under its own name. The body
-            # colour does not: "ShapeAppearance", not "ShapeColor" --
-            # FreeCAD 1.1 and 26.3rc1 (2026-10-14) keep ShapeColor and
-            # ShapeMaterial as live aliases you can still read and assign, but the
-            # change it NOTIFIES is always the underlying ShapeAppearance material
-            # array -- setting ViewObject.ShapeColor produces exactly one
-            # onChanged, with prop == "ShapeAppearance". Instrumenting the live
-            # proxy on 2026-08-28 and 2026-10-14 recorded that and nothing else, so a branch on
-            # ("ShapeColor", "ShapeMaterial") never runs and the user's colour
-            # edit never leaves the property editor.
-            #
-            # A redraw alone would render the colour captured at
-            # compile_visible() time (sdf_field_registry.py:166), not the one just
-            # edited. refresh_appearance() re-resolves the live scene fields and
-            # redraws; it deliberately does not rebuild, because recompiling GLSL
-            # for a colour change would cost a shader compile per editor tick.
+        elif prop == "SelectionColor":
+            # refresh_appearance() re-resolves the live scene fields and redraws;
+            # it deliberately does not rebuild, because recompiling GLSL for a
+            # colour change would cost a shader compile per editor tick.
             try:
                 from freecad.fields.core.render.fld_scene_voxel_renderer import FldSceneVoxelRenderer
                 FldSceneVoxelRenderer.get_instance().refresh_appearance()
@@ -269,7 +183,7 @@ class FldViewProvider:
 
             # The scene field is NOT released here. This hook only fires for a tree
             # delete, so it missed `doc.removeObject` (the modifier stack panel's
-            # delete button) and document close entirely -- MS-010. Releasing it is
+            # delete button) and document close entirely. Releasing it is
             # `_FldDocumentObserver` in fld_scene_voxel_renderer.py, which sees all
             # three paths; keeping a copy here would just be a second mechanism that
             # covers less.
@@ -277,11 +191,12 @@ class FldViewProvider:
             if self.renderer and hasattr(self.renderer, "_cleanup_camera_sensor"):
                 self.renderer._cleanup_camera_sensor()
 
-            # CN-001: Clean up control nodes if this object has ControlNodes
+            # Clean up control nodes if this object is a curve with shared nodes
+            from freecad.fields.core.graph.curve_access import is_curve_object, curve_nodes
 
-            if obj and hasattr(obj, "ControlNodes") and obj.ControlNodes:
+            if obj and is_curve_object(obj) and curve_nodes(obj):
                 nodes_to_delete = []
-                for node in obj.ControlNodes:
+                for node in curve_nodes(obj):
                     if node is None:
                         continue
                     in_list = getattr(node, "InList", []) or []
@@ -292,13 +207,13 @@ class FldViewProvider:
                         if node_name:
                             nodes_to_delete.append(node_name)
 
-                # CN-002: sweep the orphans HERE, synchronously, so their removal
+                # Sweep the orphans HERE, synchronously, so their removal
                 # lands in the SAME undo transaction as the curve. This used to be a
                 # QTimer.singleShot(0, ...), which fired after that transaction had
                 # closed -- and `Document::removeObject` with no transaction active
                 # `delete`s the object outright instead of handing ownership to the
                 # undo stack. The closed transaction still held a copy of the curve
-                # whose ControlNodes pointed at the freed node, so undoing the delete
+                # whose node links pointed at the freed node, so undoing the delete
                 # replayed that link list over a dangling pointer and killed FreeCAD:
                 #     App::PropertyLinkList::setValues
                 #     App::PropertyLinkList::Paste
@@ -359,12 +274,12 @@ class FldViewProvider:
         if obj is None:
             return []
         children = []
-        if hasattr(obj, "ControlNodes") and obj.ControlNodes:
-            children.extend([node for node in obj.ControlNodes if node is not None])
-        if hasattr(obj, "BoundaryCurves") and obj.BoundaryCurves:
-            children.extend([curve for curve in obj.BoundaryCurves if curve is not None])
+        from freecad.fields.core.graph.curve_access import curve_nodes
+        children.extend([node for node in curve_nodes(obj) if node is not None])
+        from freecad.fields.core.graph.part_combine import cutters_of
+        cutters = cutters_of(obj)             # a live cutter stays where it is in the tree
         for child in obj.OutList:
-            if child not in children:
+            if child not in children and child not in cutters:
                 children.append(child)
         return children
 

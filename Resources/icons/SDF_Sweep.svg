@@ -1,23 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <radialGradient id="sweepGrad" cx="30%" cy="30%" r="70%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#e0e0e0"/>
-        </radialGradient>
-    </defs>
-    
-    <!-- Swept solid tube body -->
-    <path d="M 10 48 C 10 26, 26 14, 46 14 L 52 20 C 34 20, 22 34, 22 48 Z" style="fill:url(#sweepGrad);stroke:#ffaa00;stroke-width:2;stroke-linejoin:round"/>
-    
-    <!-- Start profile cap -->
-    <ellipse cx="16" cy="48" rx="6" ry="3" style="fill:#ffffff;stroke:#ffaa00;stroke-width:2"/>
-    
-    <!-- End profile cap (rotated/aligned to curve end) -->
-    <ellipse cx="49" cy="17" rx="3" ry="5" transform="rotate(45 49 17)" style="fill:#ffffff;stroke:#ffaa00;stroke-width:2"/>
-    
-    <!-- Intermediate cross-section (dashed guide rib) -->
-    <ellipse cx="27" cy="27" rx="5.5" ry="3" transform="rotate(45 27 27)" style="fill:none;stroke:#ffaa00;stroke-width:1.5;stroke-dasharray:2,2"/>
-    
-    <!-- Central guide spine (dashed) -->
-    <path d="M 16 48 C 16 31, 31 17, 49 17" style="fill:none;stroke:#ffaa00;stroke-width:1.5;stroke-dasharray:3,3"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="sweepBody" x1="12" y1="14" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="0.5" style="stop-color:#edd400"/>
+      <stop offset="1" style="stop-color:#c4a000"/>
+    </linearGradient>
+    <linearGradient id="sweepCap" x1="40" y1="10" x2="56" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fce94f"/>
+      <stop offset="1" style="stop-color:#edd400"/>
+    </linearGradient>
+  </defs>
+  <!-- Bottom End Cap -->
+  <ellipse cx="16" cy="50" rx="8" ry="4" style="fill:#c4a000;stroke:#302b00;stroke-width:2"/>
+  <!-- S-Curved 3D Tube Body -->
+  <path d="M 8,50 C 10,24 42,26 40,14 L 56,14 C 56,38 24,38 24,50 A 8,4 0 0 1 8,50 Z" style="fill:url(#sweepBody);stroke:none"/>
+  <!-- 2px Inner Highlight along Tube Walls -->
+  <path d="M 10,48 C 12,26 44,28 42,16" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linecap:round"/>
+  <path d="M 54,16 C 54,36 22,36 22,48" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linecap:round"/>
+  <!-- Top Elliptical End Cap -->
+  <ellipse cx="48" cy="14" rx="8" ry="4" style="fill:url(#sweepCap);stroke:none"/>
+  <ellipse cx="48" cy="14" rx="6" ry="2" style="fill:none;stroke:#fce94f;stroke-width:2"/>
+  <!-- Dashed Orange Centreline Spine -->
+  <path d="M 16,50 C 16,31 48,33 48,14" style="fill:none;stroke:#ce5c00;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round"/>
+  <!-- 2px Dark Yellow Outer Silhouette & End Cap Outlines -->
+  <path d="M 8,50 C 10,24 42,26 40,14 M 56,14 C 56,38 24,38 24,50 A 8,4 0 0 1 8,50" style="fill:none;stroke:#302b00;stroke-width:2;stroke-linejoin:round"/>
+  <ellipse cx="48" cy="14" rx="8" ry="4" style="fill:none;stroke:#302b00;stroke-width:2"/>
 </svg>

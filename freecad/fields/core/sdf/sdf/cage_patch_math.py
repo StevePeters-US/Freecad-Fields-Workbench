@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """Bezier / Coons / Gregory patch evaluation and closest-point solves.
 
-Split out of cage.py unchanged (ST-006). Pure numpy: no FreeCAD, no SdfField.
+Split out of cage.py unchanged. Pure numpy: no FreeCAD, no SdfField.
 
-Parity Note (ST-010):
+Parity Note:
 - Scalar functions (`_coons_grad`, `_bicubic_coons_grad`, `_gregory_grad`, `_closest_on_face`) evaluate a single parameter point or query point (used in interactive handle solves).
 - Vectorized functions (`_b` / `_batch` suffixes) evaluate array parameters across multiple points simultaneously (used in CPU mesh grid / ray batch evaluation).
-- Parity between scalar and vectorized implementations is strictly verified in test_cage_patch_math_parity.py.
+- The scalar and vectorized implementations must agree.
 """
 import math
 import numpy as np

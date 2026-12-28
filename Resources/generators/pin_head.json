@@ -1,0 +1,82 @@
+{
+ "version": 1,
+ "header": {
+  "kind": "generator",
+  "id": "gen:utility/pin_head",
+  "name": "Laser Bed Pin Head",
+  "category": "Utility",
+  "private": true,
+  "outputs": [
+   "Head"
+  ],
+  "description": "Reusable rounded ergonomic head for a honeycomb laser bed hold-down pin (authored in mm)."
+ },
+ "nodes": [
+  {
+   "id": "in_head_width_mm",
+   "type": "graph_input_number",
+   "params": {"name": "head_width_mm", "label": "Head Width (mm)", "default": 24.0, "min": 10.0, "max": 50.0, "step": 1.0, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-420.0, 0.0],
+   "comment": "Total width of the pin head in mm."
+  },
+  {
+   "id": "in_head_height_mm",
+   "type": "graph_input_number",
+   "params": {"name": "head_height_mm", "label": "Head Height (mm)", "default": 5.5, "min": 3.0, "max": 15.0, "step": 0.5, "integer": false, "section": "Shape"},
+   "visible": true,
+   "pos": [-420.0, 120.0],
+   "comment": "Height of the pin head in mm."
+  },
+  {
+   "id": "head_cy",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.5},
+   "visible": true,
+   "pos": [-160.0, 120.0],
+   "comment": "Head center Y (0.5 * head_height_mm)."
+  },
+  {
+   "id": "end_r_raw",
+   "type": "math_2d",
+   "params": {"operation": "mul", "b": 0.4},
+   "visible": true,
+   "pos": [-160.0, 240.0],
+   "comment": "Proportional corner radius (0.4 * head_height_mm)."
+  },
+  {
+   "id": "end_r",
+   "type": "math_2d",
+   "params": {"operation": "min", "b": 1.6},
+   "visible": true,
+   "pos": [40.0, 240.0],
+   "comment": "Clamped corner radius (<= 1.6 mm)."
+  },
+  {
+   "id": "head_rect",
+   "type": "rounded_rectangle_2d",
+   "params": {"center_x": 0.0, "arc_steps": 6, "filled": false},
+   "visible": true,
+   "pos": [280.0, 80.0],
+   "comment": "Rounded rectangle head profile sitting on y = 0."
+  },
+  {
+   "id": "out",
+   "type": "generator_output",
+   "params": {"outputs": ["Head"]},
+   "visible": true,
+   "pos": [540.0, 80.0],
+   "comment": "Emits the pin head contour."
+  }
+ ],
+ "wires": [
+  {"from_node": "in_head_height_mm", "from_socket": "Value", "to_node": "head_cy", "to_socket": "a"},
+  {"from_node": "in_head_height_mm", "from_socket": "Value", "to_node": "end_r_raw", "to_socket": "a"},
+  {"from_node": "end_r_raw", "from_socket": "Value", "to_node": "end_r", "to_socket": "a"},
+  {"from_node": "in_head_width_mm", "from_socket": "Value", "to_node": "head_rect", "to_socket": "width"},
+  {"from_node": "in_head_height_mm", "from_socket": "Value", "to_node": "head_rect", "to_socket": "height"},
+  {"from_node": "head_cy", "from_socket": "Value", "to_node": "head_rect", "to_socket": "center_y"},
+  {"from_node": "end_r", "from_socket": "Value", "to_node": "head_rect", "to_socket": "corner_radius"},
+  {"from_node": "head_rect", "from_socket": "Shape", "to_node": "out", "to_socket": "Head"}
+ ]
+}

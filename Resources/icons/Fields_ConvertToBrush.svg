@@ -1,17 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" version="1.1">
-    <defs>
-        <linearGradient id="brGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#38bdf8"/>
-            <stop offset="100%" stop-color="#0284c7"/>
-        </linearGradient>
-    </defs>
-    <!-- Brush outline and bristles -->
-    <path d="M 20,44 C 16,48 14,56 22,58 C 30,56 28,48 24,44 Z" style="fill:url(#brGrad);stroke:#0369a1;stroke-width:1.5"/>
-    <!-- Ferrule -->
-    <rect x="18" y="36" width="8" height="8" rx="1" style="fill:#94a3b8;stroke:#475569;stroke-width:1.5"/>
-    <!-- Handle -->
-    <path d="M 22,36 L 36,12 C 38,8 42,10 40,14 L 26,36 Z" style="fill:#d97706;stroke:#b45309;stroke-width:1.5"/>
-    <!-- Arrow indicating conversion -->
-    <path d="M 42,34 L 54,42 L 42,50" style="fill:none;stroke:#ffaa00;stroke-width:3;stroke-linecap:round;stroke-linejoin:round"/>
-    <path d="M 34,42 L 52,42" style="fill:none;stroke:#ffaa00;stroke-width:3;stroke-linecap:round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <radialGradient id="stampGrad" cx="16" cy="38" r="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="0.55" style="stop-color:#f57900"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </radialGradient>
+    <linearGradient id="brushGrad" x1="32" y1="22" x2="44" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#729fcf"/>
+      <stop offset="1" style="stop-color:#204a87"/>
+    </linearGradient>
+    <linearGradient id="handleGrad" x1="42" y1="12" x2="54" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+  </defs>
+  <!-- Bottom-Left: Sculpted Orange Signature Star/Blob Stamp (cx=20, cy=42) -->
+  <path d="M 20,30 C 24,30 25,35 28,34 C 31,33 34,37 32,42 C 30,45 33,49 29,52 C 25,54 23,51 20,54 C 17,51 15,54 11,52 C 7,49 10,45 8,42 C 6,37 9,33 12,34 C 15,35 16,30 20,30 Z" style="fill:url(#stampGrad);stroke:#321900;stroke-width:2;stroke-linejoin:round"/>
+  <circle cx="20" cy="42" r="7" style="fill:none;stroke:#fcaf3e;stroke-width:2"/>
+  <!-- Curved Conversion Arrow Feeding into Brush -->
+  <path d="M 14,26 C 14,14 22,10 34,12" style="fill:none;stroke:#0b1521;stroke-width:4;stroke-linecap:round"/>
+  <path d="M 14,26 C 14,14 22,10 34,12" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
+  <polygon points="39,13 31,8 30,17" style="fill:#729fcf;stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Top-Right: Aluminium Grey Stylus Handle -->
+  <polygon points="40,20 53,7 57,11 44,24" style="fill:url(#handleGrad);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Ferrule Collar -->
+  <polygon points="38,22 41,19 45,23 42,26" style="fill:#d3d7cf;stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Blue Modify Brush Tip -->
+  <path d="M 38,22 C 34,24 32,28 30,34 C 36,32 40,30 42,26 Z" style="fill:url(#brushGrad);stroke:#0b1521;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 37,24 C 35,25 34,28 33,31" style="fill:none;stroke:#729fcf;stroke-width:2;stroke-linecap:round"/>
 </svg>

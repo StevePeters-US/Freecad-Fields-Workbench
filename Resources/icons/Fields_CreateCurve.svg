@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <!-- Dashed Grey Tangent Handle Arms -->
+  <line x1="10" y1="48" x2="24" y2="48" style="stroke:#888a85;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round"/>
+  <line x1="18" y1="16" x2="46" y2="16" style="stroke:#888a85;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round"/>
+  <line x1="40" y1="44" x2="54" y2="44" style="stroke:#888a85;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round"/>
+  <!-- Bold S-Curved Cubic Bezier Spline (#302b00 6px outer, #fce94f 2px inner) -->
+  <path d="M 10,48 C 24,48 18,16 32,16 C 46,16 40,44 54,44" style="fill:none;stroke:#302b00;stroke-width:6;stroke-linecap:round;stroke-linejoin:round"/>
+  <path d="M 10,48 C 24,48 18,16 32,16 C 46,16 40,44 54,44" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Square Handle Nodes -->
+  <rect x="21" y="45" width="6" height="6" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <rect x="15" y="13" width="6" height="6" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <rect x="43" y="13" width="6" height="6" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <rect x="37" y="41" width="6" height="6" style="fill:#eeeeec;stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 3 Round Control-Point Spheres -->
+  <circle cx="10" cy="48" r="5" style="fill:#edd400;stroke:#302b00;stroke-width:2"/>
+  <circle cx="9" cy="47" r="1.5" style="fill:#ffffff;stroke:none"/>
+  <circle cx="32" cy="16" r="5" style="fill:#edd400;stroke:#302b00;stroke-width:2"/>
+  <circle cx="31" cy="15" r="1.5" style="fill:#ffffff;stroke:none"/>
+  <circle cx="54" cy="44" r="5" style="fill:#edd400;stroke:#302b00;stroke-width:2"/>
+  <circle cx="53" cy="43" r="1.5" style="fill:#ffffff;stroke:none"/>
+</svg>

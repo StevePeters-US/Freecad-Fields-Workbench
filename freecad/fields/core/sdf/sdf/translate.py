@@ -59,3 +59,6 @@ class SdfTranslateField(SdfField):
 
     def lipschitz(self) -> float:
         return self.source.lipschitz()
+
+    def scan_bound(self, h: float) -> float:
+        return self.source.scan_bound(h)

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """Public field-registration/update API for FldSceneVoxelRenderer.
 
-Extracted unchanged (SV-003). Every function takes the renderer instance as `r`.
+Extracted unchanged. Every function takes the renderer instance as `r`.
 These are the entry points object proxies and tools call on the singleton by name
 (e.g. `FldSceneVoxelRenderer.get_instance().update_field(label, field)`), so the
 renderer keeps a same-named thin delegate for each -- do not rename any of them.
@@ -10,6 +10,7 @@ import ctypes
 import FreeCADGui
 
 from freecad.fields.core import fld_logger
+from freecad.fields.core.render import lit_pass, view_bounds
 
 
 def register_heightmap_texture(r, label, image_path):
@@ -24,9 +25,20 @@ def upload_pending_heightmap_textures(r):
 
 
 def unregister_field(r, label):
+    from freecad.fields.core.render.render_label import labels_of
+    branches = [lb for lb in labels_of(list(r._registry.fields), label) if lb != label]
+    if branches:
+        # An SDF part registers one label per branch; releasing the
+        # object releases them all, in one batch so the scene is rebuilt once.
+        begin_update_batch(r)
+        try:
+            for lb in branches:
+                unregister_field(r, lb)
+        finally:
+            end_update_batch(r)
     existed = r._registry.unregister(label)
 
-    # MS-010 put a document observer in front of this, so it now sees every object
+    # A document observer calls this, so it sees every object
     # deleted anywhere in the application -- Part::Box, spreadsheets, sketches.
     # Rebuilding the scene shader and forcing a redraw for a label that was never
     # registered is pure cost, and `existed` was already computed and thrown away.
@@ -63,15 +75,18 @@ def unregister_field(r, label):
                 except Exception as e:
                     fld_logger.render_debug(f"SceneVoxel: failed to destroy 3D texture for '{label}' on unregister: {e}")
 
-    if not r._registry:
-        r._switch.whichChild = -1
+    if not r._registry and not getattr(r, "_batch_update_count", 0):
+        # Not inside a batch: the same shape may be published again under a new label, and what
+        # was drawn last is how its volume is found again.
+        r._switch.whichChild = lit_pass.switch_without_fields()
         r._hmap_cache.clear_bindings_to_make()
         # `_rebuild` is what normally refreshes this, and it is skipped here --
         # so without the clear, the last field of a closed document stayed in
         # `_last_analytical_data` with a live bbox after its registry entry was
-        # gone (measured 2026-08-26, MS-010). Nothing draws it while the switch
+        # gone (measured 2026-08-26). Nothing draws it while the switch
         # is off, but it is still a reference the baker reads at pass time.
         r._last_analytical_data = None
+        view_bounds.clear(r)
     else:
         r._rebuild()
 
@@ -90,9 +105,14 @@ def unregister_field(r, label):
 
 
 def set_field_visible(r, label, visible):
-    if label in r._registry:
-        r._registry.set_visible(label, visible)
-        r._rebuild()
+    """Show or hide `label`, or every branch label of the object `label` names."""
+    from freecad.fields.core.render.render_label import labels_of
+    labels = [lb for lb in labels_of(list(r._registry.fields), label) if lb in r._registry]
+    if not labels:
+        return
+    for lb in labels:
+        r._registry.set_visible(lb, visible)
+    r._rebuild()
 
 
 def update_field(r, label, field):
@@ -108,7 +128,7 @@ def update_field(r, label, field):
             fld_logger.render_debug(f"FldSceneVoxelRenderer: no active document to scope the scene to: {e}")
     # Unconditional: _attach is idempotent per scene graph, and this is the hook
     # that re-attaches the renderer in a document opened after an earlier one was
-    # closed (RA-013).
+    # closed.
     r._attach()
     r._rebuild()
     try:
@@ -144,15 +164,14 @@ def gc_fields(r):
 
 
 def refresh_appearance(r):
-    """Recompute appearance properties (colors, specular) without rebuilding shaders, and request redraw."""
+    """Recompute what the surfaces look like (materials, ramps, outline colour) without rebuilding shaders, and request redraw."""
     if not r._scene.fields:
         return
     for f in r._scene.fields:
-        f.shape_color = r._appearance.shape_color(f.label)
+        f.surface_ramps = r._appearance.surface_ramps(f.label)
+        f.surface_looks = r._appearance.surface_looks(f.label)
+        f.default_look = r._appearance.default_look(f.label)
         f.selection_color = r._appearance.selection_color(f.label)
-        f.specular = r._appearance.specular_shininess(f.label)
-        (f.matcap_layer, f.matcap_uv_source,
-         f.matcap_ao_bypass) = r._appearance.matcap(f.label)
     # The loop above only changed CPU-side state. The FieldMeta SSBO the
     # shader actually samples is only repacked when it is marked dirty, so
     # without this flag the upload is skipped and the GPU keeps the old

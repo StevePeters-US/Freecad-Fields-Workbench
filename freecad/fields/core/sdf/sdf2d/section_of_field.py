@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
 """A 2D profile that is a planar cross-section of a 3D SdfField."""
 import numpy as np
-import FreeCAD
 from .sdf2d_field import Sdf2dField
 
 
@@ -52,18 +51,6 @@ class Sdf2dSectionOfField(Sdf2dField):
             return float(max(1e-3, 0.5 * diag))
         except Exception:
             return 100.0
-
-    @classmethod
-    def from_object(cls, obj, field):
-        """Section a document object's field through its own placement frame."""
-        pl = getattr(obj, "Placement", None)
-        if pl is None:
-            return cls(field)
-        rot = pl.Rotation
-        return cls(field,
-                   origin=pl.Base,
-                   ex=rot.multVec(FreeCAD.Vector(1, 0, 0)),
-                   ey=rot.multVec(FreeCAD.Vector(0, 1, 0)))
 
     def _to_world(self, pts_2d: np.ndarray) -> np.ndarray:
         u = pts_2d[:, 0:1]

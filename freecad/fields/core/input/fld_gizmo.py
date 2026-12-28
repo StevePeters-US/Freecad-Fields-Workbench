@@ -124,7 +124,7 @@ class FldTransformGizmo:
 
     def _scale_cube_center(self, name, center):
         """Axis cubes sit at 1.35L along their axis from `center`; the uniform/free-move cube sits on
-        the pivot, like the rings, since that is what it scales about (owner, 2026-10-08)."""
+        the pivot, like the rings, since that is what it scales about."""
         if name in ('scale_xyz', 'xyz'):
             return FreeCAD.Vector(self._rot_center)
         return center + self._axes[name[-1]] * (self._length * 1.35)
@@ -307,7 +307,7 @@ class FldTransformGizmo:
         self._parent = parent_sep
         self._root = coin.SoSeparator()
         light = coin.SoLightModel()
-        light.model.setValue(coin.SoLightModel.BASE_COLOR)     # D-56: every part unlit, in exactly its colour
+        light.model.setValue(coin.SoLightModel.BASE_COLOR)     # Every part unlit, in exactly its colour
         self._root.addChild(light)
         parent_sep.addChild(self._root)
 
@@ -550,6 +550,49 @@ class FldTransformGizmo:
         Handles that are near-equally close are resolved by depth: the one in
         front is the one under the cursor.
         """
+        c = self._candidates(ray_p, ray_d, tolerance)
+        if not c:
+            return None
+        c.sort(key=lambda c: (c[0], c[1]))
+        # Choosing among hits: of the winner's own kind (arrows, scale
+        # cubes, planes, rings), those within the margin of the best score compete on depth.
+        kind = self._kind(c[0][2])
+        close = [x for x in c if self._kind(x[2]) == kind and x[0] <= c[0][0] + _PLANE_TIE_MARGIN]
+        close.sort(key=lambda x: (x[1], x[0]))
+        return close[0][2]
+
+    def _kind(self, name):
+        """The handle kind a name belongs to, for the tie rule."""
+        if name in ('x', 'y', 'z'):
+            return 'axis'
+        if name.startswith('plane_'):
+            return 'plane'
+        if name.startswith('rot_'):
+            return 'ring'
+        return 'scale'
+
+    def hits(self, ray_p, ray_d, tolerance):
+        """Every handle under the ray, nearest the eye first: [(name, depth)], each name
+        once. The names are hit_test's (the long-press pick)."""
+        seen, out = set(), []
+        for _score, depth, name in sorted(self._candidates(ray_p, ray_d, tolerance, every=True),
+                                          key=lambda c: c[1]):
+            if name not in seen:
+                seen.add(name)
+                out.append((name, depth))
+        return out
+
+    def _candidates(self, ray_p, ray_d, tolerance, every=False):
+        """The (normalized_score, depth_along_ray, handle_name) of each handle under the
+        ray. Plane and ring groups contribute their best hit, or with `every` all of them."""
+        # Here, not at module level: measure imports _perp_pair from this module.
+        from freecad.fields.core.input.gizmo import measure
+        if abs(ray_d.Length - 1.0) > 1e-6 and ray_d.Length > 1e-9:
+            ray_d = FreeCAD.Vector(ray_d).normalize()   # a copy: normalize() works in place
+        # An axis seen end-on is a point, not a pick; its arrow and cube lie on the ray.
+        end_on = {a for a in 'xyz'
+                  if ray_d.cross(self._axes[a]).Length < measure.ROTATE_EDGE_ON}
+
         ring_r = self._ring_radius()
         ring_tolerance = tolerance * 1.5
 
@@ -558,15 +601,16 @@ class FldTransformGizmo:
 
         shaft_offset = self._shaft_offset()
         for axis in ('x', 'y', 'z'):
-            if axis in self._shaft_xforms:
+            if axis in self._shaft_xforms and axis not in end_on:
                 seg_start = self._center + self._axes[axis] * shaft_offset
                 seg_end   = self._center + self._axes[axis] * self._length
-                dist = _ray_segment_dist(ray_p, ray_d, seg_start, seg_end)
+                dist, proj = _ray_segment_hit(ray_p, ray_d, seg_start, seg_end)
                 if dist < tolerance:
-                    proj = ((seg_start + seg_end) * 0.5 - ray_p).dot(ray_d)
                     candidates.append((dist / tolerance, proj, axis))
 
         for name in self._scale_xforms:
+            if name[-1] in end_on and name not in ('scale_xyz', 'xyz'):
+                continue
             pos = self._scale_cube_center(name, self._center)
             to_c = pos - ray_p
             dist = (to_c - ray_d * to_c.dot(ray_d)).Length
@@ -591,7 +635,9 @@ class FldTransformGizmo:
                 )
                 if dist < tolerance:
                     plane_hits.append((depth, dist / tolerance, f'plane_{plane}'))
-            if plane_hits:
+            if plane_hits and every:
+                candidates.extend((c[1], c[0], c[2]) for c in plane_hits)
+            elif plane_hits:
                 best_score = min(c[1] for c in plane_hits)
                 close = [c for c in plane_hits if c[1] <= best_score + _PLANE_TIE_MARGIN]
                 close.sort(key=lambda c: (c[0], c[1]))
@@ -604,19 +650,20 @@ class FldTransformGizmo:
         # by hand, as the pick tests do) tests all three.
         ring_axes = self._drawn_rings if self._drawn_rings is not None else ('x', 'y', 'z')
         for axis in ring_axes:
+            if measure.edge_on(ray_d, self._axes[axis], measure.ROTATE_EDGE_ON):
+                continue        # Edge-on, the angle holds there; never a pick
             dist, depth = _ray_ring_dist(ray_p, ray_d, rot_ctr, self._axes[axis], ring_r)
             if dist < ring_tolerance:
                 ring_hits.append((depth, dist / ring_tolerance, f'rot_{axis}'))
-        if ring_hits:
+        if ring_hits and every:
+            candidates.extend((c[1], c[0], c[2]) for c in ring_hits)
+        elif ring_hits:
             best_score = min(c[1] for c in ring_hits)
             close = [c for c in ring_hits if c[1] <= best_score + _RING_TIE_MARGIN]
             close.sort(key=lambda c: (c[0], c[1]))
             candidates.append((close[0][1], close[0][0], close[0][2]))
 
-        if not candidates:
-            return None
-        candidates.sort(key=lambda c: (c[0], c[1]))
-        return candidates[0][2]
+        return candidates
 
 
 # ------------------------------------------------------------------
@@ -625,12 +672,19 @@ class FldTransformGizmo:
 
 def _ray_segment_dist(ray_p, ray_d, seg_a, seg_b):
     """Minimum distance between an infinite ray and a finite line segment."""
+    return _ray_segment_hit(ray_p, ray_d, seg_a, seg_b)[0]
+
+
+def _ray_segment_hit(ray_p, ray_d, seg_a, seg_b):
+    """(distance, depth) of the ray's closest approach to a segment. The depth is along
+    the ray at the segment's closest point (negative allowed: orthographic rays start at
+    the focal plane). (inf, inf) when the approach lies before seg_a."""
     seg_v   = seg_b - seg_a
     seg_len = seg_v.Length
     if seg_len < 1e-8:
         v    = seg_a - ray_p
         proj = v.dot(ray_d)
-        return (ray_p + ray_d * proj - seg_a).Length
+        return (ray_p + ray_d * proj - seg_a).Length, proj
 
     seg_n = seg_v * (1.0 / seg_len)
     w0    = ray_p - seg_a
@@ -642,13 +696,13 @@ def _ray_segment_dist(ray_p, ray_d, seg_a, seg_b):
     s = 0.0 if abs(denom) < 1e-8 else (e - b * d) / denom
     if s < 0.0:
         # Ray's closest approach along the axis line is before seg_a (in the inner deadzone around center)
-        return float('inf')
+        return float('inf'), float('inf')
     s = min(seg_len, s)
 
     seg_pt = seg_a + seg_n * s
     t      = (seg_pt - ray_p).dot(ray_d)
     ray_pt = ray_p + ray_d * t
-    return (ray_pt - seg_pt).Length
+    return (ray_pt - seg_pt).Length, t
 
 
 def _ray_ring_dist(ray_p, ray_d, center, ax_vec, ring_r):

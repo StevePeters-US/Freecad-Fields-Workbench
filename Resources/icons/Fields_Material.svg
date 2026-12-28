@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <radialGradient id="matSphere" cx="24" cy="26" r="24" fx="22" fy="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#ffffff"/>
+      <stop offset="0.3" style="stop-color:#fcaf3e"/>
+      <stop offset="0.7" style="stop-color:#f57900"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </radialGradient>
+    <linearGradient id="plusGreen" x1="44" y1="6" x2="58" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#8ae234"/>
+      <stop offset="1" style="stop-color:#73d216"/>
+    </linearGradient>
+  </defs>
+  <!-- Material Shader Sphere (Orange Signature) -->
+  <circle cx="30" cy="34" r="20" style="fill:url(#matSphere);stroke:#321900;stroke-width:2"/>
+  <circle cx="30" cy="34" r="18" style="fill:none;stroke:#fcaf3e;stroke-width:2"/>
+  <!-- Procedural Equator Sheen Arc -->
+  <path d="M 13 35 A 18 6 0 0 0 47 35" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round"/>
+  <!-- Green + Badge -->
+  <path d="M 48 6 H 54 V 10 H 58 V 16 H 54 V 20 H 48 V 16 H 44 V 10 H 48 Z" style="fill:url(#plusGreen);stroke:#172a04;stroke-width:2;stroke-linejoin:round"/>
+</svg>

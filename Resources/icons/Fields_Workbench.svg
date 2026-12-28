@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <defs>
+    <linearGradient id="bodyTop" x1="16" y1="14" x2="48" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#eeeeec"/>
+      <stop offset="1" style="stop-color:#d3d7cf"/>
+    </linearGradient>
+    <linearGradient id="bodyLeft" x1="14" y1="24" x2="32" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#d3d7cf"/>
+      <stop offset="1" style="stop-color:#888a85"/>
+    </linearGradient>
+    <linearGradient id="bodyRight" x1="32" y1="24" x2="50" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#babdb6"/>
+      <stop offset="1" style="stop-color:#555753"/>
+    </linearGradient>
+    <linearGradient id="nodeFill" x1="28" y1="6" x2="36" y2="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:#fcaf3e"/>
+      <stop offset="1" style="stop-color:#ce5c00"/>
+    </linearGradient>
+  </defs>
+  <!-- Back Cage Wires (Dashed Dark Orange) -->
+  <path d="M 10,20 L 32,10 L 54,20" style="fill:none;stroke:#ce5c00;stroke-width:2;stroke-dasharray:4,4;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Sculpted SDF Solid Inside Cage (Aluminium Grey) -->
+  <path d="M 16,26 C 20,18 26,14 32,14 C 38,14 44,18 48,26 L 48,44 C 44,50 38,54 32,54 C 26,54 20,50 16,44 Z" style="fill:url(#bodyLeft);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 32,34 L 48,26 L 48,44 C 44,50 38,54 32,54 Z" style="fill:url(#bodyRight);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <path d="M 16,26 C 20,18 26,14 32,14 C 38,14 44,18 48,26 L 32,34 Z" style="fill:url(#bodyTop);stroke:#2e3436;stroke-width:2;stroke-linejoin:round"/>
+  <!-- 2px Inner Highlight on SDF Solid -->
+  <path d="M 18,27 C 22,20 27,16 32,16 C 37,16 42,20 46,27 L 46,43 C 42,48 37,52 32,52 C 27,52 22,48 18,43 Z" style="fill:none;stroke:#eeeeec;stroke-width:2;stroke-linejoin:round"/>
+  <!-- Front Orange Control Cage (2px Outline + 2px Base/Highlight) -->
+  <path d="M 10,20 L 32,32 L 54,20 M 10,20 L 10,46 L 32,58 L 54,46 L 54,20 M 32,32 L 32,58" style="fill:none;stroke:#321900;stroke-width:4;stroke-linecap:round;stroke-linejoin:round"/>
+  <path d="M 10,20 L 32,32 L 54,20 M 10,20 L 10,46 L 32,58 L 54,46 L 54,20 M 32,32 L 32,58" style="fill:none;stroke:#fcaf3e;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Corner Control Handles -->
+  <circle cx="10" cy="20" r="4" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="54" cy="20" r="4" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="10" cy="46" r="4" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="54" cy="46" r="4" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <circle cx="32" cy="58" r="4" style="fill:#eeeeec;stroke:#321900;stroke-width:2"/>
+  <!-- Active Apex Handle (Orange Signature) -->
+  <circle cx="32" cy="10" r="5" style="fill:url(#nodeFill);stroke:#321900;stroke-width:2"/>
+  <circle cx="31" cy="9" r="2" style="fill:#ffffff;stroke:none"/>
+</svg>
