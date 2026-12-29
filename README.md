@@ -126,10 +126,6 @@ Modifiers apply either to a selected branch (clicked in the 3D view) or to the w
 
 ### Addon Manager (recommended)
 
-1. Open FreeCAD and go to **Tools → Addon Manager**.
-2. Search for **Fields** and click **Install**.
-3. Restart FreeCAD, then select **Fields** from the workbench selector.
-
 ### Manual install
 
 1. Clone or download https://github.com/StevePeters-US/Freecad-Fields-Workbench into the `Mod` folder of your FreeCAD user data directory (run `App.getUserAppDataDir()` in FreeCAD's Python console to find it).
