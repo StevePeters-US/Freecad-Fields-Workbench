@@ -124,12 +124,37 @@ Modifiers apply either to a selected branch (clicked in the 3D view) or to the w
 
 ## Installation
 
-### Addon Manager (recommended)
-
 ### Manual install
 
-1. Clone or download https://github.com/StevePeters-US/Freecad-Fields-Workbench into the `Mod` folder of your FreeCAD user data directory (run `App.getUserAppDataDir()` in FreeCAD's Python console to find it).
-2. Name the folder `Fields` and restart FreeCAD.
+**1. Open your FreeCAD `Mod` folder.** For FreeCAD 26.3 it is usually:
+
+| System | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\FreeCAD\v26-3\Mod` (paste this into the File Explorer address bar) |
+| Linux | `~/.local/share/FreeCAD/v26-3/Mod` |
+
+If it isn't there (other versions, Flatpak and Snap use different paths), open **View → Panels → Python console** in FreeCAD and run this to print the correct path:
+
+```python
+import os; print(os.path.join(App.getUserAppDataDir(), "Mod"))
+```
+
+Create the `Mod` folder if it doesn't exist.
+
+**2. Put Fields in it**, using either method.
+
+- **Download:** get the [ZIP file](https://github.com/StevePeters-US/Freecad-Fields-Workbench/archive/refs/heads/main.zip), extract it into `Mod`, and rename the extracted `Freecad-Fields-Workbench-main` folder to `Fields`.
+- **Git:** open a terminal in `Mod` and run:
+
+  ```sh
+  git clone https://github.com/StevePeters-US/Freecad-Fields-Workbench.git Fields
+  ```
+
+The result should be `Mod/Fields/package.xml`. If Windows extraction gave you a folder inside a folder, move the inner one up into `Mod`.
+
+**3. Restart FreeCAD** and choose **Fields** from the workbench selector. If Fields reports that `shapely` is missing, follow the instructions it displays.
+
+**To update:** run `git pull` in the `Fields` folder, or delete the folder and repeat step 2 with a new ZIP. Then restart FreeCAD.
 
 ## Quick start
 
